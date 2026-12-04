@@ -38,10 +38,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.Color
@@ -174,7 +178,6 @@ import com.kiite.player.ui.theme.Radius
 import com.kiite.player.ui.theme.ScriptPalette
 import com.kiite.player.ui.theme.Stroke
 import com.kiite.player.ui.theme.TouchTarget
-import com.kiite.player.ui.theme.LocalBottomBarInset
 import com.kiite.player.ui.theme.LocalTopBarMetrics
 import com.kiite.player.ui.theme.LocalEditorial
 import com.kiite.player.ui.theme.LocalCoverFlight
@@ -1196,33 +1199,137 @@ fun PlayerScreen(
             }
         }
 
+        // ── 页面外壳（横竖两分支共用）──────────────────────────────────────────
+        //
+        // 顶栏收口原先只写在 else（竖屏）分支里，于是横屏进播放页后 chromeHidden 一直是
+        // false：「曲库」顶栏留在最上面，压着左栏的曲目卡，看着像两个页面叠着。
+        // 现在提到分支之前 —— 横屏固定收（播放页自带左上角那颗 ⌄），竖屏仍按档位收。
+        val isBig = layout == "big"
+        val canCollapse = !isBig && !reading && !showPlaylist && !showImages
+        val open = expanded || !canCollapse
+        androidx.compose.runtime.LaunchedEffect(open, reading, wide) {
+            vm.setReaderMode(reading)
+            when {
+                // 横屏没有档位之分：进来就收，硬切也不影响观感（顶栏本来就不是横屏的出口）
+                wide -> vm.setChromeHidden(true)
+                reading -> {
+                    // 全屏阅读自己有退出/播放条：再留一条全局顶栏就是白白吃掉 ~48dp，
+                    // 卡片只能从顶栏底下开始，长台本顶部看着一大块空。
+                    vm.setChromeHidden(true)
+                }
+                open -> vm.setChromeHidden(false)
+                else -> {
+                    // 等曲库淡干净再收：转场开头那 90ms 曲库还在屏幕上，
+                    // 那一刻把它的顶栏/导航栏抽走，比晚一点收难看得多。
+                    val stretch = coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor ?: 1f
+                    kotlinx.coroutines.delay((Motion.ms(Motion.FLASH) * stretch).toLong())
+                    vm.setChromeHidden(true)
+                }
+            }
+        }
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            onDispose {
+                vm.setChromeHidden(false)
+                vm.setReaderMode(false)
+            }
+        }
+
         if (wide) {
             // 横屏双栏：左 = 曲目卡 + 快捷入口 + 控制，右 = 台本 / 播放列表 / 图片
             //
-            // 横屏没有两档卡片，底栏占位得自己补回来：AppRoot 那边已经不再给播放页垫底了
-            // （竖屏由卡片的 padOf 按进度插值让位），不补的话走带会钻到导航胶囊下面。
-            Row(
-                Modifier.fillMaxSize()
-                    .padding(top = topBarReserve, bottom = LocalBottomBarInset.current),
+            // 这一层必须**自带不透明底**。播放页在 AppRoot 里是 `if (playerOpen)` 的叠层，
+            // 下层曲库仍在组合、仍在绘制（那是为了「封面从迷你条长出来」那几帧背后能看见主页）。
+            // 竖屏靠整页封面 + 纸面卡片把它盖住，横屏此前一层底都没有 —— 左栏中间那条空带里
+            // 透出来的作品卡、「已匹配台本」胶囊全是下层的曲库，不是错位。
+            // 底必须是实色 `background`，不能借卡片那档半透明纸面：用户把透明度调低时仍会透。
+            val density = LocalDensity.current
+            // 底部让位按**播放页自己**的口径算：系统导航条 + 一格呼吸。
+            // 不能读 LocalBottomBarInset —— 播放页打开时 showFloatingBar=false，
+            // 那个值恒为 0（它算的是曲库悬浮栏），拿它算走带会直接顶到手势条上。
+            val bottomPad = with(density) {
+                WindowInsets.navigationBars.getBottom(this).toDp()
+            } + Spacing.md
+            // 沉浸模式下 topBarReserve 是 0，可左上那颗 ⌄ 还在（它跟着系统栏 inset 走，
+            // 沉浸时 inset 也是 0）：不补这一格，横屏封面左上角正好被它压住。
+            val topPad = if (settings.immersive) PlayerDim.iconBtn40 + Spacing.sm else topBarReserve
+            // 进场：横屏以前是硬切。一次「淡入 + 8dp 上浮」就够 —— 不搬竖屏那套 morph，
+            // 它靠整页每帧重绘换连贯感，横屏没有「从迷你条长出来」这个起点。
+            val enter = remember { Animatable(0f) }
+            LaunchedEffect(Unit) { enter.animateTo(1f, Motion.enter(Motion.SHORT)) }
+            val risePx = with(density) { Spacing.sm.toPx() }
+            val upperScroll = rememberScrollState()
+
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    // graphicsLayer 在 background 之前：整页（连底色一起）淡入，
+                    // 反过来写的话底色在图层外面，会先「啪」地出现再淡内容。
+                    .graphicsLayer {
+                        alpha = enter.value
+                        translationY = (1f - enter.value) * risePx
+                    }
+                    .background(MaterialTheme.colorScheme.background)
+                    // 横屏挖孔可能在侧边，两栏不许骑上去（上下由 topPad / bottomPad 自己让）
+                    .windowInsetsPadding(
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal),
+                    ),
             ) {
-                Column(Modifier.weight(1f).fillMaxHeight()) {
-                    header(!tightHeight && layout != "classic")
-                    arrivingQuickActions()
-                    Spacer(Modifier.weight(1f))
-                    arrivingControls()
-                }
-                Box(
+                // 空白区点击拦截：只吃事件、不画东西，铺在内容**之下**。
+                // 没有这一层，点左栏中间那条空带会落到下层曲库的列表上（换作品 / 开详情），
+                // 用户感知就是「点播放页乱跳」。先组合 = 在下面，曲目卡 / 四格 / 走带 /
+                // 台本仍然先收到事件。
+                Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } })
+
+                Row(
                     Modifier
-                        .fillMaxHeight()
-                        .width(1.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant),
-                )
-                Box(Modifier.weight(1f).fillMaxHeight().padding(vertical = Spacing.itemGap)) {
-                    contentCard()
+                        .fillMaxSize()
+                        .padding(top = topPad, bottom = bottomPad)
+                        .padding(horizontal = Spacing.md),
+                ) {
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        // 上半（曲目卡）在极矮的横屏里可以滚；走带钉在底部不参与滚动 ——
+                        // 两者加起来超出一屏时，被切掉的会是走带，那是最该看见的一块。
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .then(
+                                    if (tightHeight) {
+                                        Modifier.verticalScroll(upperScroll)
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        ) {
+                            Column(Modifier.fillMaxWidth()) {
+                                header(!tightHeight && layout != "classic")
+                            }
+                        }
+                        arrivingControls()
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .padding(horizontal = Spacing.sm)
+                            .width(1.dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant),
+                    )
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = Spacing.itemGap)) {
+                            contentCard()
+                        }
+                        // 四格快捷入口放在**右栏底部**，不跟左栏的曲目卡 + 走带挤在同一列。
+                        //
+                        // 量过一次：横屏手机可用高度只有 ~300dp，而曲目卡（紧凑档带台本校准条）
+                        // ~152dp、四格 ~54dp、走带 ~122dp，三段加起来 328dp —— 放不下。挤的结果
+                        // 要么是走带被切（改之前就是这样），要么是四格被挤到滚动区外看不见。
+                        // 摆在这里还有语义上的理由：播放列表 / 查看台本切换的正是这张卡的内容，
+                        // 四格贴在它底下，比挂在左栏更靠近它作用的对象。
+                        arrivingQuickActions()
+                    }
                 }
             }
         } else {
-            val isBig = layout == "big"
             // BoxWithConstraints 的作用域在 Column/Crossfade 里会被后加的接收者挤掉，先存下来
             val pageW = maxWidth
             val pageH = maxHeight
@@ -1237,32 +1344,8 @@ fun PlayerScreen(
             // 全页大图档、阅读模式、播放列表 / 图片都强制展开：它们要整页高度，
             // 折叠态没有它们的落点 —— 折叠时点「播放列表」只把四格收起来、面板拿到
             // 0 高度，屏幕上什么也没变，用户看到的就是「点了没反应」。
-            val canCollapse = !isBig && !reading && !showPlaylist && !showImages
-            val open = expanded || !canCollapse
-            // 折叠态没有 App 顶栏/悬浮底栏（沉浸封面要铺满），展开态还原；
-            // 离开播放页时由 AppRoot 复位，这里只管「在页时跟随档位」。
-            androidx.compose.runtime.LaunchedEffect(open, reading) {
-                vm.setReaderMode(reading)
-                if (reading) {
-                    // 全屏阅读自己有退出/播放条：再留一条全局顶栏就是白白吃掉 ~48dp，
-                    // 卡片只能从顶栏底下开始，长台本顶部看着一大块空。
-                    vm.setChromeHidden(true)
-                } else if (open) {
-                    vm.setChromeHidden(false)
-                } else {
-                    // 等曲库淡干净再收：转场开头那 90ms 曲库还在屏幕上，
-                    // 那一刻把它的顶栏/导航栏抽走，比晚一点收难看得多。
-                    val stretch = coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor ?: 1f
-                    kotlinx.coroutines.delay((Motion.ms(Motion.FLASH) * stretch).toLong())
-                    vm.setChromeHidden(true)
-                }
-            }
-            androidx.compose.runtime.DisposableEffect(Unit) {
-                onDispose {
-                    vm.setChromeHidden(false)
-                    vm.setReaderMode(false)
-                }
-            }
+            // canCollapse / open / 顶栏收口都提到分支之前了：横屏也要收顶栏，
+            // 那两个 effect 不能再留在这一支里（见上方「页面外壳」）。
             val density = LocalDensity.current
             val sheetScope = rememberCoroutineScope()
             val pageHpx = with(density) { pageH.toPx() }

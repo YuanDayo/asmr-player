@@ -41,6 +41,13 @@ start_emu() {
     [ "$("$ADB" -s "$S" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n')" = "1" ] && break
     sleep 2
   done
+  # 关掉 adb 安装的包完整性校验。
+  #
+  # 这个镜像只有软件渲染（swiftshader）+ 1.5GB RAM，校验器扫 38MB 的 APK 会超时，
+  # 表现是 `Failure [INSTALL_FAILED_VERIFICATION_FAILURE: Integrity verification timed out]`
+  # —— 命令返回后 `case` 判失败，整轮跑的是旧包（2026-11-29 连吃三次）。
+  "$ADB" -s "$S" shell settings put global verifier_verify_adb_installs 0 >/dev/null 2>&1
+  "$ADB" -s "$S" shell settings put global package_verifier_enable 0 >/dev/null 2>&1
 }
 
 dump_ui() {  # 把界面树拉到 $OUT/ui.xml
@@ -116,6 +123,37 @@ PY
     return 0
   fi
   echo "  ! 找不到「$want」"
+  return 1
+}
+
+tap_text_lowest() {  # 同名文字出现多次时取**最下面**那个（页标题 vs 底栏标签）
+  local want="$1"
+  dump_ui
+  local xy
+  xy=$(python - "$OUT/ui.xml" "$want" <<'PY'
+import re,sys
+path,want=sys.argv[1],sys.argv[2]
+try:
+    s=open(path,encoding='utf-8',errors='ignore').read()
+except OSError:
+    sys.exit()
+best=None
+for m in re.finditer(r'text="([^"]*)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', s):
+    if want not in m.group(1):
+        continue
+    cx=(int(m.group(2))+int(m.group(4)))//2
+    cy=(int(m.group(3))+int(m.group(5)))//2
+    if best is None or cy>best[1]:
+        best=(cx,cy)
+if best:
+    print(best[0],best[1])
+PY
+)
+  if [ -n "$xy" ]; then
+    "$ADB" -s "$S" shell input tap $xy >/dev/null 2>&1
+    return 0
+  fi
+  echo "  ! 找不到「$want」（取最下）"
   return 1
 }
 
@@ -895,6 +933,125 @@ elif [ "$MODE" = "player" ]; then
   "$ADB" -s "$S" shell input keyevent KEYCODE_BACK >/dev/null 2>&1
   sleep 3
   shot "p3_back"
+elif [ "$MODE" = "wide" ]; then
+  # 横屏播放页（宽 ≥ 600dp 走 wide 双栏）：竖屏里先放一首、点开播放页，再转横屏抓图。
+  # 命令行的旋转（user_rotation 1）不会重建 Activity（manifest 声明了 configChanges），
+  # 所以 playerOpen 之类的状态都还在 —— 和真机「横着直接点开播放页」是同一条分支。
+  #
+  # 判据（对照 docs/FIX-PLAN-LANDSCAPE-PLAYER-2026-11-29.md 第 1 节）：
+  #   w6 左栏中间不能透出下层曲库的作品卡；顶部不该有「曲库」标题行；
+  #   w7 点左栏空白区后画面不变（不换曲、不开详情）。
+  #
+  # 为什么要「作品卡 → 播放全部 → 返回 → 迷你条」这么绕：曲库里点作品卡进的是
+  # **详情页**，不是直接起播；而详情页里点单曲会切页，迷你条不一定在。走「播放全部」
+  # 才能保证有媒体在放、迷你条一定出现，这是打开播放页最稳的一条路。
+  #
+  # 迷你条要按 x=900 点：桌面歌词浮窗（上一个 lyric 模式留下的设置）压在左下角，
+  # 按左边会点到浮窗上。干净环境（CLEAR_APP=1 跑过 setup）里浮窗本来就不该存在。
+  seed_library
+  sleep 9
+  "$ADB" -s "$S" shell input tap 540 2288 >/dev/null 2>&1      # 曲库 tab
+  sleep 3
+  shot "w0_library"
+  XY=$(text_center "章 ·")
+  [ -z "$XY" ] && XY=$(text_center "Music")
+  [ -z "$XY" ] && XY=$(text_center "RJ01234567")
+  if [ -z "$XY" ]; then
+    echo "  ! 曲库里没找到作品卡"
+  else
+    echo "  打开作品（$XY）"
+    "$ADB" -s "$S" shell input tap $XY >/dev/null 2>&1
+    sleep 4
+    shot "w1_detail"
+    # 详情页里点单曲起播（ctrl 模式验证过的路径）；万一没命中再按「播放全部」
+    tap_text "01_track" || tap_text "播放全部" || true
+    sleep 5
+    shot "w2_playing"
+    # 回曲库：迷你条这时一定在，从它进播放页
+    "$ADB" -s "$S" shell input keyevent KEYCODE_BACK >/dev/null 2>&1
+    sleep 3
+    shot "w3_library_mini"
+    "$ADB" -s "$S" shell input tap 900 2100 >/dev/null 2>&1      # 迷你条 → 播放页
+    sleep 4
+    shot "w4_player_portrait"
+  fi
+  "$ADB" -s "$S" shell settings put system accelerometer_rotation 0 >/dev/null 2>&1
+  "$ADB" -s "$S" shell settings put system user_rotation 1 >/dev/null 2>&1
+  sleep 5
+  shot "w5_wide"
+  # 横屏下到底有没有挖孔 / 手势侧边：左栏的左右外边距是不是对称，全看这两个值。
+  # （真机上没有挖孔的机器应该是 0；有的话这里能看到实际 dp。）
+  echo "  —— 横屏 inset ——"
+  "$ADB" -s "$S" shell dumpsys window displays 2>/dev/null \
+    | grep -iE "cutout|stableInsets|insetsSource" | head -8 | sed 's/^/    /'
+  dump_ui
+  echo "  —— 横屏下的可点节点（看左栏 bounds 与底部走带是否贴边） ——"
+  python - "$OUT/ui.xml" <<'PY'
+import re, sys
+s = open(sys.argv[1], encoding='utf-8', errors='ignore').read()
+rows = []
+for m in re.finditer(r'<node[^>]*>', s):
+    t = m.group(0)
+    txt = re.search(r'text="([^"]*)"', t)
+    desc = re.search(r'content-desc="([^"]*)"', t)
+    b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', t)
+    label = ((txt.group(1) if txt else '') or (desc.group(1) if desc else '')).strip()
+    if not b or not label:
+        continue
+    x1, y1, x2, y2 = (int(b.group(i)) for i in range(1, 5))
+    rows.append((label, x1, y1, x2, y2, 'clickable="true"' in t))
+for label, x1, y1, x2, y2, ck in sorted(rows, key=lambda r: (r[1], r[2])):
+    print(f"    {label:<16} [{x1},{y1}]-[{x2},{y2}] clickable={ck}")
+PY
+  # 点左栏中间那条空带：不许穿透到下层曲库（会弹作品详情 / 换曲）。
+  # 取偏右一点（x=900）是因为最左边可能压着返回键 ⌄ 或封面。
+  "$ADB" -s "$S" shell input tap 900 650 >/dev/null 2>&1
+  sleep 3
+  shot "w6_after_blank_tap"
+  # 转回竖屏：横屏这一层不许把竖屏那套布局改坏
+  "$ADB" -s "$S" shell settings put system user_rotation 0 >/dev/null 2>&1
+  sleep 4
+  shot "w7_back_portrait"
+elif [ "$MODE" = "pad" ]; then
+  # 平板竖屏（宽 ≥ 600dp 且高度充足）：wide 分支在「不矮」时的样貌。
+  #
+  # 用 wm size/density 把这部手机装成 800×1280dp —— 这台 AVD 是 1080×2400@420dpi，
+  # 直接把密度降到 160 就是「1dp = 1px」，量出来的宽高正好是一台 10 寸平板。
+  # 改密度会重建 Activity，所以后面得重新走一遍「作品 → 起播 → 迷你条 → 播放页」。
+  # 判据：wide 但不 tightHeight，大封面该可用；四格贴在台本卡下方，不许压住卡片。
+  "$ADB" -s "$S" shell wm size 800x1280 >/dev/null 2>&1
+  "$ADB" -s "$S" shell wm density 160 >/dev/null 2>&1
+  sleep 4
+  seed_library
+  sleep 12
+  shot "t0_home"
+  # 底栏标签和页标题可能同名（「曲库」两处），取最下面那个才是底栏。
+  # 注意先 dump 一次：改密度会让界面重建，手里那份 ui.xml 是手机尺寸时代的坐标。
+  tap_text_lowest "曲库" || true
+  sleep 3
+  shot "t1_library"
+  XY=$(text_center "章 ·")
+  [ -z "$XY" ] && XY=$(text_center "Music")
+  if [ -n "$XY" ]; then
+    "$ADB" -s "$S" shell input tap $XY >/dev/null 2>&1
+    sleep 4
+    shot "t2_detail"
+    tap_text "01_track" || tap_text "播放全部" || true
+    sleep 5
+    shot "t3_detail_playing"
+    "$ADB" -s "$S" shell input keyevent KEYCODE_BACK >/dev/null 2>&1
+    sleep 3
+    shot "t4_library_mini"
+    # 迷你条：800×1280 下它占 y 1124..1178，右边那颗是播放键，点标题区（左侧）才是打开播放页。
+    # 注意别按 y=1180 —— 那是迷你条与底栏之间 8px 的缝，点了什么都不会发生。
+    "$ADB" -s "$S" shell input tap 250 1150 >/dev/null 2>&1
+    sleep 4
+    shot "t5_tablet_player"
+  else
+    echo "  ! 平板上没找到作品卡"
+  fi
+  "$ADB" -s "$S" shell wm size reset >/dev/null 2>&1
+  "$ADB" -s "$S" shell wm density reset >/dev/null 2>&1
 elif [ "$MODE" = "style" ]; then
   # 曲库 + 设置两页的「按钮层」验收：列表、批量条、删除确认框、设置主页、条款页。
   "$ADB" -s "$S" shell input tap 540 2288 >/dev/null 2>&1

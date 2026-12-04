@@ -184,6 +184,40 @@ curl 'https://cdn.jsdelivr.net/gh/YuanDayo/asmr-player@main/version.json'   # �
 这套镜像会把后台应用浮窗窗口的触摸丢掉（前景正常），注入不进双击；真机需要点一次确认。
 排查过程留下的 `scripts/ui_verify.sh ldiag` 模式可以直接打窗口 frame、触摸日志与 prefs 键。
 
+### 横屏播放页（2.6.1-beta3，2026-12-04）
+
+计划书 `docs/FIX-PLAN-LANDSCAPE-PLAYER-2026-11-29.md`。P0 六条 + P1 三条都在 wide 分支里，
+竖屏分支只做了一处「把 chrome 收口提到公共位置」，行为不变。
+
+- **不是错位，是没底**：播放页在 `AppRoot` 是 `if (playerOpen)` 的叠层，下层曲库仍在组合、仍在绘制。
+  竖屏靠整页封面 + 纸面卡片盖住，横屏分支此前一件都没有 → 左栏中间那条空带里透出来的作品卡、
+  「已匹配台本」胶囊全是下层曲库。wide 最外层补 `Box(fillMaxSize)`：
+  `graphicsLayer(淡入)` **→** `background(colorScheme.background)` → `windowInsetsPadding(displayCutout.horizontal)`。
+  `graphicsLayer` 必须写在 `background` 之前：反过来底色不在图层里，会先「啪」地出现再淡内容。
+- **空白区不吃触摸**：`Box(fillMaxSize).pointerInput { detectTapGestures { } }`，**先组合**（在内容之下）。
+  Compose 命中测试不看 alpha，这一层是唯一能挡住下层曲库的东西；它只要在命中路径上，
+  下层 LazyColumn 就收不到事件。实测点空白前后帧差 **0.000%**（`png_diff.py`）。
+- **顶栏收口**：`LaunchedEffect(open, reading, wide)` 提到 `if (wide)` 之前，wide 恒
+  `setChromeHidden(true)`；离开页面 `DisposableEffect` 复位。顶栏收起后 `topBarReserve` 仍取
+  `LocalTopBarMetrics.total`——它等于左上那颗 ⌄ 的下沿（safeTop 24 + 8 + 40），不是白留的空白。
+- **底部让位**：`WindowInsets.navigationBars.getBottom + Spacing.md`。不能再读 `LocalBottomBarInset`，
+  播放页打开时 `showFloatingBar=false`，那个值恒为 0（它算的是曲库悬浮栏）。
+- **四格入口挪到右栏底部**（本次最不像「照着计划抄」的一处）：横屏手机可用高度只有 ~300dp，
+  曲目卡（紧凑档 + 台本校准条）~152dp + 四格 ~54dp + 走带 ~122dp = 328dp，放不下。
+  挤在同一列的后果就是改之前那样「走带被切」或「四格被挤到滚动区外」。摆右栏还更贴语义：
+  播放列表 / 查看台本切换的正是右边那张卡的内容。左栏上块仍留 `verticalScroll` 兜极矮屏（走带不滚）。
+- **UI 验证**：`scripts/ui_verify.sh wide`（曲库 → 作品 → 起播 → 返回 → 迷你条 → 播放页 → 转横屏）
+  与 `pad`（`wm size 800x1280` + `wm density 160` 把手机装成平板竖屏）。截图在 `.verify/widefix/`。
+
+踩坑两条：
+
+1. **这台 AVD 有挖孔**：`mDisplayCutout=insets=Rect(128,0-0,0)`（portrait 是顶部中置的圆孔，
+   横屏落到左侧）。所以横屏截图里左外边距比右边宽 ~49dp 是**正确行为**，别当成「又贴边了」
+   去调 padding。要看实际值：`dumpsys window displays | grep mDisplayCutout`。
+2. **装包会被完整性校验拖挂**：`INSTALL_FAILED_VERIFICATION_FAILURE: Integrity verification timed out`
+   （38MB APK + 软件渲染镜像）。`ui_verify.sh` 启动后先关
+   `verifier_verify_adb_installs` / `package_verifier_enable` 再装。
+
 ## 7. 环境限制
 
 - 某些机器/网络会劫持 `dlsite.com`、`github.com`，导致 DLsite 抓取与 GitHub API 无法自测；  
