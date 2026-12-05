@@ -70,17 +70,38 @@
 `MaterialTheme.shapes` 与这张表是同一套数字（`Theme.kt` 由 `RadiusScale()` 派生），
 所以 `AsmrCard` 和页面手写的卡不会差出 2dp。
 
+**对话框 20 vs 底部弹层 24 是分层，不是漏网。** 两道判断，别把其中一个「统一」掉：
+
+- 对话框是**悬浮**的整块面，四周都有背景露出，用 20 才不像一颗巨型胶囊；
+- 底部弹层是**从屏幕边缘长出来**的面，只有上沿两角可见，用 24 与底栏胶囊同档，
+  收起时才和屏幕下沿「连得上」。
+- 两者嵌套时（对话框里再放列表）按下一条走同心圆角，不要跨层借值。
+
 **3）同心圆角：内层 R = 外层 R − 内边距。**
 子面**贴着**父面圆角时（图片铺满卡片、选中胶囊铺满底栏）用
 `concentricRadius(Radius.xxl, Spacing.sm)`，两层弧才连成一条；各按语义取档会在角上留下一道折角。
 四周都有留白、不贴父面圆角的嵌套卡片不适用这条，按上表取档即可。
 
-### 1.3 图标与触控
+### 1.3 图标、控件尺寸与触控
 
 - `IconSize.xs 16 / sm 18 / md 20 / lg 24 / hero 56`
 - 播放控制类图标固定 `IconSize.lg`，列表尾部操作 `IconSize.md`，章节播放 `IconSize.sm`。
-- 触控目标：`TouchTarget.min = 48dp`，列表行最小高度 `TouchTarget.row = 56dp`。
-  图标按钮视觉可以小，**点击区域不能小于 48dp**（`IconButton` 默认就是 48dp，别用 `Modifier.size(30.dp)` 压它）。
+
+**控件尺寸按角色取，不按页面取**（`ControlSize`，2026-12 收口）：
+
+| 令牌 | 值 | 用在哪 | 现状 |
+|---|---|---|---|
+| `ControlSize.action` | 48dp | 页面级操作、列表尾部操作、详情页按钮 | 与 `TouchTarget.min` 同值 |
+| `ControlSize.transport` | 44dp | 走带两侧的上一首 / 下一首 | 播放键本身走 `IconSize.hero`（56） |
+| `ControlSize.bar` | 40dp | 紧凑顶栏 / 悬浮栏图标钮（播放页出口 ⌄、主题开关、迷你条播放键） | 顶栏行高也是这个数 |
+| `ControlSize.inline` | 34dp | 卡片头部角标、列表行 / 走带内嵌的小图标钮 | 原来的 32 已并入 |
+
+规则：
+
+- **新控件默认 `action`**。要往小里走，先在注释里写清「它让位给谁」（顶栏行高、卡片同一行还有标题）。
+- 三个小于 48 的档**只出现在有让位的紧凑区**；同一屏里出现两种「同类钮不同尺寸」时，
+  先看是不是把某一处写成了页面私有常量 —— 那是回潮的信号。
+- `IconButton` 默认就是 48dp，别用 `Modifier.size(...)` 压它，除非确实要进紧凑区。
 
 ### 1.4 描边与容器
 
@@ -91,17 +112,21 @@
 | `Stroke.thick` | 4dp | 加粗进度条、卡片强调边 |
 | `Containers.scrollMaxHeight` | 420dp | 弹层内可滚动列表的最大高度 |
 | `Containers.dialogMinWidth` / `dialogMaxWidth` | 280 / 560dp | 对话框宽度区间 |
+| `Containers.menuMinWidth` / `menuMaxWidth` | 300 / 340dp | 带 chip 行的下拉菜单宽度区间 |
 
 `scrollMaxHeight` 收这一档之前，同类弹层列表的上限散落着 300/380/420/430/440 五种值，
 同一台手机上不同弹层的收起高度能差 140dp。1dp 发丝线不建令牌（门禁也放行）。
 
-### 1.4 动效 `Motion`
+带 chip 行的菜单必须给区间：内容宽度会随「平板 / 横屏 / 大字体」失控，手机上该是巴掌大的
+浮层，平板上不该变成一条横贯屏幕的条。
+
+### 1.5 动效 `Motion`
 
 - 时长：`SHORT 150`（状态切换）/ `MEDIUM 220`（展开、页面切换）/ `LONG 400`（大范围布局变化）。
 - 缓动：进入用 `Motion.Decelerate`，离开用 `Motion.Accelerate`，通用 `Motion.Standard`。
 - 列表增删用 `Modifier.animateItem()`；禁止用默认 spring 做跟手操作（中途掉帧很明显）。
 
-### 1.5 颜色
+### 1.6 颜色
 
 颜色全部来自 `MaterialTheme.colorScheme`。页面层**禁止** `Color(0xFF...)`。
 皮肤（EDITORIAL / CLASSIC / BRIGHT / DEEP_SEA / MINT / SAKURA / PAPER）只影响配色与圆角下限，
@@ -120,6 +145,7 @@
 | `EmptyState` / `ErrorState` / `LoadingState` | 三态 | 空白页、Toast 报错、转圈 |
 | `AppBottomSheet` + `SheetAction` + `SheetSectionLabel` | 排序、筛选、操作菜单 | 零散 `DropdownMenu`、各处自己写 `ModalBottomSheet` |
 | `AppDialog` / `ConfirmDialog` | 内容弹窗 / 破坏性二次确认 | 直接 `AlertDialog` 各写一份样式 |
+| `PrimaryAction` / `SecondaryAction` / `TextAction` | 页面级主操作 / 次操作 / 轻量文字钮 | `Button`、`TextButton`、页面私有的 `DetailAction` |
 | `AsmrCard` / `asmrShape` / `asmrBorder` / `asmrFrost` | 卡片容器与皮肤材质 | 自写 `Card` + 圆角 |
 
 约定：
@@ -133,8 +159,13 @@
   动作表只写一份，抽屉（图标砖）与下拉（带图标行）共用，避免两处菜单跑偏。
 - **数值型参数不铺砖**：倍速这类「有档位、要能加减」的参数用一行「减 / 当前值 / 加」，
   档次走固定序列、到头禁用按钮；平铺成 N 块磁贴既占行数，也看不出当前值。
-- **页面级操作按钮用 `DetailAction`**：主操作实心主色、副操作 `surfaceVariant` 底 + 发丝边，
-  高度 40dp、按钮间距 8dp（横竖都给）。淡灰无边的 Pill 在浅色页面上分不清边界，不要再用。
+- **页面级操作按钮只认三种语义**（`components/ActionButton.kt`）：一段区域里唯一的主动作用
+  `PrimaryAction`（实心主色胶囊）、与它并列的其他操作 `SecondaryAction`（`surfaceVariant` 底 +
+  发丝边）、对话框与菜单里的轻量按钮 `TextAction`（无底色）。高度一律 `ControlSize.action`（48dp），
+  FlowRow 里的间距 8dp。淡灰无边的 Pill 在浅色页面上分不清边界，不要再用。
+  - 以前同一件事有四种写法：`Button`、`TextButton`、自写 `DetailAction`、`DropdownMenuItem`，
+    这就是「不同页面控件风格不一」最直接的来源 —— 新代码不要再引 `Button` / `TextButton`。
+  - 首启引导那种全宽按钮仍用 `PrimaryAction`，只是额外加 `fillMaxWidth() + heightIn(min = TouchTarget.row)`。
 - **深色下不要「大卡包小卡」**：分组大卡里已经有底色时，行用透明背景 + 分隔线，
   不要给每行再贴一张抬亮的卡；浅色不受此限。
 
@@ -233,8 +264,13 @@ MiniPlayer（全局唯一，AppRoot 里的悬浮底栏）
 
 待办：
 
-- [ ] 图标按钮尺寸归一：`PlayerDim.iconBtn34/40/44` 这些还贴着「历史遗留」标签，
-      按 1.3 节应当收敛到 48dp 触控目标。会改变布局，需要一页一页调并真机比对
+- [x] **控件尺寸按角色收敛**（2026-12）：`ControlSize` 四档（action 48 / transport 44 / bar 40 /
+      inline 34），`RootDim.height40`、`RootDim.iconBtn40`、`PlayerDim.box34/iconBtn34/iconBtn40/iconBtn44/height32`
+      全部改为引用，同值重复定义清零。结论：**不是**一律抬到 48 —— 紧凑顶栏与卡内角标各有让位理由，
+      统一的是「同一个角色只有一个数」，不是「所有钮一样大」。
+- [x] **操作按钮收成三件套**（2026-12）：`PrimaryAction` / `SecondaryAction` / `TextAction`，
+      替换掉八处 `Button`、对话框的 `TextButton` 与页面私有的 `DetailAction`
+- [x] **对话框 / 弹层圆角定论**（2026-12）：20 与 24 是分层，写进 §1.2
 - [ ] 队列拖到列表边缘时自动滚动
 
 ### 6.1 共享元素转场是怎么成立的

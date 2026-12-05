@@ -103,6 +103,9 @@ import com.kiite.player.AppInfo
 import com.kiite.player.core.OnboardingTrigger
 import com.kiite.player.core.onboardingTrigger
 import com.kiite.player.ui.components.ThemeGlyph
+import com.kiite.player.ui.components.PrimaryAction
+import com.kiite.player.ui.components.SecondaryAction
+import com.kiite.player.ui.theme.ControlSize
 import com.kiite.player.ui.theme.Elevation
 import com.kiite.player.ui.theme.concentricRadius
 import com.kiite.player.ui.theme.IconSize
@@ -146,9 +149,7 @@ private object RootDim {
     val box36 = 36.dp
     val box600 = 600.dp
     val box760 = 760.dp
-    val height40 = 40.dp
     val height54 = 54.dp
-    val iconBtn40 = 40.dp
     val pad28 = 28.dp
     /** 播放页走带那一块的高度（进度条 + 走带行），提示条要浮在它上面。 */
     val playerControlsReserve = 132.dp
@@ -281,9 +282,9 @@ private fun PermissionScreen(onGrant: () -> Unit, onRecheck: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.height(Spacing.section))
-            Button(onClick = onGrant) { Text("去授权") }
+            PrimaryAction(text = "去授权", onClick = onGrant)
             Spacer(Modifier.height(Spacing.sm))
-            Button(onClick = onRecheck) { Text("已授权，重新检测") }
+            SecondaryAction(text = "已授权，重新检测", onClick = onRecheck)
         }
     }
 }
@@ -555,7 +556,7 @@ private fun MainScaffold(vm: MainViewModel) {
     val topBarMetrics = TopBarMetrics(
         safeTop = with(density) { topBarInsets.getTop(this).toDp() },
         // 顶栏内容行 + 一点呼吸：内容不该贴着磨砂条下沿
-        bar = RootDim.height40 + Spacing.sm,
+        bar = ControlSize.bar + Spacing.sm,
     )
     val immersivePlayer = settings.immersive && playerOpen && !videoFull && !videoMode
     // 播放页整页都不显示悬浮底栏（导航胶囊 + 迷你条）。
@@ -989,7 +990,7 @@ private fun MainScaffold(vm: MainViewModel) {
         ) {
             IconButton(
                 onClick = { closeRequest++ },
-                modifier = Modifier.size(RootDim.height40),
+                modifier = Modifier.size(ControlSize.bar),
             ) {
                 Icon(
                     Icons.Default.KeyboardArrowDown,
@@ -1120,7 +1121,7 @@ private fun FloatingTopBar(
                 Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(insets)
-                    .height(RootDim.height40)
+                    .height(ControlSize.bar)
                     .padding(horizontal = Spacing.lg),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1129,7 +1130,7 @@ private fun FloatingTopBar(
                 onBack?.let { back ->
                     IconButton(
                         onClick = back,
-                        modifier = Modifier.size(RootDim.height40),
+                        modifier = Modifier.size(ControlSize.bar),
                     ) {
                         Icon(
                             Icons.Default.KeyboardArrowDown,
@@ -1201,7 +1202,7 @@ private fun FloatingTopBar(
                 }
                 IconButton(
                     onClick = { vm.setThemeMode(if (darkNow) "light" else "dark") },
-                    modifier = Modifier.size(RootDim.height40),
+                    modifier = Modifier.size(ControlSize.bar),
                 ) {
                     ThemeGlyph(
                         dark = darkNow,
@@ -1520,7 +1521,7 @@ private fun MiniPlayer(
                     onClick = onToggle,
                     interactionSource = playInteraction,
                     modifier = Modifier
-                        .size(RootDim.iconBtn40)
+                        .size(ControlSize.bar)
                         .pressScale(playInteraction, pressedScale = 0.88f),
                 ) {
                     AnimatedContent(

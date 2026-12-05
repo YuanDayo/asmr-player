@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -28,12 +29,10 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +48,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.kiite.player.ui.components.IconTileSize
+import com.kiite.player.ui.components.PrimaryAction
+import com.kiite.player.ui.components.TextAction
 import com.kiite.player.ui.components.TintedIconTile
 import com.kiite.player.ui.theme.IconSize
 import com.kiite.player.ui.theme.Radius
@@ -162,7 +163,11 @@ private fun OnboardingFeaturePages(onFinish: () -> Unit) {
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 // 跳过 = 跳过这 5 页功能说明，接着去读条款；不是「关掉引导」
-                TextButton(onClick = onFinish) { Text("跳过") }
+                TextAction(
+                    text = "跳过",
+                    onClick = onFinish,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { index ->
                 val page = Pages[index]
@@ -212,7 +217,8 @@ private fun OnboardingFeaturePages(onFinish: () -> Unit) {
                     )
                 }
             }
-            Button(
+            PrimaryAction(
+                text = if (last) "继续" else "下一页",
                 onClick = {
                     if (last) {
                         onFinish()
@@ -220,10 +226,8 @@ private fun OnboardingFeaturePages(onFinish: () -> Unit) {
                         scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
                     }
                 },
-                modifier = Modifier.fillMaxWidth().height(TouchTarget.row),
-            ) {
-                Text(if (last) "继续" else "下一页")
-            }
+                modifier = Modifier.fillMaxWidth().heightIn(min = TouchTarget.row),
+            )
         }
     }
 }
@@ -259,7 +263,11 @@ private fun OnboardingLegalStep(canGoBack: Boolean, onBack: () -> Unit, onAgree:
                     Modifier.fillMaxWidth().height(TouchTarget.row),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = onBack) { Text("返回") }
+                    TextAction(
+                        text = "返回",
+                        onClick = onBack,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             Text(
@@ -299,13 +307,12 @@ private fun OnboardingLegalStep(canGoBack: Boolean, onBack: () -> Unit, onAgree:
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            Button(
+            PrimaryAction(
+                text = "同意并开始使用",
                 onClick = onAgree,
                 enabled = agreed,
-                modifier = Modifier.fillMaxWidth().height(TouchTarget.row),
-            ) {
-                Text("同意并开始使用")
-            }
+                modifier = Modifier.fillMaxWidth().heightIn(min = TouchTarget.row),
+            )
         }
     }
 }

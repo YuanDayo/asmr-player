@@ -130,6 +130,8 @@ import com.kiite.player.core.ScanResult
 import com.kiite.player.core.TrackEntry
 import com.kiite.player.data.AppSettings
 import com.kiite.player.ui.components.AppBottomSheet
+import com.kiite.player.ui.components.PrimaryAction
+import com.kiite.player.ui.components.SecondaryAction
 import com.kiite.player.ui.components.EmptyState
 import com.kiite.player.ui.components.ErrorState
 import com.kiite.player.ui.components.SectionHeader
@@ -366,7 +368,7 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
             title = "曲库目录不存在或不可读",
             description = rootPath + "\n目录可能已被删除、移动，或存储权限被收回。重新选择一个目录即可恢复使用。",
             icon = Icons.Default.FolderOpen,
-            action = { Button(onClick = { showRootPicker = true }) { Text("重新选择文件夹") } },
+            action = { PrimaryAction(text = "重新选择文件夹", onClick = { showRootPicker = true }) },
         )
         return
     }
@@ -608,7 +610,7 @@ private fun EmptyLibrary(onChoose: () -> Unit) {
         description = "选一个装着 ASMR 解压文件夹的目录。应用会把每部作品识别成一个「总项目」，" +
             "并把它的全部音频统合在一起展示。",
         icon = Icons.Default.FolderOpen,
-        action = { Button(onClick = onChoose) { Text("选择文件夹") } },
+        action = { PrimaryAction(text = "选择文件夹", onClick = onChoose) },
     )
 }
 
@@ -1067,7 +1069,7 @@ private fun ProjectList(
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(Spacing.gap14))
-                    Button(onClick = onChangeRoot) { Text("重新选择文件夹") }
+                    PrimaryAction(text = "重新选择文件夹", onClick = onChangeRoot)
                 }
             }
         }
@@ -3238,29 +3240,28 @@ private fun ProjectDetail(
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
-            DetailAction(
+            PrimaryAction(
                 text = "播放全部",
                 icon = Icons.Default.PlayArrow,
-                primary = true,
                 enabled = eps.isNotEmpty(),
                 onClick = { eps.firstOrNull()?.let { vm.playTrack(it, eps) } },
             )
-            DetailAction(
+            SecondaryAction(
                 text = "加入队列",
                 icon = Icons.Default.Add,
                 enabled = eps.isNotEmpty(),
                 onClick = { vm.queueAddAll(eps) },
             )
-            DetailAction(
+            SecondaryAction(
                 text = if (wm.favorite) "已收藏" else "收藏",
                 icon = Icons.Default.Star,
                 onClick = { vm.setFavorite(project, !wm.favorite) },
             )
-            DetailAction(
+            SecondaryAction(
                 text = if (wm.synopsis.isBlank()) "编辑 / 加简介" else "编辑",
                 onClick = { editOpen = true },
             )
-            DetailAction(
+            SecondaryAction(
                 text = "删除",
                 icon = Icons.Default.Delete,
                 onClick = { deleteWithFiles = false; deleteConfirm = true },
@@ -3277,12 +3278,12 @@ private fun ProjectDetail(
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             myTags.forEach { t ->
-                DetailAction(
+                SecondaryAction(
                     text = t + "  ×",
                     onClick = { vm.setTags(project, myTags - t) },
                 )
             }
-            DetailAction(
+            SecondaryAction(
                 text = if (myTags.isEmpty()) "添加标签" else "＋",
                 icon = Icons.Default.Add,
                 onClick = { tagEditor = true },
@@ -4170,54 +4171,4 @@ private fun scriptSummary(track: TrackEntry): String {
     return manual + primary.format.label + " · " + primary.scriptName + extra + timed
 }
 
-/**
- * 作品详情页的操作按钮：统一高度、胶囊形、间距一致。
- *
- * 之前这一类按钮直接用了 Miuix 的 Pill / IconTextButton：底色是极淡的灰，
- * 放在浅色页面里几乎与背景同色，几个按钮挤成一团、边界也看不清。这里显式给
- * 副操作 `surfaceVariant` 底 + 发丝描边（`asmrBorder`），主操作仍是实心主色，
- * 两类按钮一眼能分开，间距统一走 Spacing.sm。
- */
-@Composable
-private fun DetailAction(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-    primary: Boolean = false,
-    enabled: Boolean = true,
-) {
-    val shape = asmrShape(Radius.pill)
-    val bg = if (primary) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant
-    }
-    val fg = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-    // 副操作补一道发丝描边，浅色下才分得出「按钮」与「页面底色」
-    val edge = if (primary) Modifier else asmrBorder(shape)
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.heightIn(min = TouchTarget.min).then(edge),
-        shape = shape,
-        color = if (enabled) bg else bg.copy(alpha = 0.5f),
-        contentColor = fg,
-    ) {
-        Row(
-            Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (icon != null) {
-                Icon(icon, null, Modifier.size(IconSize.xs), tint = fg)
-                Spacer(Modifier.width(Spacing.xs))
-            }
-            Text(
-                text,
-                style = MaterialTheme.typography.labelLarge,
-                color = fg,
-                maxLines = 1,
-            )
-        }
-    }
-}
+

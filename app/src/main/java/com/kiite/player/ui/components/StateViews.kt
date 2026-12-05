@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.WifiOff
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -224,7 +223,7 @@ private fun EmptyStatePreview() {
         EmptyState(
             title = "还没有音频",
             description = "把作品解压到根目录后重新扫描，或换一个目录。",
-            action = { Button(onClick = {}) { Text("重新扫描") } },
+            action = { PrimaryAction(text = "重新扫描", onClick = {}) },
         )
     }
 }
@@ -236,7 +235,7 @@ private fun ErrorStatePreview() {
         ErrorState(
             title = "目录已失效",
             description = "上次的曲库目录不存在了（可能被移动或拔掉了存储卡）。",
-            action = { Button(onClick = {}) { Text("选择新目录") } },
+            action = { PrimaryAction(text = "选择新目录", onClick = {}) },
         )
     }
 }

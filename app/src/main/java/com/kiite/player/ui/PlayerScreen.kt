@@ -168,9 +168,11 @@ import com.kiite.player.core.ProjectEntry
 import com.kiite.player.core.TimedLine
 import com.kiite.player.core.TrackEntry
 import com.kiite.player.ui.components.AsmrSlider
+import com.kiite.player.ui.components.PrimaryAction
 import com.kiite.player.ui.components.EmptyState
 import com.kiite.player.ui.components.TrackListItem
 import com.kiite.player.ui.theme.AccentFill
+import com.kiite.player.ui.theme.ControlSize
 import com.kiite.player.ui.theme.IconSize
 import com.kiite.player.ui.theme.Spacing
 import com.kiite.player.ui.theme.Elevation
@@ -213,7 +215,6 @@ private object PlayerDim {
     val box21 = 21.dp
     val box28 = 28.dp
     val box30 = 30.dp
-    val box34 = 34.dp
     val box48 = 48.dp
     val box72 = 72.dp
     val box132 = 132.dp
@@ -237,11 +238,7 @@ private object PlayerDim {
     val sheetControlsMin = 132.dp
     val gap28 = 28.dp
     val height30 = 30.dp
-    val height32 = 32.dp
     val icon27 = 27.dp
-    val iconBtn34 = 34.dp
-    val iconBtn40 = 40.dp
-    val iconBtn44 = 44.dp
     val pad40 = 40.dp
     /** 半屏收下时背景的雾化半径：从 0 跟着淡出量长到这个值。 */
     val bgFadeBlur = 22.dp
@@ -530,9 +527,9 @@ fun PlayerScreen(
             action = {
                 // 沉浸模式会隐藏底栏，空态下没有播放页头部可以点，必须在这里留一个出口
                 if (settings.immersive) {
-                    Button(onClick = { vm.setImmersive(false) }) { Text("退出沉浸模式") }
+                    PrimaryAction(text = "退出沉浸模式", onClick = { vm.setImmersive(false) })
                 } else {
-                    Button(onClick = onExit) { Text("去曲库挑一首") }
+                    PrimaryAction(text = "去曲库挑一首", onClick = onExit)
                 }
             },
         )
@@ -1021,7 +1018,11 @@ fun PlayerScreen(
                             textAlign = TextAlign.Center,
                         )
                         Spacer(Modifier.height(Spacing.md))
-                        Button(onClick = { showScriptPicker = true }) { Text("选择台本") }
+                        PrimaryAction(
+                            text = "选择台本",
+                            onClick = { showScriptPicker = true },
+                            icon = Icons.Default.Description,
+                        )
                     }
                 }
             }
@@ -1152,7 +1153,7 @@ fun PlayerScreen(
                                 // 播放列表此时占满整页，四格被收起：留一个回台本的出口
                                 IconButton(
                                     onClick = { showPlaylist = false },
-                                    modifier = Modifier.size(PlayerDim.box34),
+                                    modifier = Modifier.size(ControlSize.inline),
                                 ) {
                                     Icon(
                                         Icons.Default.MenuBook,
@@ -1179,7 +1180,7 @@ fun PlayerScreen(
                                 if (!wide && layout != "big" && script.parsed?.timedLines?.isNotEmpty() == true) {
                                     IconButton(
                                         onClick = { readMode = true },
-                                        modifier = Modifier.size(PlayerDim.box34),
+                                        modifier = Modifier.size(ControlSize.inline),
                                     ) {
                                         Icon(
                                             Icons.Default.OpenInFull,
@@ -1251,7 +1252,7 @@ fun PlayerScreen(
             } + Spacing.md
             // 沉浸模式下 topBarReserve 是 0，可左上那颗 ⌄ 还在（它跟着系统栏 inset 走，
             // 沉浸时 inset 也是 0）：不补这一格，横屏封面左上角正好被它压住。
-            val topPad = if (settings.immersive) PlayerDim.iconBtn40 + Spacing.sm else topBarReserve
+            val topPad = if (settings.immersive) ControlSize.bar + Spacing.sm else topBarReserve
             // 进场：横屏以前是硬切。一次「淡入 + 8dp 上浮」就够 —— 不搬竖屏那套 morph，
             // 它靠整页每帧重绘换连贯感，横屏没有「从迷你条长出来」这个起点。
             val enter = remember { Animatable(0f) }
@@ -2180,7 +2181,7 @@ private fun TrackCard(
                         Spacer(Modifier.weight(1f))
                         IconButton(
                             onClick = onToggleFavorite,
-                            modifier = Modifier.size(PlayerDim.box34),
+                            modifier = Modifier.size(ControlSize.inline),
                         ) {
                             Icon(
                                 if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
@@ -2193,7 +2194,7 @@ private fun TrackCard(
                                 },
                             )
                         }
-                        IconButton(onClick = onMore, modifier = Modifier.size(PlayerDim.iconBtn34)) {
+                        IconButton(onClick = onMore, modifier = Modifier.size(ControlSize.inline)) {
                             Icon(Icons.Default.MoreHoriz, "更多", Modifier.size(IconSize.md))
                         }
                     }
@@ -3862,7 +3863,7 @@ private fun PlayerControls(
                 Box {
                     TextButton(
                         onClick = { timerMenu = true },
-                        modifier = Modifier.height(PlayerDim.height32),
+                        modifier = Modifier.height(ControlSize.inline),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.sm),
                     ) {
                         Text(
@@ -3920,7 +3921,7 @@ private fun PlayerControls(
                 }
                 TextButton(
                     onClick = onOpenBookmarks,
-                    modifier = Modifier.height(PlayerDim.height32),
+                    modifier = Modifier.height(ControlSize.inline),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.sm),
                 ) {
                     Text(
@@ -3951,7 +3952,7 @@ private fun PlayerControls(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                IconButton(onClick = onCyclePlayMode, modifier = Modifier.size(PlayerDim.iconBtn40)) {
+                IconButton(onClick = onCyclePlayMode, modifier = Modifier.size(ControlSize.bar)) {
                     Icon(
                         if (playMode == "shuffle") Icons.Default.Shuffle else Icons.Default.Repeat,
                         when (playMode) {
@@ -3969,7 +3970,7 @@ private fun PlayerControls(
                 }
             }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                IconButton(onClick = onPrev, modifier = Modifier.size(PlayerDim.iconBtn44)) {
+                IconButton(onClick = onPrev, modifier = Modifier.size(ControlSize.transport)) {
                     Icon(Icons.Default.SkipPrevious, "上一首", Modifier.size(PlayerDim.icon27))
                 }
             }
@@ -3998,7 +3999,7 @@ private fun PlayerControls(
                 }
             }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                IconButton(onClick = onNext, modifier = Modifier.size(PlayerDim.iconBtn44)) {
+                IconButton(onClick = onNext, modifier = Modifier.size(ControlSize.transport)) {
                     Icon(Icons.Default.SkipNext, "下一首", Modifier.size(PlayerDim.icon27))
                 }
             }
@@ -4008,7 +4009,7 @@ private fun PlayerControls(
                 Box {
                     TextButton(
                         onClick = { abMenu = true },
-                        modifier = Modifier.height(PlayerDim.height32),
+                        modifier = Modifier.height(ControlSize.inline),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.sm),
                     ) {
                         Text(

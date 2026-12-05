@@ -13,7 +13,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
@@ -95,15 +94,14 @@ fun ConfirmDialog(
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = textSlot,
         confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(
-                    confirmLabel,
-                    color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                )
-            }
+            TextAction(
+                text = confirmLabel,
+                onClick = onConfirm,
+                color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(dismissLabel) }
+            TextAction(text = dismissLabel, onClick = onDismiss, color = MaterialTheme.colorScheme.onSurfaceVariant)
         },
     )
 }
@@ -120,10 +118,8 @@ private fun DialogFramePreviewContent() {
         )
         Spacer(Modifier.height(Spacing.lg))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = {}) { Text("取消") }
-            TextButton(onClick = {}) {
-                Text("删除", color = MaterialTheme.colorScheme.error)
-            }
+            TextAction(text = "取消", onClick = {}, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextAction(text = "删除", onClick = {}, color = MaterialTheme.colorScheme.error)
         }
     }
 }

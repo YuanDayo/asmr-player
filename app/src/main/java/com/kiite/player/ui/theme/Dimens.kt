@@ -105,6 +105,35 @@ object TouchTarget {
     val row: Dp = 56.dp
 }
 
+/**
+ * 控件尺寸：**按角色取，不按页面取**。
+ *
+ * 收这一组之前，同一个「图标按钮」角色在四个页面有四个数：曲库顶栏 48、播放页走带 44、
+ * 播放页卡内 34、全局悬浮栏 40 —— 用户说的「不同页面控件风格不一」，一半来自这里。
+ * 现在的规则是「**谁在用这块控件**」决定尺寸，而不是「哪一页」：
+ *
+ * - 站在页面最外层、能独立点的 → [action]（48dp，Material 触控下限）
+ * - 浮在内容之上、要让位的紧凑顶栏 → [bar]（40dp）
+ * - 嵌在卡片/列表行里的角标钮 → [inline]（34dp）
+ * - 走带两侧的主运输键 → [transport]（44dp）
+ *
+ * 这三档小于 48 的**只出现在有明确让位理由的位置**（顶栏行高、卡片头部一行里还有标题），
+ * 新加控件默认走 [action]；要往小里走，先回答「它让位给谁」。
+ */
+object ControlSize {
+    /** 48dp：页面级操作、列表尾部操作、详情页操作按钮。等于 [TouchTarget.min]。 */
+    val action: Dp = TouchTarget.min
+
+    /** 40dp：紧凑顶栏 / 悬浮栏里的图标钮（播放页出口 ⌄、主题开关、迷你条播放键）。 */
+    val bar: Dp = 40.dp
+
+    /** 44dp：走带两侧的上一首 / 下一首（播放键本身是 `IconSize.hero`，不在此列）。 */
+    val transport: Dp = 44.dp
+
+    /** 34dp：卡片头部角标、列表行内嵌的小图标钮。 */
+    val inline: Dp = 34.dp
+}
+
 /** 阴影/层叠高度令牌（dp）。卡片默认 0，只有悬浮栏与对话框才抬起来。 */
 object Elevation {
     val flat: Dp = 0.dp
@@ -142,6 +171,15 @@ object Containers {
     /** 对话框宽度区间：手机上铺满留边，平板上不无限拉伸。 */
     val dialogMinWidth: Dp = 280.dp
     val dialogMaxWidth: Dp = 560.dp
+
+    /**
+     * 下拉菜单宽度区间（带 chip 行的那类菜单用）。
+     *
+     * 不含 chips 的菜单由内容撑宽就够了；一旦里面排了一行 chip，内容宽度会随
+     * 「平板 / 横屏 / 大字体」失控 —— 手机上该是巴掌大的浮层，平板上不该变成一条横贯屏幕的条。
+     */
+    val menuMinWidth: Dp = 300.dp
+    val menuMaxWidth: Dp = 340.dp
 }
 
 /**
