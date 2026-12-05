@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1600px; height: 900px; }
+  body {
+    font-family: "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, sans-serif;
+    background: #F6F7FB; color: #101828; overflow: hidden; position: relative;
+    -webkit-font-smoothing: antialiased;
+  }
+  .bg {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(920px 560px at 92% -14%, #DDE8FF 0%, rgba(221,232,255,0) 62%),
+      radial-gradient(760px 460px at -8% 116%, #E2F7EE 0%, rgba(226,247,238,0) 60%);
+  }
+  .grid {
+    position: absolute; inset: 0;
+    background-image: linear-gradient(rgba(16,24,40,.028) 1px, transparent 1px),
+                      linear-gradient(90deg, rgba(16,24,40,.028) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(1200px 700px at 50% 20%, #000 0%, transparent 78%);
+  }
+  .wrap { position: relative; height: 100%; padding: 58px 68px 46px; display: flex; flex-direction: column; }
+
+  header { display: flex; align-items: center; gap: 16px; }
+  .mark {
+    width: 58px; height: 58px; border-radius: 17px;
+    background: linear-gradient(140deg, #4B7BFF 0%, #6E5BFF 100%);
+    color: #fff; font-size: 30px; font-weight: 700; letter-spacing: -1px;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 10px 24px rgba(75,123,255,.32);
+  }
+  .brand .name { font-size: 27px; font-weight: 700; letter-spacing: -.4px; }
+  .brand .sub { font-size: 14px; color: #78829A; margin-top: 3px; letter-spacing: .3px; }
+  .pill {
+    margin-left: auto; font-size: 15px; font-weight: 600; color: #2C56C8;
+    background: #E9EFFF; border-radius: 999px; padding: 11px 20px; letter-spacing: .2px;
+  }
+
+  h1 { margin-top: 30px; font-size: 58px; line-height: 1.24; letter-spacing: -1.6px; font-weight: 700; }
+  h1 .hl {
+    background: linear-gradient(96deg, #2F5BEA 0%, #6C4DF6 52%, #12B981 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .lead { margin-top: 16px; font-size: 19px; line-height: 1.6; color: #5B6478; letter-spacing: .2px; }
+
+  .cards { margin-top: 26px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; flex: 1; }
+  .card {
+    background: #fff; border-radius: 22px; padding: 19px 21px 17px;
+    box-shadow: 0 2px 6px rgba(16,24,40,.04), 0 14px 34px rgba(16,24,40,.055);
+    display: flex; flex-direction: column; gap: 12px; position: relative; overflow: hidden;
+  }
+  .card:after {
+    content: ""; position: absolute; inset: 0 0 auto 0; height: 3px;
+    background: linear-gradient(90deg, #4B7BFF, #6E5BFF);
+    opacity: .9;
+  }
+  .ico {
+    width: 40px; height: 40px; border-radius: 13px; background: #EEF2FF; color: #3B5BE0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .ico.g { background: #E7F8F1; color: #0E9F6E; }
+  .ico.p { background: #F2EDFF; color: #6D48E5; }
+  .card h3 { font-size: 19.5px; font-weight: 700; letter-spacing: -.2px; }
+  .card p { font-size: 14.2px; line-height: 1.62; color: #667085; }
+  .tag {
+    margin-top: auto; align-self: flex-start; font-size: 12.5px; font-weight: 700;
+    letter-spacing: .2px; color: #4653B8; background: #F1F4FF;
+    border-radius: 999px; padding: 6px 12px;
+  }
+  .tag.g { color: #0B8460; background: #E9F9F2; }
+  .tag.p { color: #5B3BC4; background: #F4F0FF; }
+
+  footer { margin-top: 16px; display: flex; align-items: center; gap: 14px; font-size: 14.5px; color: #78829A; }
+  footer .repo { font-weight: 700; color: #2C3444; letter-spacing: .1px; }
+  footer .dot { width: 5px; height: 5px; border-radius: 50%; background: #C6CBD6; }
+  footer .right { margin-left: auto; }
+  .free { font-size: 14px; font-weight: 700; color: #0E9F6E; background: #E7F8F1; border-radius: 999px; padding: 8px 16px; }
+</style>
+</head>
+<body>
+<div class="bg"></div>
+<div class="grid"></div>
+<div class="wrap">
+
+  <header>
+    <div class="mark">K</div>
+    <div class="brand">
+      <div class="name">Kiite Player</div>
+      <div class="sub">ASMR 曲库播放器 · Android · 开源免费</div>
+    </div>
+    <div class="pill">v2.6.1　正式版　2026-12-05</div>
+  </header>
+
+  <h1>歌词可以浮在桌面上了，<br><span class="hl">听了多久，也终于看得见</span></h1>
+  <p class="lead">桌面歌词浮窗 · 收听统计 · 定时停止自由调时 · 横屏补齐 · 按钮终于长成一套</p>
+
+  <div class="cards">
+    <div class="card">
+      <div class="ico">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <rect x="3" y="5" width="18" height="12" rx="3"/><path d="M7 21h10"/><path d="M9 10h6"/><path d="M9 13h3"/>
+        </svg>
+      </div>
+      <h3>桌面歌词浮窗</h3>
+      <p>退出到桌面也能看到当前这句。拖到哪下次就在哪，松手自动贴边；浮窗顶部还有曲名与本句剩余秒数。</p>
+      <span class="tag">拖动贴边 · 双击回应用</span>
+    </div>
+
+    <div class="card">
+      <div class="ico p">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M4 19V9"/><path d="M9 19V5"/><path d="M14 19v-7"/><path d="M19 19v-4"/>
+        </svg>
+      </div>
+      <h3>收听统计</h3>
+      <p>日 / 周 / 月 / 总四档切换，另有 24 小时时段分布与收听天数：什么时候听得最多，一眼能看出来。</p>
+      <span class="tag p">今日 · 7 天 · 30 天</span>
+    </div>
+
+    <div class="card">
+      <div class="ico g">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="12" cy="14" r="8"/><path d="M12 11v3l2 2"/><path d="M9 3h6"/>
+        </svg>
+      </div>
+      <h3>定时停止自由调时</h3>
+      <p>快捷档位直接点，想听久一点就自己填时和分：最短 1 分钟，最长 24 小时，读数带小时不再出现 90:00。</p>
+      <span class="tag g">1 分钟到 24 小时</span>
+    </div>
+
+    <div class="card">
+      <div class="ico">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <rect x="3" y="6" width="18" height="12" rx="3"/><path d="M8 10v4"/><path d="M6 12h4"/><path d="M16 11h.01"/><path d="M18 13h.01"/>
+        </svg>
+      </div>
+      <h3>横屏播放页补齐</h3>
+      <p>横屏有了自己的底色，不再透出下面的曲库；点左栏空白处不会误开详情或切歌，底部走带也能整条看见。</p>
+      <span class="tag">不再透底 · 不误触</span>
+    </div>
+
+    <div class="card">
+      <div class="ico p">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <rect x="3" y="8" width="8" height="8" rx="3"/><rect x="13" y="8" width="8" height="8" rx="3"/><path d="M7 12h.01"/><path d="M17 12h.01"/>
+        </svg>
+      </div>
+      <h3>操作按钮统一</h3>
+      <p>曲库、播放页、设置、引导页里的同类按钮长成一套：主操作是实心胶囊，次操作带一道细边，图标按钮按位置定尺寸。</p>
+      <span class="tag p">同一角色只有一种样子</span>
+    </div>
+
+    <div class="card">
+      <div class="ico g">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M4 18l5-4 4 3 3-2 4 3"/>
+        </svg>
+      </div>
+      <h3>图片看得全了</h3>
+      <p>作品子文件夹里的图片不再漏掉，嵌套几层也能翻到；顺手修好升级安装跳过功能介绍、DLsite 反复要登录。</p>
+      <span class="tag g">嵌套目录也能看</span>
+    </div>
+  </div>
+
+  <footer>
+    <span class="repo">github.com/YuanDayo/asmr-player</span>
+    <span class="dot"></span>
+    <span>作者 @Lipal_Desu</span>
+    <span class="dot"></span>
+    <span>本地优先 · 后台播放 · 不修改原始文件</span>
+    <span class="right free">开源免费 · 无需注册</span>
+  </footer>
+
+</div>
+</body>
+</html>
