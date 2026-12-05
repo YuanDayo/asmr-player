@@ -218,8 +218,45 @@ curl 'https://cdn.jsdelivr.net/gh/YuanDayo/asmr-player@main/version.json'   # �
    （38MB APK + 软件渲染镜像）。`ui_verify.sh` 启动后先关
    `verifier_verify_adb_installs` / `package_verifier_enable` 再装。
 
-## 7. 环境限制
+### 跨页 UI 一致性收口 + 定时自由调时（2.6.1-beta4，2026-12-05）
 
+计划书 `docs/FIX-PLAN-UI-CONSISTENCY-2026-12-05.md`。两件事分开提交。
+
+**一、控件尺寸按角色收敛（`ControlSize`）**
+
+- 岗位表：`action 48`（页面级操作 / 列表尾部 / 详情按钮）、`transport 44`（走带两侧）、
+  `bar 40`（紧凑顶栏 / 迷你条）、`inline 34`（卡片角标 / 走带内嵌小钮）。
+- 删掉的重复定义：`RootDim.height40`、`RootDim.iconBtn40`、`PlayerDim.box34`、
+  `PlayerDim.iconBtn34/40/44`、`PlayerDim.height32`（睡眠 / 书签文字钮 32 → 34）。
+- **没有**把 34/40/44 一律抬到 48：它们各有让位理由（顶栏行高 40、卡片头部同一行还有标题）。
+  统一的是「同一个角色只有一个数」，观感不变；这条结论写进了 UI-SPEC §1.3。
+
+**二、操作按钮三件套（`components/ActionButton.kt`）**
+
+- `PrimaryAction` / `SecondaryAction` / `TextAction`，高度统一 `ControlSize.action`（48）。
+- 替换：`PlayerScreen` 空态 2 处 `Button`、`AppRoot` 权限页 2 处、`LibraryScreen` 空态 3 处、
+  `OnboardingScreen` 2 处全宽钮（保留 `heightIn(min = TouchTarget.row)`，只是换成同一套胶囊）、
+  对话框的 `TextButton`、`LibraryScreen` 私有 `DetailAction`（7 处调用删掉，直接用公共组件）。
+- 对话框 20 / 弹层 24 **不是漏网**：悬浮整面 vs 贴边长出来，写进 UI-SPEC §1.2，不统一。
+
+**三、定时停止可自由调时**
+
+- `SleepMath.formatRemaining` 满 1 小时改 `h:mm:ss`（原来 90 分钟显示 `90:00`，24 小时会是 `720:00`）；
+  `SleepMath.customMinutes(h, m)` 是纯函数，越界 / 空返回 null，UI 只据此禁用确认键、不弹错误。
+- 菜单：`MINUTE_OPTIONS` 保留成 `FlowRow` + `FilterChip`（选中态按 `totalMs` 反查），
+  末位加「自定义…」chip（当前正好是自定义档时把剩余时长直接写在 chip 上），
+  点开是 `AppDialog` + 两个数字框；「10 秒后停止（测试用）」已删。
+- 底层没动：`SleepState` / `SleepMath.step` / `PlaybackService.armDuration` 原样，UI 只把分钟换成秒。
+
+踩坑两条：
+
+1. **批量按前缀替换会误伤**：`PlayerDim.box34` 的 replace 把 `PlayerDim.box340` 改成
+   `ControlSize.inline0`。这类替换要么带 `\b`，要么先列出现次数再换。
+2. **chip 放进 `DropdownMenu` 会让菜单宽度失控**：M3 的菜单内容是 `width(IntrinsicSize.Max)`，
+   FlowRow 的固有宽度是「所有 chip 排一行」，宽屏上会变成横贯屏幕的条。
+   现在菜单显式给 `Containers.menuMinWidth/menuMaxWidth`（300 / 340）。
+
+## 7. 环境限制
 - 某些机器/网络会劫持 `dlsite.com`、`github.com`，导致 DLsite 抓取与 GitHub API 无法自测；  
   `api.github.com`、`cdn.jsdelivr.net` 通常可用。
 - `curl` 在本机对 `api.github.com` 常返回 000，改用 Python urllib / PowerShell。

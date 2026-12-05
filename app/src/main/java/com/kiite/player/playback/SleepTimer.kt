@@ -58,8 +58,26 @@ object SleepMath {
     /** 渐停时长档位（毫秒）。 */
     val FADE_OPTIONS_MS: List<Long> = listOf(0L, 5_000L, 10_000L, 20_000L, 30_000L)
 
-    /** 分钟档位。 */
+    /** 分钟档位（快捷 chips）。 */
     val MINUTE_OPTIONS: List<Int> = listOf(5, 10, 15, 30, 45, 60, 90)
+
+    /** 自定义定时的下限（分钟）。更短的需求由「播完本章停」覆盖，秒级只会增加误触。 */
+    const val CUSTOM_MIN_MINUTES: Int = 1
+
+    /** 自定义定时的上限（分钟），24 小时。 */
+    const val CUSTOM_MAX_MINUTES: Int = 24 * 60
+
+    /**
+     * 「时 + 分」换算成总分钟。
+     *
+     * 非法（空、负数、分钟 > 59、总时长越界）一律返回 null —— UI 据此禁用确认键，
+     * 而不是弹一句错误提示：输入框里刚删到空就挨骂，是最烦人的那种表单。
+     */
+    fun customMinutes(hours: Int?, minutes: Int?): Int? {
+        if (hours == null || minutes == null) return null
+        if (hours < 0 || minutes !in 0..59) return null
+        return (hours * 60 + minutes).takeIf { it in CUSTOM_MIN_MINUTES..CUSTOM_MAX_MINUTES }
+    }
 
     /**
      * 线性衰减的音量曲线。
@@ -93,10 +111,22 @@ object SleepMath {
         )
     }
 
-    /** 0:00 形式，向上取整，避免 0.4 秒显示成 0:00 却还在响。 */
+    /**
+     * 剩余时间：向上取整到秒，避免 0.4 秒显示成 0:00 却还在响。
+     *
+     * 满 1 小时改用 `h:mm:ss`：定时放开到 24 小时以后，`m:ss` 会给出 `720:00` 这种读数，
+     * 既不像时间也不像分钟数。分秒两段沿用旧格式，只有跨过 1 小时才多一节。
+     */
     fun formatRemaining(ms: Long): String {
         val seconds = (ms.coerceAtLeast(0L) + 999L) / 1_000L
-        return "%d:%02d".format(seconds / 60, seconds % 60)
+        val hours = seconds / 3_600L
+        val minutes = (seconds % 3_600L) / 60L
+        val rest = seconds % 60L
+        return if (hours > 0L) {
+            "%d:%02d:%02d".format(hours, minutes, rest)
+        } else {
+            "%d:%02d".format(minutes, rest)
+        }
     }
 
     fun fadeLabel(ms: Long): String = if (ms <= 0L) "不渐停" else "${ms / 1_000} 秒渐停"

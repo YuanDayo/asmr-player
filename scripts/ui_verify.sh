@@ -74,6 +74,36 @@ PY
   return 1
 }
 
+tap_field() {  # tap_field <序号> —— 点第 n 个输入框（按 EditText 节点的 bounds）
+  local idx="$1"
+  dump_ui
+  local xy
+  xy=$(python - "$OUT/ui.xml" "$idx" <<'PY'
+import re, sys
+s = open(sys.argv[1], encoding='utf-8', errors='ignore').read()
+idx = int(sys.argv[2])
+fields = []
+for m in re.finditer(r'<node[^>]*>', s):
+    t = m.group(0)
+    if 'EditText' not in t:
+        continue
+    b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', t)
+    if b:
+        x1, y1, x2, y2 = (int(b.group(i)) for i in range(1, 5))
+        fields.append(((x1 + x2) // 2, (y1 + y2) // 2))
+fields.sort()
+if len(fields) > idx:
+    print(*fields[idx])
+PY
+)
+  if [ -n "$xy" ]; then
+    "$ADB" -s "$S" shell input tap $xy >/dev/null 2>&1
+    return 0
+  fi
+  echo "  ! 找不到第 $((idx + 1)) 个输入框"
+  return 1
+}
+
 tap_text_exact() {  # tap_text_exact "文字" —— 只匹配完全相等的文本
   # 为什么需要：`已购未下载 1 部（点「下载」…）` 这种说明文字里也含「下载」，
   # 子串匹配会先命中说明文字，点了等于没点（本轮踩过）。按钮要按全等找。
@@ -453,6 +483,88 @@ import sys
 s = open(sys.argv[1], encoding='utf-8', errors='ignore').read()
 for key in ("把 A 点设到当前位置", "清除 A-B 区间", "A-B"):
     print(f"    {key}: {'出现' if key in s else '没有'}")
+PY
+elif [ "$MODE" = "sleep" ]; then
+  # 定时菜单（2026-12-05：下拉档位 → chips + 自定义）。验三件事：
+  # 快捷 chips 在菜单里排得开、自定义弹层能填时分、按钮读数 ≥1 小时带小时段。
+  seed_library
+  sleep 9
+  "$ADB" -s "$S" shell input tap 540 2288 >/dev/null 2>&1   # 曲库 tab
+  sleep 3
+  "$ADB" -s "$S" shell input tap 300 900 >/dev/null 2>&1     # 第一个作品
+  sleep 3
+  tap_text "01_track" || true
+  sleep 4
+  "$ADB" -s "$S" shell input keyevent KEYCODE_BACK >/dev/null 2>&1
+  sleep 2
+  tap_text_exact "01_track" || true
+  sleep 4
+  shot "60_player"
+  tap_text_exact "定时停止" || tap_text "定时" || true
+  sleep 2
+  shot "61_timer_menu"
+  dump_ui
+  python - "$OUT/ui.xml" <<'PY'
+import re, sys
+s = open(sys.argv[1], encoding='utf-8', errors='ignore').read()
+chips = [t for t in re.findall(r'text="([^"]*分|[^"]*自定义[^"]*)"', s)]
+print("    chips:", chips)
+print("    10 秒测试项:", "还在（应删掉）" if "10 秒后停止" in s else "已删掉")
+PY
+  tap_text "自定义" || true
+  sleep 2
+  shot "62_custom_dialog"
+  # 两个数字框默认 0 / 0（非法，确认键应为禁用态）；先清空再填 1 时 30 分。
+  # 必须按 EditText 节点定位：标签文字「小时 / 分钟」在说明段里也出现（「24 小时」「1 分钟」），
+  # 按文字点会点到说明段上，焦点留在第一个框，两段输入叠在一起（本轮踩过）。
+  tap_field 0
+  sleep 1
+  "$ADB" -s "$S" shell input keyevent KEYCODE_DEL KEYCODE_DEL >/dev/null 2>&1
+  "$ADB" -s "$S" shell input text "1" >/dev/null 2>&1
+  sleep 1
+  tap_field 1
+  sleep 1
+  "$ADB" -s "$S" shell input keyevent KEYCODE_DEL KEYCODE_DEL >/dev/null 2>&1
+  "$ADB" -s "$S" shell input text "30" >/dev/null 2>&1
+  sleep 1
+  "$ADB" -s "$S" shell input keyevent KEYCODE_BACK >/dev/null 2>&1  # 收键盘
+  sleep 1
+  shot "63_custom_filled"
+  tap_text "开始计时" || true
+  sleep 3
+  shot "64_armed"
+  dump_ui
+  python - "$OUT/ui.xml" <<'PY'
+import sys
+s = open(sys.argv[1], encoding='utf-8', errors='ignore').read()
+for key in ("1:29", "1:30", "自定义定时", "开始计时"):
+    print(f"    {key}: {'出现' if key in s else '没有'}")
+PY
+  # 定时生效后重开菜单：应能「关闭定时」、自定义 chip 变成选中并直接显示时长
+  tap_text "定时" || true
+  sleep 2
+  shot "65_menu_armed"
+  # 点 15 分这个快捷档，按钮读数应回到 14:5x（m:ss 段，不出现小时段）
+  tap_text_exact "15 分" || true
+  sleep 3
+  shot "66_chip_armed"
+  dump_ui
+  python - "$OUT/ui.xml" <<'PY'
+import sys
+s = open(sys.argv[1], encoding='utf-8', errors='ignore').read()
+print("    快捷档生效:", "定时 14:" if "定时 14:" in s else "没看到 14:xx 读数")
+PY
+  # 再关掉：菜单里的「关闭定时」这次应该是可点的
+  tap_text "定时" || true
+  sleep 2
+  tap_text_exact "关闭定时" || true
+  sleep 2
+  shot "67_cleared"
+  dump_ui
+  python - "$OUT/ui.xml" <<'PY'
+import sys
+s = open(sys.argv[1], encoding='utf-8', errors='ignore').read()
+print("    已清理:", "回到「定时停止」" if "定时停止" in s else "仍是定时中")
 PY
 elif [ "$MODE" = "play" ]; then
   # 补封面图：没有封面时迷你条与播放页显示的都是占位图标，共享元素不会触发

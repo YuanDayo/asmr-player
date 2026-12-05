@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -109,7 +110,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -167,11 +167,14 @@ import com.kiite.player.core.ParsedScript
 import com.kiite.player.core.ProjectEntry
 import com.kiite.player.core.TimedLine
 import com.kiite.player.core.TrackEntry
+import com.kiite.player.ui.components.AppDialog
 import com.kiite.player.ui.components.AsmrSlider
 import com.kiite.player.ui.components.PrimaryAction
+import com.kiite.player.ui.components.TextAction
 import com.kiite.player.ui.components.EmptyState
 import com.kiite.player.ui.components.TrackListItem
 import com.kiite.player.ui.theme.AccentFill
+import com.kiite.player.ui.theme.Containers
 import com.kiite.player.ui.theme.ControlSize
 import com.kiite.player.ui.theme.IconSize
 import com.kiite.player.ui.theme.Spacing
@@ -2809,9 +2812,94 @@ private fun AbNudgeChip(label: String, onClick: () -> Unit) {
     )
 }
 
+/**
+ * 自定义定时对话框：时 + 分两个数字框，时长非法时确认键直接禁用。
+ *
+ * 不弹「输入不合法」的提示 —— 用户正打字时弹错是最吵的交互；
+ * 下面那一行已经把「能填多少」和「现在一共多久」写清楚了。
+ */
+@Composable
+private fun SleepCustomDialog(
+    initialMinutes: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit,
+) {
+    var hoursText by remember { mutableStateOf((initialMinutes / 60).toString()) }
+    var minutesText by remember { mutableStateOf((initialMinutes % 60).toString()) }
+    val total = com.kiite.player.playback.SleepMath.customMinutes(
+        hoursText.toIntOrNull(),
+        minutesText.toIntOrNull(),
+    )
+    AppDialog(onDismissRequest = onDismiss, title = "自定义定时") {
+        Text(
+            "到点后按当前渐停设置收尾。最短 1 分钟，最长 24 小时。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(Spacing.lg))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            NumberField(
+                value = hoursText,
+                onValueChange = { hoursText = it.filter { c -> c.isDigit() }.take(2) },
+                label = "小时",
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(Spacing.sm))
+            NumberField(
+                value = minutesText,
+                onValueChange = { minutesText = it.filter { c -> c.isDigit() }.take(2) },
+                label = "分钟",
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(Spacing.sm))
+        Text(
+            if (total == null) {
+                "填 0 小时 1 分 ~ 24 小时之间的时长"
+            } else {
+                "共 " + total + " 分钟 · 到点后按钮读数 " +
+                    com.kiite.player.playback.SleepMath.formatRemaining(total * 60_000L)
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = if (total == null) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
+        Spacer(Modifier.height(Spacing.lg))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextAction(text = "取消", onClick = onDismiss, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(Spacing.sm))
+            PrimaryAction(text = "开始计时", onClick = { total?.let(onConfirm) }, enabled = total != null)
+        }
+    }
+}
+
+/** 纯数字输入框：过滤非数字、最多两位，键盘直接给数字盘。 */
+@Composable
+private fun NumberField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    androidx.compose.material3.OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        singleLine = true,
+        label = { Text(label) },
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+        ),
+    )
+}
+
 /** 菜单里的「当前生效」勾选行。 */
 @Composable
-private fun SleepStopItem(text: String, checked: Boolean, onClick: () -> Unit) {    DropdownMenuItem(
+private fun SleepStopItem(text: String, checked: Boolean, onClick: () -> Unit) {
+    DropdownMenuItem(
         text = { Text(text) },
         onClick = onClick,
         trailingIcon = {
@@ -3826,6 +3914,7 @@ private fun PlayerControls(
 ) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     var timerMenu by remember { mutableStateOf(false) }
+    var customOpen by remember { mutableStateOf(false) }
     var abMenu by remember { mutableStateOf(false) }
     val duration = durationMs.coerceAtLeast(1L)
     val sliderValue = dragging ?: (positionMs.toFloat() / duration).coerceIn(0f, 1f)
@@ -3884,6 +3973,9 @@ private fun PlayerControls(
                         shape = asmrShape(Radius.lg),
                         containerColor = MaterialTheme.colorScheme.surface,
                         border = asmrMenuBorder(),
+                        // chips 行由内容撑宽，显式给区间：太窄一行放不下两档，太宽在平板上
+                        // 会变成一条横贯屏幕的「菜单」，和手机上不是同一个东西
+                        modifier = Modifier.widthIn(min = Containers.menuMinWidth, max = Containers.menuMaxWidth),
                     ) {
                         DropdownMenuItem(
                             text = { Text("关闭定时") },
@@ -3902,20 +3994,73 @@ private fun PlayerControls(
                             onClick = { onStopAfterWork(); timerMenu = false },
                         )
                         MenuLabel("倒计时停止")
-                        com.kiite.player.playback.SleepMath.MINUTE_OPTIONS.forEach { m ->
-                            DropdownMenuItem(
-                                text = { Text("$m 分钟后停止") },
-                                onClick = { onSetSleep(m * 60L); timerMenu = false },
+                        // 快捷档位 + 自定义：档位是「睡前顺手点一下」的主路径，保留；
+                        // 自定义给「今晚想听 37 分钟」这种需求，不再受 7 个固定档位限制。
+                        FlowRow(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Spacing.md),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+                        ) {
+                            val activeMinutes = if (
+                                sleepState.mode == com.kiite.player.playback.SleepStopMode.DURATION
+                            ) {
+                                (sleepState.totalMs / 60_000L).toInt()
+                            } else {
+                                null
+                            }
+                            com.kiite.player.playback.SleepMath.MINUTE_OPTIONS.forEach { m ->
+                                FilterChip(
+                                    selected = activeMinutes == m,
+                                    onClick = { onSetSleep(m * 60L); timerMenu = false },
+                                    label = { Text("$m 分", style = MaterialTheme.typography.labelMedium) },
+                                )
+                            }
+                            FilterChip(
+                                // 自定义档被选中时，chip 直接把当前时长写出来，省得再去按钮上看
+                                selected = activeMinutes != null && activeMinutes !in
+                                    com.kiite.player.playback.SleepMath.MINUTE_OPTIONS,
+                                onClick = { timerMenu = false; customOpen = true },
+                                label = {
+                                    Text(
+                                        text = if (
+                                            activeMinutes != null &&
+                                            activeMinutes !in com.kiite.player.playback.SleepMath.MINUTE_OPTIONS
+                                        ) {
+                                            com.kiite.player.playback.SleepMath.formatRemaining(sleepState.remainingMs)
+                                        } else {
+                                            "自定义…"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                },
                             )
                         }
-                        DropdownMenuItem(
-                            text = { Text("10 秒后停止（测试用）") },
-                            onClick = { onSetSleep(10L); timerMenu = false },
-                        )
+                        Spacer(Modifier.height(Spacing.xs))
                         MenuLabel("倒计时结束前的渐停")
                         DropdownMenuItem(
                             text = { Text(com.kiite.player.playback.SleepMath.fadeLabel(fadeMs) + "（点按切换）") },
                             onClick = { onCycleFade() },
+                        )
+                    }
+                    // 自定义时长的输入框放独立对话框，不塞进下拉菜单：
+                    // 菜单里加两个 TextField 会让「菜单」和「表单」两种东西挤在一个浮层里，
+                    // 键盘弹起后菜单还会被顶到屏幕外。
+                    if (customOpen) {
+                        SleepCustomDialog(
+                            initialMinutes = if (
+                                sleepState.mode == com.kiite.player.playback.SleepStopMode.DURATION
+                            ) {
+                                (sleepState.totalMs / 60_000L).toInt()
+                            } else {
+                                0
+                            },
+                            onDismiss = { customOpen = false },
+                            onConfirm = { minutes ->
+                                onSetSleep(minutes * 60L)
+                                customOpen = false
+                            },
                         )
                     }
                 }

@@ -108,7 +108,36 @@ class SleepTimerTest {
         assertEquals("0:01", SleepMath.formatRemaining(400L))
         assertEquals("0:00", SleepMath.formatRemaining(0L))
         assertEquals("1:30", SleepMath.formatRemaining(89_100L))
-        assertEquals("90:00", SleepMath.formatRemaining(5_400_000L))
+        // 59:59 仍然走 m:ss，跨过 1 小时才多一节
+        assertEquals("59:59", SleepMath.formatRemaining(3_599_000L))
+        assertEquals("1:00:00", SleepMath.formatRemaining(3_600_000L))
+        assertEquals("1:30:00", SleepMath.formatRemaining(5_400_000L))
+        // 24 小时上限：不能再出现 1440:00 这种读数
+        assertEquals("24:00:00", SleepMath.formatRemaining(86_400_000L))
+    }
+
+    @Test
+    fun `时分换算成分钟`() {
+        assertEquals(90, SleepMath.customMinutes(1, 30))
+        assertEquals(1, SleepMath.customMinutes(0, 1))
+        assertEquals(1440, SleepMath.customMinutes(24, 0))
+        assertEquals(60, SleepMath.customMinutes(1, 0))
+    }
+
+    @Test
+    fun `非法自定义时长返回 null`() {
+        // 0 分钟相当于「没设定时」，交给「关闭定时」处理
+        assertEquals(null, SleepMath.customMinutes(0, 0))
+        // 分钟不进位，59 是上限
+        assertEquals(null, SleepMath.customMinutes(0, 60))
+        // 超过 24 小时
+        assertEquals(null, SleepMath.customMinutes(24, 1))
+        assertEquals(null, SleepMath.customMinutes(25, 0))
+        // 输入框清空时是 null，不该当成 0
+        assertEquals(null, SleepMath.customMinutes(null, 30))
+        assertEquals(null, SleepMath.customMinutes(1, null))
+        // 负数（理论上输入框过滤掉了，但纯函数不该放行）
+        assertEquals(null, SleepMath.customMinutes(-1, 30))
     }
 
     @Test
@@ -153,6 +182,11 @@ class SleepTimerTest {
         assertEquals(
             "渐停 0:08",
             SleepMath.buttonLabel(SleepState(SleepStopMode.DURATION, 8_000L, 600_000L, 10_000L)),
+        )
+        // 自定义到 1.5 小时：读数带小时段，别退化成 89:12
+        assertEquals(
+            "定时 1:29:59",
+            SleepMath.buttonLabel(SleepState(SleepStopMode.DURATION, 5_399_000L, 5_400_000L, 0L)),
         )
         assertEquals(
             "本章后停",
