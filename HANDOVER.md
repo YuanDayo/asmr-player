@@ -256,6 +256,18 @@ curl 'https://cdn.jsdelivr.net/gh/YuanDayo/asmr-player@main/version.json'   # �
    FlowRow 的固有宽度是「所有 chip 排一行」，宽屏上会变成横贯屏幕的条。
    现在菜单显式给 `Containers.menuMinWidth/menuMaxWidth`（300 / 340）。
 
+### 2.6.1 正式版（2026-12-05）
+
+2.6.1 线在 beta2 / beta3 / beta4 上累计了四批改动（桌面歌词、收听统计、横屏补齐、
+UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6.1` 收口：
+
+- `appVersionName = 2.6.1` / `appVersionCode = 94`（beta4 是 93，正式版按惯例 +1）；
+- CHANGELOG 只写这一版能感知的最终变化（10 条 + 「注意」1 条），不转载 beta 段落；
+- `version.json` 分两次提交：先 `version/versionCode/notes/url`，Release 资产出来后再补
+  `apkUrl` + `sha256`（取 GitHub 资产的 digest `35e4b409…04bc`）；
+- 本地 `testReleaseUnitTest` 423 条全过，release 包证书仍是 `0261c2ee…5500`；
+- 推 main 等 Validate 绿了再打 `v2.6.1`，Release 自动建为 Latest，已 purge jsDelivr。
+
 ## 7. 环境限制
 - 某些机器/网络会劫持 `dlsite.com`、`github.com`，导致 DLsite 抓取与 GitHub API 无法自测；  
   `api.github.com`、`cdn.jsdelivr.net` 通常可用。
