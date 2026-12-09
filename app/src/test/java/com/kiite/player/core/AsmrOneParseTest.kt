@@ -2,6 +2,7 @@ package com.kiite.player.core
 
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -102,5 +103,46 @@ class AsmrOneParseTest {
             "https://api.asmr.one/api/cover/285384.jpg?type=240x240",
             resp.works[0].thumbnailCoverUrl,
         )
+    }
+
+    // ---------- 结果行头图兜底（「标题检索整批没图」的修复） ----------
+
+    private fun workOf(body: String): AsmrOneWork =
+        json.decodeFromString(AsmrOneWork.serializer(), body)
+
+    @Test
+    fun `coverUrl prefers thumbnail over main`() {
+        val w = workOf(
+            """{"id":1,"source_id":"RJ285384",
+               "mainCoverUrl":"https://api.asmr.one/api/cover/1.jpg?type=main",
+               "thumbnailCoverUrl":"https://api.asmr.one/api/cover/1.jpg?type=240x240"}""",
+        )
+        assertEquals("https://api.asmr.one/api/cover/1.jpg?type=240x240", w.coverUrl)
+    }
+
+    @Test
+    fun `coverUrl falls back to main when thumbnail missing`() {
+        // 部分镜像/旧版只给 mainCoverUrl，不认这个兜底就会整批掉进占位图标
+        val w = workOf(
+            """{"id":2,"source_id":"RJ285384",
+               "mainCoverUrl":"https://api.asmr.one/api/cover/2.jpg?type=main"}""",
+        )
+        assertEquals("https://api.asmr.one/api/cover/2.jpg?type=main", w.coverUrl)
+    }
+
+    @Test
+    fun `coverUrl computed from RJ code when both urls missing`() {
+        // 两个封面字段都没有，但有合法 RJ 编号 → 按 DLsite 图片 CDN 算（主图优先）
+        val w = workOf("""{"id":3,"title":"无封面字段","source_id":"RJ01275416"}""")
+        val url = w.coverUrl
+        assertNotNull("RJ 编号应能算出封面地址", url)
+        assertTrue(url!!.endsWith("RJ01275416_img_main.jpg"))
+    }
+
+    @Test
+    fun `coverUrl null when no urls and non RJ code`() {
+        // BJ 编号不符合 RJ 规则 → 不硬算，返回 null 交给占位图标
+        val w = workOf("""{"id":4,"source_id":"BJ999999"}""")
+        assertNull(w.coverUrl)
     }
 }

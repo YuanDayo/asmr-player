@@ -47,6 +47,23 @@ data class AsmrOneWork(
     val circleName: String? get() = circle?.name ?: name
 
     val vaNames: List<String> get() = vas.mapNotNull { it.name }.filter { it.isNotBlank() }
+
+    /**
+     * 搜索结果行的头图地址，按优先级兜底：
+     *   1) [thumbnailCoverUrl]（240×240 缩略图，列表小图最合适、流量最小）；
+     *   2) [mainCoverUrl]（主图，展示层会 Crop 成方形）；
+     *   3) 只有 RJ 编号时，按编号走 DLsite 图片 CDN 算封面（见 [DlsiteParse.coverUrlsForCode]）。
+     *
+     * 为什么需要第 3 条：kikoeru 的 mainCoverUrl / thumbnailCoverUrl 不是所有镜像/旧版都给，
+     * 只认这两个字段会在「标题检索」里整批没图。DLsite 线早就用「按编号算封面」兜住了，
+     * asmr.one 的作品都有 source_id（RJ 编号），复用同一条即可，取主图优先、样图兜底的第一张。
+     *
+     * 都没有时返回 null，展示层保留占位图标，不硬塞一张错图。
+     */
+    val coverUrl: String?
+        get() = thumbnailCoverUrl
+            ?: mainCoverUrl
+            ?: code?.let { DlsiteParse.coverUrlsForCode(it).firstOrNull() }
 }
 
 @Serializable
