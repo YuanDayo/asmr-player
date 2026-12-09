@@ -2068,19 +2068,27 @@ private fun ProjectList(
                             .background(MaterialTheme.colorScheme.surfaceVariant),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (w.thumbnailCoverUrl != null) {
+                        // 图标先打底，封面图片盖在上面：图片加载成功就盖住图标，
+                        // 失败（CDN 404 / 无网）时不画图，露出底下的占位图标，不会留一块白。
+                        Icon(
+                            Icons.Default.LibraryMusic,
+                            null,
+                            Modifier.size(IconSize.md),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        // coverUrl 的兜底顺序见 AsmrOneWork.coverUrl（缩略图 → 主图 → 按 RJ 编号算）。
+                        w.coverUrl?.let { cover ->
                             AsyncImage(
-                                model = w.thumbnailCoverUrl,
+                                model = cover,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
                             )
-                        } else {
-                            Icon(Icons.Default.LibraryMusic, null, Modifier.size(IconSize.md))
                         }
                     }
                     Spacer(Modifier.width(Spacing.gap10))
-                    Column(Modifier.weight(1f)) {
+                    // 中间列右侧留一点空隙，标题再长也不会贴到按钮上
+                    Column(Modifier.weight(1f).padding(end = Spacing.xs)) {
                         Text(
                             w.title ?: ("#" + w.id),
                             maxLines = 2,
@@ -2120,7 +2128,13 @@ private fun ProjectList(
                             )
                         }
                     }
-                    TextButton(onClick = { onAsmrBrowse(w) }) { Text("浏览") }
+                    // 「浏览」= 在 WebView 里打开作品页。原先是文字钮（「浏览」两字约 58dp），
+                    // 叠加右侧「下载 / 下载中…」的固定宽，窄屏或系统大字体下整行会被挤出屏幕，
+                    // 最右边的按钮被裁掉（真机反馈「跳转作品页按钮被挡住」）。改成 48dp 图标钮：
+                    // 宽度固定、不随文案变，语义交给 contentDescription。
+                    IconButton(onClick = { onAsmrBrowse(w) }) {
+                        Icon(Icons.Default.Language, "打开作品页")
+                    }
                     when {
                         thisDl?.running == true -> TextButton(onClick = { vm.cancelAsmrDownload() }) { Text("取消", color = MaterialTheme.colorScheme.error) }
                         else -> TextButton(
