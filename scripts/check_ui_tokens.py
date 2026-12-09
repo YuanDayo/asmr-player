@@ -40,6 +40,10 @@ BASELINE = ROOT / ".ui-token-baseline.json"
 EXEMPT_PREFIXES = ("ui/theme/",)
 
 BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
+# 字符串字面量必须**先于**块注释被抹掉：`coverPicker.launch("image/*")` 里的 `/*`
+# 会让块注释正则从那里一路吃到下一个 `*/`，中间的真实代码整段看不见 ——
+# 之前半个 LibraryScreen.kt 就是这么被跳过的（门禁静默放行，比报错更危险）。
+STRING_RE = re.compile(r'"""(?:.|\n)*?"""|"(?:\\.|[^"\\\n])*"')
 COLOR_RE = re.compile(r"Color\(0x")
 # 前面不能是数字或小数点：22.dp 里的 "2.dp" 不算一次；"1.dp" 发丝线放行
 DP_RE = re.compile(r"(?<![\d.])(\d+)\.dp\b")
@@ -69,6 +73,20 @@ def rel(path: Path) -> str:
     return path.relative_to(ROOT).as_posix()
 
 
+def _blank(match: re.Match) -> str:
+    """把匹配到的内容换成等量换行：抹掉它，但保住行号（报错要指到正确的行）。"""
+    return "\n" * match.group(0).count("\n")
+
+
+def strip_literals(text: str) -> str:
+    """先抹字符串字面量，再抹块注释 —— 顺序不能反。
+
+    反过来的话，`"image/*"` 里的 `/*` 会被当成注释开头，一路吃到下一个 `*/`，
+    中间的真实代码整段消失。这类静默漏检比报错更难发现。
+    """
+    return BLOCK_COMMENT_RE.sub(_blank, STRING_RE.sub(_blank, text))
+
+
 def scan() -> tuple[dict[str, dict[str, int]], list[str], list[str]]:
     result: dict[str, dict[str, int]] = {}
     misuses: list[str] = []
@@ -79,7 +97,7 @@ def scan() -> tuple[dict[str, dict[str, int]], list[str], list[str]]:
             continue
         colors = 0
         dps = 0
-        text = BLOCK_COMMENT_RE.sub("", path.read_text(encoding="utf-8"))
+        text = strip_literals(path.read_text(encoding="utf-8"))
         for i, line in enumerate(text.splitlines(), 1):
             code = line.split("//")[0]
             colors += len(COLOR_RE.findall(code))
