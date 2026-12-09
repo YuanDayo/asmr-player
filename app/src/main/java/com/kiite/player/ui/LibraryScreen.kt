@@ -45,19 +45,28 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Explicit
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Star
@@ -107,6 +116,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
@@ -132,6 +142,7 @@ import com.kiite.player.data.AppSettings
 import com.kiite.player.ui.components.AppBottomSheet
 import com.kiite.player.ui.components.PrimaryAction
 import com.kiite.player.ui.components.SecondaryAction
+import com.kiite.player.ui.components.TextAction
 import com.kiite.player.ui.components.EmptyState
 import com.kiite.player.ui.components.ErrorState
 import com.kiite.player.ui.components.SectionHeader
@@ -139,6 +150,7 @@ import com.kiite.player.ui.components.SheetAction
 import com.kiite.player.ui.components.SheetSectionLabel
 import com.kiite.player.ui.components.TrackListItem
 import com.kiite.player.ui.theme.IconSize
+import com.kiite.player.ui.theme.ControlSize
 import com.kiite.player.ui.theme.Spacing
 import com.kiite.player.ui.theme.TouchTarget
 import com.kiite.player.ui.theme.LocalBottomBarInset
@@ -193,6 +205,32 @@ private object LibraryDim {
     val icon40 = 40.dp
     val pad28 = 28.dp
     val spinner14 = 14.dp
+
+    /**
+     * 头图高度按封面比例自适应时的高度上下限。
+     *
+     * 只夹高度、不夹宽度：宽度永远是整屏，比例只决定「往下铺多深」。
+     * 下限挡住超宽图（21:9 之类）把头图压成一条；上限挡住竖图（3:4）把选集挤出首屏。
+     */
+    val heroMinHeight = 200.dp
+    val heroMaxHeight = 320.dp
+
+    /**
+     * 没有封面 / 比例读不出来时的兜底高度（占位图走这一档）。
+     */
+    val heroHeight = 260.dp
+
+    /** 作品信息卡左侧键名列的宽度（「社团」「发售」这类两字标签对齐用）。 */
+    val infoLabelWidth = 44.dp
+
+    /** 选集标题左侧那道竖条的高度（宽度取 `Stroke.medium`，与 SectionHeader 同一档）。 */
+    val sectionTickHeight = 13.dp
+
+    /**
+     * 简介短于这个字数就不给「展开」：折不满三行的文本点展开没有任何变化，
+     * 按钮在那儿反而像坏了。Miuix 的 Text 拿不到 onTextLayout，只能按字数估。
+     */
+    const val synopsisFoldChars = 60
 
     /** 首屏错峰入场：只作用于最前面几项，滚动时不再重复。 */
     val staggerRise = 10.dp
@@ -2859,15 +2897,16 @@ private fun ProjectDetail(
     androidx.activity.compose.BackHandler(enabled = project != null) { onBack() }
     // 二级页没有大标题那一行，最上面就是返回/操作按钮：整列再让出栏高，
     // 免得这排按钮落在浮层顶栏的点击区里（栏在页面顶部时是透明的，但会吃掉点击）。
-    Column(Modifier.fillMaxSize().padding(top = LocalTopBarMetrics.current.bar)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            MiuixIconButton(modifier = Modifier.size(TouchTarget.min), onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, "返回")
-            }
-            if (!newDetail) {
+    // 新版不吃这一档：头图要从顶栏底下铺过去（沉浸式封面），返回/更多是浮在封面上的。
+    Column(Modifier.fillMaxSize().padding(top = if (newDetail) 0.dp else LocalTopBarMetrics.current.bar)) {
+        if (!newDetail) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MiuixIconButton(modifier = Modifier.size(TouchTarget.min), onClick = onBack) {
+                    Icon(Icons.Default.ArrowBack, "返回")
+                }
                 // 旧版：标题与「播放全部」就在这里
                 MiuixText(
                     projectTitle(vm, project),
@@ -2886,34 +2925,31 @@ private fun ProjectDetail(
                         },
                     )
                 }
-            } else {
-                // 新版：标题与「播放全部」都在下面的头图区
-                Spacer(Modifier.weight(1f))
+                if (project != null && project.trackCount > 0) {
+                    MiuixIconTextButton(
+                        text = "写入台本标签",
+                        icon = Icons.Default.Save,
+                        onClick = { vm.embedProject(project.path) },
+                    )
+                }
+                if (project != null) {
+                    MiuixIconTextButton(
+                        text = "删除",
+                        icon = Icons.Default.Delete,
+                        onClick = { deleteWithFiles = false; deleteConfirm = true },
+                    )
+                }
+                val archives = if (project != null) vm.archivesOfProject(project.path) else emptyList()
+                archives.firstOrNull { it.extractable }?.let { zip ->
+                    MiuixIconTextButton(
+                        text = "解压",
+                        icon = Icons.Default.FolderOpen,
+                        onClick = { vm.extractArchive(zip.path) },
+                    )
+                }
             }
-            if (project != null && project.trackCount > 0) {
-                MiuixIconTextButton(
-                    text = "写入台本标签",
-                    icon = Icons.Default.Save,
-                    onClick = { vm.embedProject(project.path) },
-                )
-            }
-            if (project != null && !newDetail) {
-                MiuixIconTextButton(
-                    text = "删除",
-                    icon = Icons.Default.Delete,
-                    onClick = { deleteWithFiles = false; deleteConfirm = true },
-                )
-            }
-            val archives = if (project != null) vm.archivesOfProject(project.path) else emptyList()
-            archives.firstOrNull { it.extractable }?.let { zip ->
-                MiuixIconTextButton(
-                    text = "解压",
-                    icon = Icons.Default.FolderOpen,
-                    onClick = { vm.extractArchive(zip.path) },
-                )
-            }
+            HorizontalDivider()
         }
-        HorizontalDivider()
 
         if (project == null) return@Column
 
@@ -2943,8 +2979,13 @@ private fun ProjectDetail(
             if (uri != null) vm.setCustomCoverFromUri(project, uri)
         }
         var tagEditor by androidx.compose.runtime.saveable.rememberSaveable(project.path) { mutableStateOf(false) }
-        var dlsiteOpen by androidx.compose.runtime.saveable.rememberSaveable(project.path) { mutableStateOf(false) }
         var dlsiteMore by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        // 新版详情页的三个展开态：简介展开、作品信息卡展开、选集里显示已隐藏的集。
+        // 全部只影响本页显示，不写任何存储（隐藏集本身仍由「编辑作品」决定）。
+        var synopsisExpanded by androidx.compose.runtime.saveable.rememberSaveable(project.path) { mutableStateOf(false) }
+        var infoExpanded by androidx.compose.runtime.saveable.rememberSaveable(project.path) { mutableStateOf(false) }
+        var showHiddenEps by androidx.compose.runtime.saveable.rememberSaveable(project.path) { mutableStateOf(false) }
+        var moreOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         if (deleteConfirm) {
             AlertDialog(
                 onDismissRequest = { deleteConfirm = false },
@@ -3155,110 +3196,197 @@ private fun ProjectDetail(
             contentPadding = PaddingValues(bottom = LocalBottomBarInset.current),
         ) {
         item(key = "hero") {
-        Row(
-            Modifier.fillMaxWidth().padding(start = Spacing.md, end = Spacing.md, top = Spacing.gap10, bottom = Spacing.xs),
-            verticalAlignment = Alignment.Top,
+        // 全宽沉浸式头图：封面从浮层顶栏底下铺过去，标题与元信息压在底部渐变之上。
+        // 返回与「更多」浮在封面两角；原来顶栏那排文字钮全部收进「更多」，功能一个不少。
+        val heroCover = heroCoverPath
+        val scheme = MaterialTheme.colorScheme
+        val titleText = projectTitle(vm, project)
+        // 总时长只读聚合：任何一集时长未知就不显示，免得把「算了一半的数」当总数
+        val totalDurationText = remember(eps) {
+            if (eps.isEmpty() || eps.any { it.durationMs == null }) {
+                null
+            } else {
+                formatTotalDuration(eps.sumOf { it.durationMs ?: 0L })
+            }
+        }
+        // 头图按封面比例自适应：宽度 × (图高 ÷ 图宽)，再夹在上下限之间。
+        // 方图不会被撑成一整屏，超长竖图也不会把选集挤出首屏；量不到比例（无封面 /
+        // 解码失败）时用固定档兜底。比例只读文件头，不解码整图。
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val coverAspect = remember(heroCover) { coverAspectOf(heroCover) }
+        val heroHeight = remember(maxWidth, coverAspect) {
+            if (coverAspect == null) {
+                LibraryDim.heroHeight
+            } else {
+                (maxWidth / coverAspect).coerceIn(LibraryDim.heroMinHeight, LibraryDim.heroMaxHeight)
+            }
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(heroHeight)
+                // Crop 缩放是小数倍，图片会往上下各多画不到 1px。不裁的话头图最下沿
+                // 会漏出一条原图（底色压不住），滚动时像被切了一刀。
+                .clipToBounds()
+                .clickable(enabled = heroCover != null) { coverViewer = true },
         ) {
-            val heroCover = heroCoverPath
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (heroCover != null) {
+                AsyncImage(
+                    model = File(heroCover),
+                    contentDescription = "作品封面，点击查看大图",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                // 没有封面时不要留一块空白：用标题首字做占位，铺满整块头图区
                 Box(
                     Modifier
-                        .size(132.dp)
-                        .clip(asmrShape(Radius.xs))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .then(asmrBorder(asmrShape(Radius.xs)))
-                        .clickable(enabled = heroCover != null) { coverViewer = true },
+                        .fillMaxSize()
+                        .background(
+                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                listOf(scheme.primaryContainer, scheme.secondaryContainer),
+                            ),
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (heroCover != null) {
-                        AsyncImage(
-                            model = File(heroCover),
-                            contentDescription = "作品封面，点击查看大图",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        // 没有封面时不要留一块空白：用标题首字做占位，看起来是「还没图」而不是「坏了」
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .background(
-                                    androidx.compose.ui.graphics.Brush.linearGradient(
-                                        listOf(
-                                            MaterialTheme.colorScheme.primaryContainer,
-                                            MaterialTheme.colorScheme.secondaryContainer,
-                                        ),
-                                    ),
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                projectTitle(vm, project).trim().take(1).ifBlank { "♪" },
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        }
-                    }
-                }
-                TextButton(onClick = { coverMenu = true }, contentPadding = PaddingValues(horizontal = Spacing.itemGap, vertical = 0.dp)) { Text("换头图", style = MaterialTheme.typography.labelSmall) }
-            }
-            Spacer(Modifier.width(Spacing.md))
-            Column(Modifier.weight(1f)) {
-                MiuixText(
-                    projectTitle(vm, project),
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(Spacing.xs))
-                // RJ 编号固定在小标题首位；末尾展示发售日（DLsite）与收录日期（文件夹）
-                val addedDate = remember(project.path) {
-                    runCatching {
-                        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT)
-                            .format(java.util.Date(java.io.File(project.path).lastModified()))
-                    }.getOrDefault("")
-                }
-                MiuixText(
-                    buildString {
-                        if (code != null) append(code).append(" · ")
-                        work?.circle?.takeIf { it.isNotBlank() }?.let { append(it).append(" · ") }
-                        append(project.chapters.size).append(" 章 · ").append(eps.size).append(" 集")
-                        val r0 = vm.ratingOf(project)
-                        if (r0 != com.kiite.player.core.WorkRating.UNKNOWN) append(" · ").append(r0.label)
-                        work?.releaseDate?.takeIf { it.isNotBlank() }?.let { append(" · 发售 ").append(it) }
-                        if (addedDate.isNotBlank()) append(" · 收录 ").append(addedDate)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                // 简介：优先手写，其次 DLsite 自动抓的（标题本身已用 DLsite 名，这里不再重复）
-                val work0 = vm.dlsiteOf(project.path)
-                val synopsisText = wm.synopsis.ifBlank { work0?.synopsis.orEmpty() }
-                if (synopsisText.isNotBlank()) {
-                    Spacer(Modifier.height(Spacing.itemGap))
-                    MiuixText(
-                        synopsisText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
+                    Text(
+                        titleText.trim().take(1).ifBlank { "♪" },
+                        style = MaterialTheme.typography.displaySmall,
+                        color = scheme.onPrimaryContainer,
                     )
                 }
             }
+            // 底部渐变：透明 → 页面背景色。目标色取令牌（不写死黑），深浅皮肤各自适配；
+            // 标题落在「已经是背景色」的那一段上，封面再花也压不住字。
+            //
+            // 高度比头图多 1dp：封面是小数倍 Crop 缩放，会被单独铺进一层，层边界取整时
+            // 最下面一行压不住，滚起来就有一条原图漏出来（看着像被切了一刀）。
+            // 多出这一档落在背景色上，肉眼不可见。
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(heroHeight + 1.dp)
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to scheme.background.copy(alpha = 0.35f),
+                            0.18f to androidx.compose.ui.graphics.Color.Transparent,
+                            0.40f to androidx.compose.ui.graphics.Color.Transparent,
+                            0.66f to scheme.background.copy(alpha = 0.92f),
+                            1f to scheme.background,
+                        ),
+                    ),
+            )
+            Column(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+            ) {
+                MiuixText(
+                    titleText,
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = scheme.onBackground,
+                )
+                Spacer(Modifier.height(Spacing.sm))
+                // 元信息三枚胶囊：集数 / 总时长 / 分级（编号、社团、发售、收录挪进「作品信息」卡）
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    MetaPill(Icons.Default.MusicNote, eps.size.toString() + " 集")
+                    totalDurationText?.let { MetaPill(Icons.Default.Schedule, it) }
+                    when (rating) {
+                        com.kiite.player.core.WorkRating.ALL ->
+                            MetaPill(Icons.Default.ChildCare, rating.label)
+                        com.kiite.player.core.WorkRating.R18 ->
+                            MetaPill(Icons.Default.Explicit, rating.label)
+                        com.kiite.player.core.WorkRating.UNKNOWN -> Unit
+                    }
+                }
+            }
+            // 返回 / 更多：浮在封面左上与右上，纵向让开浮层顶栏那一行
+            Row(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(
+                        top = LocalTopBarMetrics.current.bar + Spacing.xs,
+                        start = Spacing.md,
+                        end = Spacing.md,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DetailRoundButton(
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "返回",
+                    onClick = onBack,
+                )
+                Spacer(Modifier.weight(1f))
+                Box {
+                    DetailRoundButton(
+                        icon = Icons.Default.MoreVert,
+                        contentDescription = "更多操作",
+                        onClick = { moreOpen = true },
+                    )
+                    // 「更多」：编辑 / 换头图 / 写台本标签 / 解压 / 删除 的原入口都在这里，
+                    // 触发函数与弹窗状态原样复用，只换了承载容器。
+                    DropdownMenu(
+                        expanded = moreOpen,
+                        onDismissRequest = { moreOpen = false },
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
+                        shape = asmrShape(Radius.md),
+                        containerColor = scheme.surface,
+                        border = asmrMenuBorder(),
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("换头图") },
+                            onClick = { moreOpen = false; coverMenu = true },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (wm.synopsis.isBlank()) "编辑 / 加简介" else "编辑") },
+                            onClick = { moreOpen = false; editOpen = true },
+                        )
+                        if (project.trackCount > 0) {
+                            DropdownMenuItem(
+                                text = { Text("写入台本标签") },
+                                onClick = { moreOpen = false; vm.embedProject(project.path) },
+                            )
+                        }
+                        vm.archivesOfProject(project.path).firstOrNull { it.extractable }?.let { zip ->
+                            DropdownMenuItem(
+                                text = { Text("解压") },
+                                onClick = { moreOpen = false; vm.extractArchive(zip.path) },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("删除作品", color = scheme.error) },
+                            onClick = {
+                                moreOpen = false
+                                deleteWithFiles = false
+                                deleteConfirm = true
+                            },
+                        )
+                    }
+                }
+            }
         }
-        // 操作行：自动换行，不再左右滚动
-        FlowRow(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+        } // end BoxWithConstraints（头图区，高度按封面比例算）
+        // 操作区：主操作实心胶囊 + 描边胶囊 + 圆形收藏钮，紧贴头图渐变下沿
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             PrimaryAction(
                 text = "播放全部",
                 icon = Icons.Default.PlayArrow,
                 enabled = eps.isNotEmpty(),
                 onClick = { eps.firstOrNull()?.let { vm.playTrack(it, eps) } },
+                modifier = Modifier.weight(1f),
             )
             SecondaryAction(
                 text = "加入队列",
@@ -3266,47 +3394,36 @@ private fun ProjectDetail(
                 enabled = eps.isNotEmpty(),
                 onClick = { vm.queueAddAll(eps) },
             )
-            SecondaryAction(
-                text = if (wm.favorite) "已收藏" else "收藏",
-                icon = Icons.Default.Star,
+            DetailRoundButton(
+                icon = if (wm.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                contentDescription = if (wm.favorite) "已收藏，点击取消" else "收藏",
+                selected = wm.favorite,
                 onClick = { vm.setFavorite(project, !wm.favorite) },
             )
-            SecondaryAction(
-                text = if (wm.synopsis.isBlank()) "编辑 / 加简介" else "编辑",
-                onClick = { editOpen = true },
-            )
-            SecondaryAction(
-                text = "删除",
-                icon = Icons.Default.Delete,
-                onClick = { deleteWithFiles = false; deleteConfirm = true },
-            )
+        }
+        // 简介：优先手写，其次 DLsite 自动抓的；折叠 3 行，末尾可展开
+        val synopsisText = wm.synopsis.ifBlank { work?.synopsis.orEmpty() }
+        if (synopsisText.isNotBlank()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg)) {
+                MiuixText(
+                    synopsisText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (synopsisExpanded) Int.MAX_VALUE else 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // 短简介折不满三行时不给「展开」——点了也没变化，反而像坏了
+                if (synopsisExpanded || synopsisText.length > LibraryDim.synopsisFoldChars) {
+                    TextAction(
+                        text = if (synopsisExpanded) "收起 ∧" else "展开 ∨",
+                        onClick = { synopsisExpanded = !synopsisExpanded },
+                    )
+                }
+            }
         }
         } // end item "hero"
         item(key = "info") {
-        // 自定义标签：作品级、可多个、参与筛选。点标签即可删除，点「＋」编辑
-        FlowRow(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.xs, bottom = Spacing.xs),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            myTags.forEach { t ->
-                SecondaryAction(
-                    text = t + "  ×",
-                    onClick = { vm.setTags(project, myTags - t) },
-                )
-            }
-            SecondaryAction(
-                text = if (myTags.isEmpty()) "添加标签" else "＋",
-                icon = Icons.Default.Add,
-                onClick = { tagEditor = true },
-            )
-        }
-        // DLsite 作品识别：默认折叠，只留一行作品标题（点标题展开操作与详情）
-        val dlsiteTitle = work?.title?.takeIf { it.isNotBlank() }
-
-        // 操作行：识别 / 编号 / 分级切换 / 更多（展开后显示）
+        // 操作行：识别 / 编号 / 分级切换 / 更多（卡片展开后显示）
         val dlsiteActions: @Composable () -> Unit = {
             Row(
                 Modifier.fillMaxWidth().padding(start = Spacing.sm, end = Spacing.xs),
@@ -3384,53 +3501,78 @@ private fun ProjectDetail(
             }
         }
 
-        if (dlsiteTitle == null) {
-            // 还没识别到作品：直接露出操作行，方便触发识别
-            dlsiteActions()
-        } else {
-            // 折叠时只显示一行标题，点标题才展开
+        // 收录日期：作品文件夹的最后修改日期（原来在头图副信息行，现在归到卡片里）
+        val addedDate = remember(project.path) {
+            runCatching {
+                java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT)
+                    .format(java.util.Date(java.io.File(project.path).lastModified()))
+            }.getOrDefault("")
+        }
+        val infoRows = buildList {
+            work?.circle?.takeIf { it.isNotBlank() }?.let { add("社团" to it) }
+            work?.tags?.takeIf { it.isNotEmpty() }?.let { add("类别" to it.joinToString(" / ")) }
+            code?.let { add("编号" to it) }
+            add("分级" to rating.label)
+            if (work?.owned == true) add("购买" to "已购买")
+            work?.releaseDate?.takeIf { it.isNotBlank() }?.let { add("发售" to it) }
+            if (addedDate.isNotBlank()) add("收录" to addedDate)
+        }
+        // 还没识别到作品时直接铺开：识别入口不能藏在折叠里，否则永远点不到
+        val showInfo = infoExpanded || work == null
+        AsmrCard(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable { dlsiteOpen = !dlsiteOpen }
-                    .padding(start = Spacing.lg, end = Spacing.md, top = Spacing.itemGap, bottom = Spacing.itemGap),
+                    .clickable { infoExpanded = !infoExpanded }
+                    .padding(horizontal = Spacing.lg, vertical = Spacing.md),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 MiuixText(
-                    dlsiteTitle,
+                    "作品信息",
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.titleSmall,
-                    maxLines = if (dlsiteOpen) 4 else 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.width(Spacing.sm))
+                if (!infoExpanded) {
+                    // 折叠时留一句摘要：不用点开也知道是哪个社团 / 有没有识别上
+                    MiuixText(
+                        work?.circle?.takeIf { it.isNotBlank() } ?: if (work == null) "未识别" else "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(Spacing.xs))
                 Icon(
-                    if (dlsiteOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    if (dlsiteOpen) "收起 DLsite 信息" else "展开 DLsite 信息",
+                    if (infoExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    if (infoExpanded) "收起作品信息" else "展开作品信息",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(IconSize.md),
                 )
             }
-            // 展开/收起走高度动画：以前是「点一下，一下多出两行」，像页面被撑开。
-            // 只影响这一个列表项的重排（220ms），不牵动整页。
-            AnimatedVisibility(visible = dlsiteOpen, enter = asmrEnter(), exit = asmrExit()) {
-                Column {
-                    dlsiteActions()
-                    val meta = buildList {
-                        work?.circle?.takeIf { it.isNotBlank() }?.let { add("社团：" + it) }
-                        work?.tags?.takeIf { it.isNotEmpty() }?.let { add(it.joinToString(" / ")) }
-                        if (work?.owned == true) add("已购买")
-                    }
-                    if (meta.isNotEmpty()) {
-                        MiuixText(
-                            meta.joinToString(" · "),
-                            Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xxs),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+            AnimatedVisibility(visible = showInfo, enter = asmrEnter(), exit = asmrExit()) {
+                Column(Modifier.padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.md)) {
+                    infoRows.forEach { (label, value) -> InfoRow(label, value) }
+                    // 自定义标签：作品级、可多个、参与筛选。点标签即可删除，点「＋」编辑
+                    Spacer(Modifier.height(Spacing.sm))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    ) {
+                        myTags.forEach { t ->
+                            SecondaryAction(
+                                text = t + "  ×",
+                                onClick = { vm.setTags(project, myTags - t) },
+                            )
+                        }
+                        SecondaryAction(
+                            text = if (myTags.isEmpty()) "添加标签" else "＋",
+                            icon = Icons.Default.Add,
+                            onClick = { tagEditor = true },
                         )
                     }
+                    Spacer(Modifier.height(Spacing.xs))
+                    dlsiteActions()
                 }
             }
         }
@@ -3452,13 +3594,43 @@ private fun ProjectDetail(
             Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.gap14, bottom = Spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.width(3.dp).height(13.dp).background(MaterialTheme.colorScheme.primary))
+            Box(Modifier.width(Stroke.medium).height(LibraryDim.sectionTickHeight).background(MaterialTheme.colorScheme.primary))
             Spacer(Modifier.width(Spacing.sm))
             MiuixText(
                 "选集　" + eps.size + " 集",
                 style = MaterialTheme.typography.titleSmall,
             )
             Spacer(Modifier.weight(1f))
+            // ☰ 列表管理：直接复用「编辑作品」弹窗里的选集改名 / 隐藏入口，
+            // 不新增任何编辑能力，只是把这个入口挪到选集标题旁。
+            IconButton(
+                onClick = { editOpen = true },
+                modifier = Modifier.size(TouchTarget.min),
+            ) {
+                Icon(
+                    Icons.Default.Menu,
+                    "管理选集",
+                    Modifier.size(IconSize.md),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            // ▽ 筛选：只切「要不要看到已隐藏的集」。隐藏与否仍由编辑弹窗决定，
+            // 这里只是本页显示开关，不写存储。
+            IconButton(
+                onClick = { showHiddenEps = !showHiddenEps },
+                modifier = Modifier.size(TouchTarget.min),
+            ) {
+                Icon(
+                    Icons.Default.FilterList,
+                    if (showHiddenEps) "不显示已隐藏的集" else "显示已隐藏的集",
+                    Modifier.size(IconSize.md),
+                    tint = if (showHiddenEps) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
             MiuixIconTextButton(
                 text = "播放全部",
                 icon = Icons.Default.PlayArrow,
@@ -3469,7 +3641,7 @@ private fun ProjectDetail(
         } // end item "eps-head"
         // 选集列表：章节分组 + 每集一行（原「选集」二级页内容，现已并入同一滚动流）
         for ((chapter, tracks) in chapters) {
-            val shown = tracks.filter { it.path !in wm.hidden }
+            val shown = if (showHiddenEps) tracks else tracks.filter { it.path !in wm.hidden }
             if (shown.isEmpty()) continue
             item(key = "h:" + chapter.path) {
                 ChapterHeader(
@@ -3483,10 +3655,12 @@ private fun ProjectDetail(
                     track = track,
                     index = index,
                     active = track.path == currentPath,
-                    onPlay = { vm.playTrack(track, eps) },
+                    onPlay = { vm.playTrack(track, if (showHiddenEps) allTracks else eps) },
                     onPickScript = onPickScript,
                     onAddToQueue = { vm.queueAdd(track) },
                     title = vm.episodeTitle(project, track),
+                    hiddenBadge = showHiddenEps && track.path in wm.hidden,
+                    emphasizeActive = true,
                     modifier = Modifier.animateItem(),
                 )
             }
@@ -3501,7 +3675,7 @@ private fun ProjectDetail(
             exit = popOut(),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = Spacing.lg, bottom = LocalBottomBarInset.current + 4.dp),
+                .padding(end = Spacing.lg, bottom = LocalBottomBarInset.current + Spacing.barClearance),
         ) {
             androidx.compose.material3.FilledTonalIconButton(
                 onClick = { detailScope.launch { detailListState.animateScrollToItem(0) } },
@@ -4104,11 +4278,19 @@ private fun TrackRow(
     onAddToQueue: () -> Unit,
     /** 详情页的「集名」：自定义名优先，默认曲目名。 */
     title: String = track.baseName,
+    /** 这一集被隐藏了（只有详情页打开「显示已隐藏」时才会走到）。 */
+    hiddenBadge: Boolean = false,
+    /**
+     * 播放中的序号块改主色实心。新版详情页传 true；旧版布局保持原样，
+     * 免得两套布局在同一份数据上长得不一样，回退对比时看不出差别。
+     */
+    emphasizeActive: Boolean = false,
     /** 列表里的位置动画由调用处传 `Modifier.animateItem()`（只能在 LazyItemScope 里构造）。 */
     modifier: Modifier = Modifier,
 ) {
     // 长按 = 操作菜单（手势语义表：单击播放、长按菜单、尾部按钮是快捷入口）
     var menuOpen by remember { mutableStateOf(false) }
+    val strongActive = active && emphasizeActive
     TrackListItem(
         title = title,
         subtitle = scriptSummary(track),
@@ -4119,10 +4301,10 @@ private fun TrackRow(
                     .size(LibraryDim.box38)
                     .clip(asmrShape(Radius.sm))
                     .background(
-                        if (active) {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
+                        when {
+                            strongActive -> MaterialTheme.colorScheme.primary
+                            active -> MaterialTheme.colorScheme.secondaryContainer
+                            else -> MaterialTheme.colorScheme.surfaceVariant
                         },
                     ),
                 contentAlignment = Alignment.Center,
@@ -4130,10 +4312,10 @@ private fun TrackRow(
                 Text(
                     (index + 1).toString().padStart(2, '0'),
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (active) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                    color = when {
+                        strongActive -> MaterialTheme.colorScheme.onPrimary
+                        active -> MaterialTheme.colorScheme.onSecondaryContainer
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                 )
             }
@@ -4141,6 +4323,14 @@ private fun TrackRow(
         onClick = onPlay,
         onLongClick = { menuOpen = true },
         trailing = {
+            if (hiddenBadge) {
+                Text(
+                    "已隐藏",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = Spacing.xs),
+                )
+            }
             IconButton(onClick = onAddToQueue) {
                 Icon(
                     Icons.AutoMirrored.Filled.PlaylistAdd,
@@ -4183,6 +4373,125 @@ private fun scriptSummary(track: TrackEntry): String {
     val extra = if (track.scripts.size > 1) " 等 " + track.scripts.size + " 份" else ""
     val timed = if (primary.format.isTimed) " · 可逐句同步" else ""
     return manual + primary.format.label + " · " + primary.scriptName + extra + timed
+}
+
+/** 总时长文案：`h:mm:ss`，不足一小时就是 `mm:ss`。 */
+private fun formatTotalDuration(ms: Long): String {
+    val totalSeconds = (ms / 1000).coerceAtLeast(0)
+    val h = totalSeconds / 3600
+    val m = totalSeconds % 3600 / 60
+    val s = totalSeconds % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
+/**
+ * 封面宽高比（宽 ÷ 高）；读不出来返回 null，调用方回落到固定档。
+ *
+ * 只让 `BitmapFactory` 解析文件头（`inJustDecodeBounds`），不整张解码 —— 头图是列表第一项，
+ * 随滚动反复进出组合，真解一遍整图是白费。放在 `remember` 里同步算，是为了不要
+ * 「先按兜底高度画、下一帧再跳成真实比例」那一下。
+ */
+private fun coverAspectOf(path: String?): Float? {
+    if (path == null) return null
+    return runCatching {
+        val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(path, opts)
+        if (opts.outWidth > 0 && opts.outHeight > 0) {
+            opts.outWidth.toFloat() / opts.outHeight.toFloat()
+        } else {
+            null
+        }
+    }.getOrNull()
+}
+
+/**
+ * 详情页头图上的元信息胶囊：图标 + 数值。
+ *
+ * 只在这一页用（曲库列表不要用它），底色走 `surfaceVariant`、描边走 `asmrBorder`，
+ * 深浅皮肤与「版式」皮肤各自适配，不写死任何颜色。
+ */
+@Composable
+private fun MetaPill(icon: ImageVector, value: String) {
+    val shape = asmrShape(Radius.pill)
+    Row(
+        Modifier
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .then(asmrBorder(shape))
+            .padding(horizontal = Spacing.sm, vertical = Spacing.xxs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            icon,
+            null,
+            Modifier.size(IconSize.xs),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(Spacing.xs))
+        Text(
+            value,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * 浮在封面上的圆形图标钮（返回 / 更多 / 收藏）。
+ *
+ * 尺寸取 [ControlSize.action]（48dp，等于触控下限）；半透明底是为了压在封面图上也能看清，
+ * 底色仍来自 colorScheme，不写死白或黑。
+ */
+@Composable
+private fun DetailRoundButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    selected: Boolean = false,
+) {
+    val shape = asmrShape(Radius.pill)
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .size(ControlSize.action)
+            .clip(shape)
+            .background(if (selected) scheme.primary else scheme.surface.copy(alpha = 0.78f))
+            .then(asmrBorder(shape))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon,
+            contentDescription,
+            Modifier.size(IconSize.lg),
+            tint = if (selected) scheme.onPrimary else scheme.onSurface,
+        )
+    }
+}
+
+/** 作品信息卡里的一行键值（社团 / 类别 / 编号 / 分级 / 发售 / 收录）。 */
+@Composable
+private fun InfoRow(label: String, value: String) {
+    // 空值不占一行：识别不到的字段直接不画，而不是留一条只有标签的空行
+    if (value.isNotBlank()) {
+        Row(Modifier.fillMaxWidth().padding(vertical = Spacing.xxs)) {
+            Text(
+                label,
+                Modifier.width(LibraryDim.infoLabelWidth),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                value,
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
 
 
