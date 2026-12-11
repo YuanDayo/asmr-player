@@ -2967,7 +2967,9 @@ private fun ProjectDetail(
         val myTags = remember(project, manualTags) { vm.tagsOf(project) }
         val rating = remember(project, manualRatings, dlsiteMeta) { vm.ratingOf(project) }
         val work = remember(project, dlsiteMeta) { vm.dlsiteOf(project.path) }
-        val code = vm.dlsiteCodeOf(project)
+        // 编号要认「按标题识别」确认过的映射：只认文件夹名的话，标题识别成功后
+        // 「重新识别 / 在线播放 / 下载 / 在 DLsite 打开」这些入口仍然是灰的或干脆不出现。
+        val code = vm.dlsiteCodeFor(project.path)
         // 详情页头图：自选图 > DLsite 抓到的封面 > 作品目录里的图片；都没有就画占位图
         val heroCoverPath = vm.dlsiteCoverOf(project.path) ?: project.coverPath
         val uriHandler = LocalUriHandler.current
@@ -3423,77 +3425,91 @@ private fun ProjectDetail(
         }
         } // end item "hero"
         item(key = "info") {
-        // 操作行：识别 / 编号 / 分级切换 / 更多（卡片展开后显示）
+        // 操作区：识别 / 分级切换 / 更多。
+        //
+        // 以前这四五个控件塞在同一个 Row 里，320~360dp 宽的真机上「分级切换」和「更多」会被
+        // 挤出屏幕 —— 按钮既点不到，也看不出存在过。现在按钮走 FlowRow 自动换行，
+        // 编号只在没识别到时单独占一行（识别后「编号」已经在信息行里了，不必重复）。
         val dlsiteActions: @Composable () -> Unit = {
-            Row(
-                Modifier.fillMaxWidth().padding(start = Spacing.sm, end = Spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MiuixIconTextButton(
-                    text = if (work == null) "DLsite 识别" else "重新识别",
-                    icon = Icons.Default.Language,
-                    enabled = code != null,
-                    onClick = { vm.fetchDlsite(project.path) },
-                )
+            Column(Modifier.fillMaxWidth().padding(start = Spacing.sm, end = Spacing.xs)) {
                 if (code == null) {
-                    Spacer(Modifier.width(Spacing.xs))
-                    MiuixIconTextButton(
-                        text = "按标题识别",
-                        icon = Icons.Default.Search,
-                        onClick = { vm.searchDlsiteByTitle(project.path) },
+                    MiuixText(
+                        "未识别到 RJ 编号：可以按标题搜一次，或把编号写进文件夹名",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    Spacer(Modifier.height(Spacing.sm))
                 }
-                MiuixText(
-                    if (code != null) code else "未识别到 RJ 编号",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.weight(1f))
-                MiuixTextPill(
-                    text = rating.label + " 切换",
-                    onClick = {
-                        val next = when (rating) {
-                            com.kiite.player.core.WorkRating.UNKNOWN -> com.kiite.player.core.WorkRating.ALL
-                            com.kiite.player.core.WorkRating.ALL -> com.kiite.player.core.WorkRating.R18
-                            com.kiite.player.core.WorkRating.R18 -> com.kiite.player.core.WorkRating.UNKNOWN
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    FlowCell {
+                        MiuixIconTextButton(
+                            text = if (work == null) "DLsite 识别" else "重新识别",
+                            icon = Icons.Default.Language,
+                            enabled = code != null,
+                            onClick = { vm.fetchDlsite(project.path) },
+                        )
+                    }
+                    if (code == null) {
+                        FlowCell {
+                            MiuixIconTextButton(
+                                text = "按标题识别",
+                                icon = Icons.Default.Search,
+                                onClick = { vm.searchDlsiteByTitle(project.path) },
+                            )
                         }
-                        vm.setRating(project, next)
-                    },
-                )
-                if (code != null || work?.productUrl != null) {
-                    Box {
-                        MiuixIconButton(modifier = Modifier.size(TouchTarget.min), onClick = { dlsiteMore = true }) {
-                            Icon(Icons.Default.MoreVert, "DLsite 更多操作")
-                        }
-                        DropdownMenu(
-                            expanded = dlsiteMore,
-                            onDismissRequest = { dlsiteMore = false },
-                            tonalElevation = 0.dp,
-                            shadowElevation = 0.dp,
-                            shape = asmrShape(Radius.md),
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            border = asmrMenuBorder(),
-                        ) {
-                            if (code != null) {
-                                DropdownMenuItem(
-                                    text = { Text("在线播放") },
-                                    onClick = {
-                                        uriHandler.openUri(com.kiite.player.core.DlsiteAuth.playUrl(code))
-                                        dlsiteMore = false
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("下载") },
-                                    onClick = { onDownload(code); dlsiteMore = false },
-                                )
+                    }
+                    FlowCell {
+                        MiuixTextPill(
+                            text = rating.label + " 切换",
+                            onClick = {
+                                val next = when (rating) {
+                                    com.kiite.player.core.WorkRating.UNKNOWN -> com.kiite.player.core.WorkRating.ALL
+                                    com.kiite.player.core.WorkRating.ALL -> com.kiite.player.core.WorkRating.R18
+                                    com.kiite.player.core.WorkRating.R18 -> com.kiite.player.core.WorkRating.UNKNOWN
+                                }
+                                vm.setRating(project, next)
+                            },
+                        )
+                    }
+                    if (code != null || work?.productUrl != null) {
+                        Box {
+                            MiuixIconButton(modifier = Modifier.size(TouchTarget.min), onClick = { dlsiteMore = true }) {
+                                Icon(Icons.Default.MoreVert, "DLsite 更多操作")
                             }
-                            work?.productUrl?.let { url ->
-                                DropdownMenuItem(
-                                    text = { Text("在 DLsite 打开作品页") },
-                                    onClick = { uriHandler.openUri(url); dlsiteMore = false },
-                                )
+                            DropdownMenu(
+                                expanded = dlsiteMore,
+                                onDismissRequest = { dlsiteMore = false },
+                                tonalElevation = 0.dp,
+                                shadowElevation = 0.dp,
+                                shape = asmrShape(Radius.md),
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                border = asmrMenuBorder(),
+                            ) {
+                                if (code != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("在线播放") },
+                                        onClick = {
+                                            uriHandler.openUri(com.kiite.player.core.DlsiteAuth.playUrl(code))
+                                            dlsiteMore = false
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("下载") },
+                                        onClick = { onDownload(code); dlsiteMore = false },
+                                    )
+                                }
+                                work?.productUrl?.let { url ->
+                                    DropdownMenuItem(
+                                        text = { Text("在 DLsite 打开作品页") },
+                                        onClick = { uriHandler.openUri(url); dlsiteMore = false },
+                                    )
+                                }
                             }
                         }
                     }
@@ -4402,6 +4418,20 @@ private fun coverAspectOf(path: String?): Float? {
             null
         }
     }.getOrNull()
+}
+
+/**
+ * 自动换行区里的一格：统一到 [ControlSize.action] 的行高并居中。
+ *
+ * `FlowRow` 默认顶端对齐。里面同时有 28dp 的小胶囊、35dp 的 Miuix 按钮和 48dp 的图标钮时，
+ * 上沿齐、下沿参差，看着像一堆没对齐的零件；包一层之后三档高度落在同一条中线上，
+ * 顺带把胶囊的点击高度也撑到 48dp。
+ */
+@Composable
+private fun FlowCell(content: @Composable () -> Unit) {
+    Box(Modifier.heightIn(min = ControlSize.action), contentAlignment = Alignment.Center) {
+        content()
+    }
 }
 
 /**
