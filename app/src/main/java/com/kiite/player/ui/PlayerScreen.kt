@@ -677,11 +677,16 @@ fun PlayerScreen(
         // 「全页大图」只在竖屏有意义：宽屏双栏本来就放得下，按大封面处理。
         val layout = if (wide && settings.playerLayout == "big") "new" else settings.playerLayout
 
-        // 阅读模式的前提：竖屏、非全页大图、台本已解析出时间轴。
+        // 阅读模式的前提：竖屏、非全页大图、台本**有内容可读**。
+        //
+        // 「有内容」= 有时间轴，**或者**只是一段正文（txt / md / docx / 从 pdf 抽出来的文本）。
+        // 以前这里只认 timedLines，非时间轴台本连「台本全屏阅读」的入口都不出现，
+        // 几百行的 txt 只能窝在小卡里滚 —— 用户看到的就是「pdf/txt 没法正常显示」。
         // 条件不成立就自动退出：横屏没有入口、大图档没有走带，留着只会得到一个
         // 既没有头部也没有退出按钮的死态。
-        val reading = readMode && !wide && layout != "big" &&
-            script.parsed?.timedLines?.isNotEmpty() == true
+        val readableScript = script.parsed
+            ?.let { it.timedLines.isNotEmpty() || it.plainText.isNotBlank() } == true
+        val reading = readMode && !wide && layout != "big" && readableScript
         androidx.compose.runtime.LaunchedEffect(reading) {
             if (readMode && !reading) readMode = false
         }
@@ -743,7 +748,7 @@ fun PlayerScreen(
             groups += "台本" to buildList {
                 add(MoreItem(Icons.Default.Description, "选择台本", onClick = { showScriptPicker = true }))
                 add(MoreItem(Icons.Default.Save, "写入标签", onClick = { vm.embedCurrent() }))
-                if (!wide && script.parsed?.timedLines?.isNotEmpty() == true) {
+                if (!wide && readableScript) {
                     add(
                         MoreItem(Icons.Default.MenuBook, "台本全屏阅读", onClick = {
                             showPlaylist = false
@@ -1180,7 +1185,7 @@ fun PlayerScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                 )
-                                if (!wide && layout != "big" && script.parsed?.timedLines?.isNotEmpty() == true) {
+                                if (!wide && layout != "big" && readableScript) {
                                     IconButton(
                                         onClick = { readMode = true },
                                         modifier = Modifier.size(ControlSize.inline),
