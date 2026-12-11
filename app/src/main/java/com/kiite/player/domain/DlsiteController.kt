@@ -965,14 +965,18 @@ class DlsiteController(
 
     /** 用户确认搜索结果：记住映射并按编号抓元数据。 */
     fun chooseTitleMatch(projectPath: String, code: String) {
+        // 编号一律转大写再往下传：搜索结果里的编号大小写不一定和缓存键一致，
+        // 映射里存的是大写、抓回来的 DlsiteWork.code 万一还是小写，查表就两头都落空
+        // —— 表现正是「信息有、封面没有」。
+        val normalized = code.uppercase()
         val project = projects().firstOrNull { it.path == projectPath }
         val key = project?.name?.let { com.kiite.player.core.DlsiteTitleKey.of(it) }
         if (!key.isNullOrBlank()) {
-            val next = titleLinks + (key to code.uppercase())
+            val next = titleLinks + (key to normalized)
             titleLinks = next
             runCatching { store.saveTitleLinks(next) }
         }
-        fetchOne(code)
+        fetchOne(normalized)
     }
 
     fun dismissTitleMatches() {

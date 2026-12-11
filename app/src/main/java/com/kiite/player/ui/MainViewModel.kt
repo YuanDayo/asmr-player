@@ -319,16 +319,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // 自选头图优先，其次 DLsite 抓到的封面
         val custom = project?.let { p -> coverKeyOf(p)?.let { k -> overrides[k] } }
             ?.takeIf { java.io.File(it).isFile }
+        // 编号来源必须和 `dlsiteOf` 一致：文件夹名里有编号就用它，没有就用「按标题识别」
+        // 确认过的映射（codeByTitle）。之前这里只认文件夹名，于是按标题识别的作品
+        // 作品信息出来了、头图却一直是空的 —— 「有没有信息」和「有没有封面」用了两套编号来源。
         val resolved = custom
-            ?: project?.let { p -> dlsiteCodeOf(p)?.uppercase() }
-                ?.let { code -> snapshot[code]?.coverLocalPath }
+            ?: dlsiteOfCode(projectPath)?.let { snapshot[it]?.coverLocalPath }
                 ?.takeIf { java.io.File(it).isFile }
         coverCache[projectPath] = resolved
         return resolved
     }
 
     /** 重新抓取全部作品的 DLsite 信息与封面（修历史上被站内 banner 污染的头图）。 */
-    fun refreshDlsiteCovers() = dlsiteBox.fetchAll(force = true) { dlsiteCodeOf(it) }
+    fun refreshDlsiteCovers() = dlsiteBox.fetchAll(force = true) { dlsiteCodeFor(it.path) }
 
     /** 已有识别结果的项目数。 */
     val dlsiteCount: Int get() = dlsiteBox.count
@@ -351,6 +353,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dlsiteOf(projectPath: String): com.kiite.player.core.DlsiteWork? =
         dlsiteOfCode(projectPath)?.let { dlsite.value[it] }
+
+    /**
+     * 这个作品当前认得出来的 DLsite 编号：文件夹名里的优先，其次「按标题识别」确认过的映射。
+     *
+     * 详情页拿它判断「能不能识别 / 能不能在线播放 / 要不要显示更多」—— 之前用的是
+     * [dlsiteCodeOf]（只认文件夹名），按标题识别成功后那两个入口仍然是灰的。
+     */
+    fun dlsiteCodeFor(projectPath: String): String? = dlsiteOfCode(projectPath)
 
     private fun dlsiteOfCode(projectPath: String): String? {
         val project = projectOf(projectPath) ?: return null
