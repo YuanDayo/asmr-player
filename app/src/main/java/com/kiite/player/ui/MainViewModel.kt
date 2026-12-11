@@ -143,6 +143,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         downloadDir = { _settings.value.downloadDir },
         purchaseAsmrOnly = { _settings.value.purchaseAsmrOnly },
         hideR18 = { _settings.value.hideR18 },
+        revealR18 = { code -> revealHiddenR18ByCode(code) },
+        emitUndo = { req -> viewModelScope.launch { _undo.emit(req) } },
         rescan = { library.rescan() },
         notify = { say(it) },
         setBusy = { task, label -> setBusy(task, label) },
@@ -452,11 +454,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * 未分级（UNKNOWN）的作品不隐藏，保持原有语义。
      */
     fun shouldHideR18(project: ProjectEntry, forceShowR18: Boolean = false): Boolean =
-        com.kiite.player.core.hidesR18(
-            hideR18 = _settings.value.hideR18,
-            rating = ratingOf(project),
-            forceShowR18 = forceShowR18,
-        )
+        // 「暂时显示」是用户刚点过的补救动作，优先于设置；只活在本次运行，不落盘
+        revealKeyOf(project) !in _revealedR18.value &&
+            com.kiite.player.core.hidesR18(
+                hideR18 = _settings.value.hideR18,
+                rating = ratingOf(project),
+                forceShowR18 = forceShowR18,
+            )
+
+    /**
+     * 用户点过「暂时显示」的 R18 作品。
+     *
+     * 键 = DLsite 编号（没有编号才退回项目路径）。用编号是因为识别流程在
+     * [DlsiteController] 里只拿得到编号，拿不到项目路径。
+     */
+    private val _revealedR18 = MutableStateFlow<Set<String>>(emptySet())
+    val revealedR18: StateFlow<Set<String>> = _revealedR18.asStateFlow()
+
+    private fun revealKeyOf(project: ProjectEntry): String =
+        dlsiteOfCode(project.path)?.uppercase() ?: project.path
+
+    /** 详情页里点「暂时显示」：把这部作品从「隐藏 R18」的过滤里放出来，直到本次进程结束。 */
+    fun revealHiddenR18(project: ProjectEntry) {
+        _revealedR18.value = _revealedR18.value + revealKeyOf(project)
+        say("已暂时显示；重启后仍按「隐藏 R18」设置隐藏")
+    }
+
+    /** 识别流程用编号回调（[DlsiteController] 只认编号）。 */
+    fun revealHiddenR18ByCode(code: String) {
+        _revealedR18.value = _revealedR18.value + code.uppercase()
+        say("已暂时显示；重启后仍按「隐藏 R18」设置隐藏")
+    }
 
     /** 当前该被隐藏的 R18 作品路径（曲库、首页、随机播放共用一份口径）。 */
     private fun hiddenR18Paths(): Set<String> {

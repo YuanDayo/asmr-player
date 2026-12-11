@@ -397,11 +397,15 @@ private fun MainScaffold(vm: MainViewModel) {
 
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.message.collect { snackbar.showSnackbar(it) } }
-    // 可撤销操作（批量分级等）：snackbar 上给「撤销」按钮
+    // 「提示 + 一个补救动作」共用一条通道：撤销 / 暂时显示 都走这里
     LaunchedEffect(Unit) {
         vm.undo.collect { req ->
-            val result = snackbar.showSnackbar(req.text, actionLabel = "撤销", duration = SnackbarDuration.Short)
-            if (result == SnackbarResult.ActionPerformed) req.undo()
+            val result = snackbar.showSnackbar(
+                req.text,
+                actionLabel = req.actionLabel,
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) req.action()
         }
     }
 

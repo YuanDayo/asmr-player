@@ -56,10 +56,14 @@ class DlsiteController(
     private val purchaseAsmrOnly: () -> Boolean,
     /** 「隐藏 R18」开关（识别出 R18 作品时在通知里说明它会被曲库隐藏）。 */
     private val hideR18: () -> Boolean,
+    /** 用户在提示里点「暂时显示」时回调（只影响本次运行，不落盘）。 */
+    private val revealR18: (String) -> Unit = {},
     /** 解压完成后重新扫描曲库。 */
     private val rescan: () -> Unit,
     private val notify: (String) -> Unit,
     private val setBusy: (String, String?) -> Unit,
+    /** 带动作的提示（「暂时显示」）；与 notify 走同一条 Snackbar 通道。 */
+    private val emitUndo: (com.kiite.player.domain.UndoRequest) -> Unit = {},
 ) {
     private val _works = MutableStateFlow<Map<String, DlsiteWork>>(emptyMap())
     val works: StateFlow<Map<String, DlsiteWork>> = _works.asStateFlow()
@@ -254,7 +258,7 @@ class DlsiteController(
             var ok = 0
             var failed = 0
             var coverOnly = 0
-            var hiddenR18 = 0
+            val hiddenR18Names = ArrayList<String>(4)
             var firstError: String? = null
             targets.forEachIndexed { i, project ->
                 val code = codeOf(project)!!.uppercase()
@@ -282,7 +286,7 @@ class DlsiteController(
                     }
                     put(enriched)
                     ok++
-                    if (enriched.r18 && hideR18()) hiddenR18++
+                    if (enriched.r18 && hideR18()) hiddenR18Names += (enriched.title ?: code)
                 }.onFailure { e ->
                     failed++
                     if (firstError == null) firstError = e.message
@@ -301,7 +305,16 @@ class DlsiteController(
                 "DLsite 批量识别完成：成功 " + ok + "，失败 " + failed +
                     (if (coverOnly > 0) "（其中 " + coverOnly + " 个只补到封面，作品信息仍取不到）" else "") +
                     (firstError?.takeIf { failed > 0 }?.let { "：" + it } ?: "") +
-                    (if (hiddenR18 > 0) "；其中 " + hiddenR18 + " 部 R18 因「隐藏 R18」设置暂不显示（设置里可关闭）" else ""),
+                    (
+                        if (hiddenR18Names.isEmpty()) {
+                            ""
+                        } else {
+                            // 点名而不是只报数字：用户要的是「哪几部不见了」
+                            "；其中 " + hiddenR18Names.size + " 部 R18 因「隐藏 R18」设置暂不显示：" +
+                                hiddenR18Names.take(3).joinToString("、") +
+                                (if (hiddenR18Names.size > 3) " 等" else "")
+                        }
+                        ),
             )
         }
     }
@@ -335,11 +348,21 @@ class DlsiteController(
                     }
                     put(withCover)
                     AppLog.log("DLsite 识别成功：" + code + " · " + (withCover.title ?: "（无标题）"))
-                    notify(
-                        "已识别：" + (withCover.title ?: withCover.code) +
-                            (if (withCover.owned) "（已购买）" else "") +
-                            (if (withCover.r18 && hideR18()) "；该作品为 R18，因「隐藏 R18」设置暂不显示（设置里可关闭）" else ""),
-                    )
+                    val name = withCover.title ?: withCover.code
+                    if (withCover.r18 && hideR18()) {
+                        // 识别成成人作品、且用户开着「隐藏 R18」：这条必须是**能操作**的提示。
+                        // 以前只是把这句话拼在「已识别」末尾，几秒就消失；用户返回列表后只看到
+                        // 那部作品「凭空不见了」，于是报「消失却没有提示」。
+                        emitUndo(
+                            com.kiite.player.domain.UndoRequest(
+                                text = "已识别为成人作品「" + name + "」，按「隐藏 R18」设置不再显示",
+                                actionLabel = "暂时显示",
+                                action = { revealR18(withCover.code) },
+                            ),
+                        )
+                    } else {
+                        notify("已识别：" + name + (if (withCover.owned) "（已购买）" else ""))
+                    }
                 }
                 .onFailure { e ->
                     AppLog.log("DLsite 识别失败：" + code + " · " + stateOf(e) + " · " + e.message)
