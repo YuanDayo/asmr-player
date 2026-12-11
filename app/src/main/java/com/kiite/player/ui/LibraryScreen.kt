@@ -2948,7 +2948,7 @@ private fun ProjectDetail(
                 return Offset(0f, available.y)
             }
 
-            override fun onPreFling(available: Velocity): Velocity {
+            override suspend fun onPreFling(available: Velocity): Velocity {
                 if (coverPull <= 0f) return Velocity.Zero
                 val open = coverOpen || coverPull >= DetailRevealDim.threshold
                 coverOpen = open
@@ -2962,6 +2962,10 @@ private fun ProjectDetail(
     LaunchedEffect(coverOpen) { onOverlayChange(coverOpen) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onOverlayChange(false) } }
     Box(Modifier.fillMaxSize()) {
+    // 全屏封面覆盖层建在 Column 之外（要盖住整页），拿不到列表分支里算好的 heroCoverPath，
+    // 这里按同一套「编号 or 标题映射」口径再取一次，免得只有标题识别的作品又空着头图。
+    val revealProject = project
+    val revealCoverPath = revealProject?.let { vm.dlsiteCoverOf(it.path) ?: it.coverPath }
     // 窄屏二级页顶栏没有大标题垫着：直接进入磨砂态，小标题常驻
     if (frostTopBar) com.kiite.player.ui.theme.TopBarAlwaysFrosted()
     // 系统返回键：详情页也归它管。之前只有左上角那个箭头能退，按返回键会直接退出应用
@@ -3806,11 +3810,11 @@ private fun ProjectDetail(
         }
         // 下拉 / 点击后的全屏封面：页面内覆盖层，跟手指连续联动。
         // 这里刻意**不用 Dialog** —— Dialog 是独立窗口，进度没法跟着手势走，只能硬切。
-        if (newDetail && heroCoverPath != null && (coverPull > 0f || coverOpen)) {
+        if (newDetail && revealProject != null && revealCoverPath != null && (coverPull > 0f || coverOpen)) {
             // 返回键先收封面，而不是直接退回曲库（后注册的 BackHandler 优先命中）
             androidx.activity.compose.BackHandler { settleCover(0f) }
             CoverReveal(
-                coverPath = heroCoverPath,
+                coverPath = revealCoverPath,
                 progress = coverPull,
                 heroHeightPx = heroHeightPx,
                 maxPullPx = revealMaxPullPx,
@@ -3821,7 +3825,12 @@ private fun ProjectDetail(
                     settleCover(if (keep) 1f else 0f)
                 },
                 onClose = { settleCover(0f) },
-                onSave = { vm.saveImageToGallery(heroCoverPath, coverFileName(project, work)) },
+                onSave = {
+                    vm.saveImageToGallery(
+                        revealCoverPath,
+                        coverFileName(revealProject, vm.dlsiteOf(revealProject.path)),
+                    )
+                },
             )
         }
     }
