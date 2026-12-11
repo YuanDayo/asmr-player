@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -15,6 +16,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -115,6 +118,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -131,6 +139,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -488,6 +497,7 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
                                 onPickScript = { scriptPickerTrack = it },
                                 onDownload = { downloadCode = it },
                                 listState = detailListState,
+                                onOverlayChange = onOverlayChange,
                             )
                         }
                     }
@@ -576,6 +586,7 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
                             listState = detailListState,
                             // 窄屏二级页没有大标题垫在顶栏下：顶栏常驻磨砂，别留一条透明的空带
                             frostTopBar = true,
+                            onOverlayChange = onOverlayChange,
                         )
                     }
                 }
@@ -863,6 +874,7 @@ private fun SearchHistoryRow(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun ProjectList(
     vm: MainViewModel,
@@ -915,6 +927,8 @@ private fun ProjectList(
     // 手动分级 / DLsite 识别结果变化时，列表里的分级标签与「成人/全年龄」筛选也要刷新
     val manualRatings by vm.manualRatings.collectAsStateWithLifecycle()
     val dlsiteMeta by vm.dlsite.collectAsStateWithLifecycle()
+    // 「暂时显示」只活在内存里，但它会让过滤结果变化，必须进重组依赖
+    val revealedR18 by vm.revealedR18.collectAsStateWithLifecycle()
     // 自选头图变化时，列表与详情页的封面要立刻跟着换
     val coverOverrides by vm.coverOverrides.collectAsStateWithLifecycle()
     // 自定义标签变化时，筛选与标签展示也要刷新
@@ -1007,7 +1021,7 @@ private fun ProjectList(
         vm.queueAddAll(selected.flatMap { vm.tracksOfProject(it) })
         selected = emptySet()
     }
-    val base = remember(all, settings.hideR18, manualRatings, dlsiteMeta, manualTags, workMetaMap, query, scriptFilter, ratingFilter, circleFilter, tagFilter, vaFilter, customTagFilter, seriesFilter, favoriteOnly) {
+    val base = remember(all, settings.hideR18, manualRatings, dlsiteMeta, revealedR18, manualTags, workMetaMap, query, scriptFilter, ratingFilter, circleFilter, tagFilter, vaFilter, customTagFilter, seriesFilter, favoriteOnly) {
         all.filter { p ->
         val work = vm.dlsiteOf(p.path)
         val hitQuery = query.isBlank() ||
@@ -1711,6 +1725,12 @@ private fun ProjectList(
         if (searchTab == 2 && query.isNotBlank()) vm.searchOnline(query)
         if (searchTab == 3 && query.isNotBlank()) vm.searchAsmrOne(query, 1)
     }
+    // 曲库下拉刷新：重新扫描一次。搜索页里下拉不触发（那里刷的是筛选结果，不是曲库）。
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+        isRefreshing = scanning && !searchOnly,
+        onRefresh = { if (!searchOnly) vm.rescan() },
+        modifier = Modifier.fillMaxSize(),
+    ) {
     LazyColumn(
         Modifier.fillMaxSize(),
         state = listState,
@@ -2282,6 +2302,7 @@ private fun ProjectList(
                 }
             }
         }
+    }
     }
     }
 }
@@ -2880,15 +2901,66 @@ private fun ProjectDetail(
      * 所以让栏直接进入磨砂态；宽屏右栏顶部由左栏标题负责，不强制。
      */
     frostTopBar: Boolean = false,
+    /** 覆盖层（下拉看头图）打开时往上报：外层要把悬浮底栏让开，否则迷你条会压在封面上。 */
+    onOverlayChange: (Boolean) -> Unit = {},
 ) {
     val detailListState = listState
     val detailScrolled = rememberTopCollapsed(detailListState)
     val detailScope = rememberCoroutineScope()
+    // 下拉看头图的进度（0 = 列表原样，1 = 封面铺满全屏）。手指直接驱动，松手才吸合。
+    var coverPull by remember(project?.path) { mutableStateOf(0f) }
+    var coverOpen by remember(project?.path) { mutableStateOf(false) }
+    // 头图在屏幕上的实际高度（px）：覆盖层靠它算出「从哪儿长起来」。布局完成后才有值。
+    var heroHeightPx by remember(project?.path) { mutableStateOf(0f) }
+    val revealDensity = LocalDensity.current
+    val revealMaxPullPx = with(revealDensity) { DetailRevealDim.maxPull.toPx() }
     var deleteConfirm by androidx.compose.runtime.saveable.rememberSaveable(project?.path) { mutableStateOf(false) }
     var deleteWithFiles by androidx.compose.runtime.saveable.rememberSaveable(project?.path) { mutableStateOf(false) }
     // 新旧详情页开关：旧版等同改动前的布局（标题+播放全部在顶栏、曲目列表内嵌、无头图）
     val detailSettings by vm.settings.collectAsStateWithLifecycle()
     val newDetail = detailSettings.detailLayout != "old"
+
+    // ---------- 下拉看头图：手势只在本页顶部生效 ----------
+    // 列表已经滚到顶（第一项、偏移 0）才允许接管向下拖，其余滚动原样交还 LazyColumn。
+    val detailAtTop = remember {
+        derivedStateOf {
+            detailListState.firstVisibleItemIndex == 0 && detailListState.firstVisibleItemScrollOffset == 0
+        }
+    }
+    // 松手后按阈值吸合：过阈值去全屏，没过弹回列表。
+    fun settleCover(target: Float) {
+        detailScope.launch {
+            animate(
+                initialValue = coverPull,
+                targetValue = target,
+                animationSpec = Motion.standard(Motion.MEDIUM),
+            ) { value, _ -> coverPull = value }
+            if (target <= 0f) coverOpen = false
+        }
+    }
+    val revealConnection = remember(project?.path) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (coverOpen || available.y <= 0f || !detailAtTop.value) return Offset.Zero
+                coverPull = (coverPull + available.y / revealMaxPullPx).coerceIn(0f, 1f)
+                if (coverPull >= 1f) coverOpen = true
+                // 吃掉这段下拉：既不让列表越界回弹，也不触发系统的 overscroll 光晕
+                return Offset(0f, available.y)
+            }
+
+            override fun onPreFling(available: Velocity): Velocity {
+                if (coverPull <= 0f) return Velocity.Zero
+                val open = coverOpen || coverPull >= DetailRevealDim.threshold
+                coverOpen = open
+                settleCover(if (open) 1f else 0f)
+                // 吞掉这次惯性：吸合动画由 settleCover 负责，别再叠一层列表滑动
+                return available
+            }
+        }
+    }
+    // 覆盖层打开时通知外层：悬浮底栏 / 迷你条让位，否则它们会压在封面上（用户说的「遮挡」）
+    LaunchedEffect(coverOpen) { onOverlayChange(coverOpen) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onOverlayChange(false) } }
     Box(Modifier.fillMaxSize()) {
     // 窄屏二级页顶栏没有大标题垫着：直接进入磨砂态，小标题常驻
     if (frostTopBar) com.kiite.player.ui.theme.TopBarAlwaysFrosted()
@@ -2967,6 +3039,11 @@ private fun ProjectDetail(
         val myTags = remember(project, manualTags) { vm.tagsOf(project) }
         val rating = remember(project, manualRatings, dlsiteMeta) { vm.ratingOf(project) }
         val work = remember(project, dlsiteMeta) { vm.dlsiteOf(project.path) }
+        // 「暂时显示」是内存态，但会让 shouldHideR18 的结果翻转 —— 放进依赖里才有重组
+        val revealedR18 by vm.revealedR18.collectAsStateWithLifecycle()
+        val r18Hidden = remember(project, rating, detailSettings.hideR18, revealedR18) {
+            vm.shouldHideR18(project)
+        }
         // 编号要认「按标题识别」确认过的映射：只认文件夹名的话，标题识别成功后
         // 「重新识别 / 在线播放 / 下载 / 在 DLsite 打开」这些入口仍然是灰的或干脆不出现。
         val code = vm.dlsiteCodeFor(project.path)
@@ -2974,7 +3051,6 @@ private fun ProjectDetail(
         val heroCoverPath = vm.dlsiteCoverOf(project.path) ?: project.coverPath
         val uriHandler = LocalUriHandler.current
         var editOpen by androidx.compose.runtime.saveable.rememberSaveable(project.path) { mutableStateOf(false) }
-        var coverViewer by androidx.compose.runtime.saveable.rememberSaveable(project.path) { mutableStateOf(false) }
         var coverMenu by androidx.compose.runtime.saveable.rememberSaveable(project.path) { mutableStateOf(false) }
         // 自选头图：只做复制，不动曲库里的原图
         val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -3095,17 +3171,8 @@ private fun ProjectDetail(
                 },
             )
         }
-        if (coverViewer) {
-            val shown = heroCoverPath
-            if (shown != null) {
-                ImageViewer(
-                    images = listOf(shown),
-                    start = 0,
-                    onClose = { coverViewer = false },
-                    onSave = { path -> vm.saveImageToGallery(path, coverFileName(project, work)) },
-                )
-            }
-        }
+        // 「看大图」不再走 Dialog：改成页面内的 CoverReveal 覆盖层（见文件末尾），
+        // 由下拉/点击驱动同一套进度，动画才能连续。ImageViewer 仍供播放页使用。
         if (coverMenu) {
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { coverMenu = false },
@@ -3194,7 +3261,7 @@ private fun ProjectDetail(
         // 往下滑自然进入选集，不再有独立的「选集」二级页面
         LazyColumn(
             state = detailListState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().nestedScroll(revealConnection),
             contentPadding = PaddingValues(bottom = LocalBottomBarInset.current),
         ) {
         item(key = "hero") {
@@ -3230,7 +3297,14 @@ private fun ProjectDetail(
                 // Crop 缩放是小数倍，图片会往上下各多画不到 1px。不裁的话头图最下沿
                 // 会漏出一条原图（底色压不住），滚动时像被切了一刀。
                 .clipToBounds()
-                .clickable(enabled = heroCover != null) { coverViewer = true },
+                // 量一下头图在屏幕上的实际高度：覆盖层要用它算「从哪儿长起来」。
+                // 放在 layout 回调里写状态，组合阶段不写，避免一帧内反复重组。
+                .onGloballyPositioned { heroHeightPx = it.size.height.toFloat() }
+                // 点封面不再开 Dialog，走同一套吸合动画：点一下 = 自动下拉到底
+                .clickable(enabled = heroCover != null) {
+                    coverOpen = true
+                    settleCover(1f)
+                },
         ) {
             if (heroCover != null) {
                 AsyncImage(
@@ -3264,11 +3338,15 @@ private fun ProjectDetail(
             // 高度比头图多 1dp：封面是小数倍 Crop 缩放，会被单独铺进一层，层边界取整时
             // 最下面一行压不住，滚起来就有一条原图漏出来（看着像被切了一刀）。
             // 多出这一档落在背景色上，肉眼不可见。
+            // 下拉时封面上的这些「贴片」（渐变 / 标题 / 胶囊 / 按钮）要比封面更早退场：
+            // 到 0.62 进度就全透明，全屏那一帧看到的是干净的一张图，没有任何遮挡。
+            val heroOverlayAlpha = (1f - coverPull * 1.6f).coerceIn(0f, 1f)
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .height(heroHeight + 1.dp)
+                    .graphicsLayer { alpha = heroOverlayAlpha }
                     .background(
                         androidx.compose.ui.graphics.Brush.verticalGradient(
                             0f to scheme.background.copy(alpha = 0.35f),
@@ -3283,6 +3361,7 @@ private fun ProjectDetail(
                 Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
+                    .graphicsLayer { alpha = heroOverlayAlpha }
                     .padding(horizontal = Spacing.lg, vertical = Spacing.md),
             ) {
                 MiuixText(
@@ -3314,6 +3393,7 @@ private fun ProjectDetail(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
+                    .graphicsLayer { alpha = heroOverlayAlpha }
                     .padding(
                         top = LocalTopBarMetrics.current.bar + Spacing.xs,
                         start = Spacing.md,
@@ -3402,6 +3482,31 @@ private fun ProjectDetail(
                 selected = wm.favorite,
                 onClick = { vm.setFavorite(project, !wm.favorite) },
             )
+        }
+        // 成人作品 + 「隐藏 R18」开着：给一条常驻说明和一个补救动作。
+        // 必须在详情页说 —— 返回列表时它已经被过滤掉，那时再提示就晚了。
+        if (r18Hidden) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Default.Explicit,
+                    null,
+                    Modifier.size(IconSize.sm),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(Spacing.xs))
+                MiuixText(
+                    "成人作品：回到曲库后不再显示（设置里可关「隐藏 R18」）",
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                TextAction(text = "暂时显示", onClick = { vm.revealHiddenR18(project) })
+            }
         }
         // 简介：优先手写，其次 DLsite 自动抓的；折叠 3 行，末尾可展开
         val synopsisText = wm.synopsis.ifBlank { work?.synopsis.orEmpty() }
@@ -3698,6 +3803,26 @@ private fun ProjectDetail(
             ) {
                 Icon(Icons.Default.KeyboardArrowUp, "回到顶部")
             }
+        }
+        // 下拉 / 点击后的全屏封面：页面内覆盖层，跟手指连续联动。
+        // 这里刻意**不用 Dialog** —— Dialog 是独立窗口，进度没法跟着手势走，只能硬切。
+        if (newDetail && heroCoverPath != null && (coverPull > 0f || coverOpen)) {
+            // 返回键先收封面，而不是直接退回曲库（后注册的 BackHandler 优先命中）
+            androidx.activity.compose.BackHandler { settleCover(0f) }
+            CoverReveal(
+                coverPath = heroCoverPath,
+                progress = coverPull,
+                heroHeightPx = heroHeightPx,
+                maxPullPx = revealMaxPullPx,
+                // 覆盖层里往下拖 = 收起：进度直接跟手，松手再按阈值决定回弹还是关掉
+                onDrag = { delta -> coverPull = (coverPull + delta).coerceIn(0f, 1f) },
+                onRelease = {
+                    val keep = coverPull >= DetailRevealDim.closeThreshold
+                    settleCover(if (keep) 1f else 0f)
+                },
+                onClose = { settleCover(0f) },
+                onSave = { vm.saveImageToGallery(heroCoverPath, coverFileName(project, work)) },
+            )
         }
     }
 }
@@ -4431,6 +4556,121 @@ private fun coverAspectOf(path: String?): Float? {
 private fun FlowCell(content: @Composable () -> Unit) {
     Box(Modifier.heightIn(min = ControlSize.action), contentAlignment = Alignment.Center) {
         content()
+    }
+}
+
+/**
+ * 「下拉看头图」的私有尺寸与阈值。
+ *
+ * 只属于详情页这一处交互，不进全局令牌：它描述的是「拖多远算一次下拉」，
+ * 不是可复用的间距/圆角。
+ */
+private object DetailRevealDim {
+    /** 拖到这个位移（dp）时封面正好铺满：再往下拖也不再放大，避免「拖过头」。 */
+    val maxPull = 160.dp
+
+    /** 松手时超过这个进度就吸合到全屏，否则弹回列表。0.55 ≈ 88dp。 */
+    const val threshold = 0.55f
+
+    /** 起始缩放：封面从列表里的尺寸往上长，0.78 足够看出「同一张图在长大」。 */
+    const val minScale = 0.78f
+
+    /** 松手后进度低于这一档就判定为「收起」，否则回全屏。 */
+    const val closeThreshold = 0.72f
+}
+
+/**
+ * 详情页头图的下拉查看（无 Dialog 版）。
+ *
+ * 为什么不用 `ImageViewer` 的 Dialog：Dialog 是独立窗口，**没法跟手指连续联动**，
+ * 只能是「点一下 → 硬切一个黑底全屏」。这里改成页面内的覆盖层，进度由手指直接驱动，
+ * 松手才吸合，因此「下拉 → 全屏」是一条连续的动画，而不是两次跳变。
+ *
+ * 视觉上三件事同时发生：黑底渐显、封面从列表头图的位置和大小长到全屏、
+ * 列表里的标题/胶囊/按钮随 [progress] 淡出 —— 全程无遮挡。
+ */
+@Composable
+private fun CoverReveal(
+    coverPath: String,
+    progress: Float,
+    heroHeightPx: Float,
+    maxPullPx: Float,
+    onDrag: (Float) -> Unit,
+    onRelease: () -> Unit,
+    onClose: () -> Unit,
+    onSave: (() -> Unit)?,
+) {
+    val p = progress.coerceIn(0f, 1f)
+    val density = LocalDensity.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    // 全屏态把系统栏藏起来（与 ImageViewer 同一套做法）；退出时还原。
+    androidx.compose.runtime.DisposableEffect(p >= 0.995f) {
+        val window = (ctx as? android.app.Activity)?.window
+        val bars = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, hostView) }
+        if (p >= 0.995f) bars?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        onDispose { bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val screenHeightPx = with(density) { maxHeight.toPx() }
+        // 起始位置：封面在列表里的中心（列表在顶部时，头图从 y=0 开始）。
+        // 全程横向都居中，所以只需要纵向位移。
+        val startOffsetY = heroHeightPx / 2f - screenHeightPx / 2f
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = p))
+                // 点一下空白处也能关（看图器的通行习惯），同时也挡住点击落到下面的列表上
+                .pointerInput(Unit) { detectTapGestures { onClose() } }
+                .pointerInput(maxPullPx) {
+                    detectVerticalDragGestures(
+                        onDragEnd = onRelease,
+                        onDragCancel = onRelease,
+                        onVerticalDrag = { _, dy -> onDrag(-dy / maxPullPx) },
+                    )
+                },
+        ) {
+            AsyncImage(
+                model = File(coverPath),
+                contentDescription = "作品封面，下滑收起",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val scale = DetailRevealDim.minScale + (1f - DetailRevealDim.minScale) * p
+                        scaleX = scale
+                        scaleY = scale
+                        translationY = startOffsetY * (1f - p)
+                        alpha = p
+                    },
+            )
+            // 按钮只在「真的铺满了」之后才出现：半路（正在拖动或吸合动画中）点它没有意义，
+            // 反而会误触关闭/保存。
+            if (p >= 0.995f) {
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = Spacing.xl, end = Spacing.md),
+                ) {
+                    Icon(
+                        Icons.Default.Close,
+                        "关闭",
+                        tint = androidx.compose.ui.graphics.Color.White,
+                    )
+                }
+                if (onSave != null) {
+                    TextAction(
+                        text = "保存到相册",
+                        color = androidx.compose.ui.graphics.Color.White,
+                        onClick = onSave,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = Spacing.xxl),
+                    )
+                }
+            }
+        }
     }
 }
 
