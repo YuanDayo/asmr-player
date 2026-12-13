@@ -96,6 +96,11 @@ class LyricOverlayController(context: Context) {
     private var progressFill: View? = null
     private var controlsBox: View? = null
     private var labelScale: TextView? = null
+    /** 卡片外壳与右下缩放角：纯歌词模式下要一起藏掉。 */
+    private var frameView: FrameLayout? = null
+    private var resizeHandle: View? = null
+    /** 「只显示歌词」：隐去曲名、时间、控制条、进度条和底板，只留文字。 */
+    private var lyricsOnly: Boolean = false
 
     /** 底色/描边需要跟着主题改，得留着引用（视图是复用的，不重建）。 */
     private var frameBg: GradientDrawable? = null
@@ -143,6 +148,9 @@ class LyricOverlayController(context: Context) {
 
     /** 用户调了字号：由宿主持久化（0.7–1.8）。 */
     var onScaleChange: ((Float) -> Unit)? = null
+
+    /** 用户切了「只显示歌词」：由宿主写进设置，再经 setAppearance 回来生效。 */
+    var onLyricsOnlyToggle: ((Boolean) -> Unit)? = null
 
     /** 用户拖拽缩放了窗口：由宿主持久化（dp）。 */
     var onSizeChange: ((Float, Float) -> Unit)? = null
@@ -254,7 +262,12 @@ class LyricOverlayController(context: Context) {
      * 深色下与原来的「深灰底白字」完全一致（editorial 皮肤不会因此变样）；
      * 浅色下换成浅底深字 —— 桌面歌词是盖在别人界面上的，浅色主题里还挂一块黑玻璃最扎眼。
      */
-    fun setAppearance(dark: Boolean, skinStyle: String, accentId: String = "default") {
+    fun setAppearance(
+        dark: Boolean,
+        skinStyle: String,
+        accentId: String = "default",
+        lyricsOnly: Boolean = false,
+    ) {
         val accent = com.kiite.player.ui.theme.AccentColor.of(accentId)
         val resolved = if (accent == com.kiite.player.ui.theme.AccentColor.DEFAULT) {
             // 跟随皮肤：用看板娘那支灰紫，和默认皮肤的观感最接近
@@ -262,10 +275,38 @@ class LyricOverlayController(context: Context) {
         } else {
             (if (dark) accent.dark else accent.light).toArgb()
         }
-        if (darkTheme == dark && accentColor == resolved) return
+        val lyricsChanged = this.lyricsOnly != lyricsOnly
+        this.lyricsOnly = lyricsOnly
+        if (darkTheme == dark && accentColor == resolved && !lyricsChanged) return
         darkTheme = dark
         accentColor = resolved
         applyAppearance()
+        if (lyricsChanged) applyChrome()
+    }
+
+    /**
+     * 纯歌词模式：只留文字，底板、曲名行、控制条、进度条、缩放手柄全部藏掉。
+     *
+     * 文字在浅色壁纸上会糊，所以配一层文字阴影而不是再加一层底板 ——
+     * 加底板就回到「一块卡片」的样子了，和「只显示歌词」的诉求相反。
+     */
+    private fun applyChrome() {
+        val on = lyricsOnly
+        frameView?.background = if (on) null else frameBg
+        controlsBox?.visibility = if (on) View.GONE else View.VISIBLE
+        resizeHandle?.visibility = if (on) View.GONE else View.VISIBLE
+        progressTrack?.visibility = if (on) View.GONE else View.VISIBLE
+        if (on) metaRow?.visibility = View.GONE else refreshMetaVisibility()
+        val shadowRadius = if (on) dp(6).toFloat() else 0f
+        val shadowColor = if (darkTheme) 0xCC000000.toInt() else 0x66000000.toInt()
+        listOfNotNull(textCurrent, textNext, textPrev).forEach {
+            it.setShadowLayer(shadowRadius, 0f, dp(1).toFloat(), shadowColor)
+            it.invalidate()
+        }
+        applyTextMetrics()
+        // 纯歌词模式为腾高度把上一句/下一句藏过，切回来要按当前句子重算一遍
+        lastShownLine = -2
+        update(lastScript, lastPos, lastTitle, lastDuration)
     }
 
     /**
@@ -314,9 +355,10 @@ class LyricOverlayController(context: Context) {
         val cur = textCurrent ?: return
         val next = textNext ?: return
         val eff = effectiveScale()
-        // 顶部小标那一行不是正文，得从可用高度里扣掉
+        // 顶部小标与控制条都不是正文，得从可用高度里扣掉
         val metaH = if (metaRow?.visibility == View.VISIBLE) dp(META_ROW_DP) else 0
-        val avail = heightPx - dp(9 + 8) - metaH
+        val ctrlH = if (controlsVisible()) dp(CONTROLS_HEIGHT_DP) else 0
+        val avail = heightPx - dp(9 + 8) - metaH - ctrlH
         val lineH = (BASE_CURRENT_SP * eff * density * 1.4f).coerceAtLeast(1f)
         // 下一句要占几行：中文按「一个字符 ≈ 一个字号宽」粗估，最多 2 行
         val nextText = if (next.visibility == View.VISIBLE) next.text?.toString().orEmpty() else ""
@@ -328,13 +370,21 @@ class LyricOverlayController(context: Context) {
             ((nextText.length + perLine - 1) / perLine).coerceIn(1, 2)
         }
         val nextH = nextLines * BASE_NEXT_SP * eff * density * 1.4f
-        // 上一句占一行，显示时同样要从可用高度里扣
-        val prevH = if (textPrev?.visibility == View.VISIBLE) {
-            BASE_NEXT_SP * eff * density * 1.4f
-        } else {
-            0f
+        val prevText = textPrev
+        val prevOn = prevText?.visibility == View.VISIBLE
+        val prevH = if (prevOn) BASE_NEXT_SP * eff * density * 1.4f else 0f
+        // 高度不够时按「先丢上一句、再丢下一句」让位：
+        // 之前只算 maxLines 不管溢出，字号调大或窗口拖小，下一句就会被卡片下沿切掉半行。
+        var lines = ((avail - nextH - prevH) / lineH).toInt()
+        if (lines < 1 && prevOn) {
+            prevText.visibility = View.GONE
+            lines = ((avail - nextH) / lineH).toInt()
         }
-        cur.maxLines = ((avail - nextH - prevH) / lineH).toInt().coerceIn(1, 12)
+        if (lines < 1 && nextLines > 0) {
+            next.visibility = View.GONE
+            lines = (avail / lineH).toInt()
+        }
+        cur.maxLines = lines.coerceIn(1, 12)
     }
 
     private fun controlsVisible(): Boolean = controlsBox?.visibility == View.VISIBLE
@@ -699,7 +749,7 @@ class LyricOverlayController(context: Context) {
         val row = metaRow ?: return
         val hasMeta = textMeta?.text?.isNotBlank() == true
         val hasRemain = textRemain?.text?.isNotBlank() == true
-        val want = if (hasMeta || hasRemain) View.VISIBLE else View.GONE
+        val want = if (lyricsOnly) View.GONE else if (hasMeta || hasRemain) View.VISIBLE else View.GONE
         if (row.visibility != want) {
             row.visibility = want
             applyTextMetrics()
@@ -710,6 +760,13 @@ class LyricOverlayController(context: Context) {
     private fun setProgress(frac: Float?) {
         val track = progressTrack ?: return
         val fill = progressFill ?: return
+        if (lyricsOnly) {
+            if (track.visibility != View.GONE) {
+                track.visibility = View.GONE
+                progressFrac = -1f
+            }
+            return
+        }
         if (frac == null) {
             if (track.visibility != View.GONE) {
                 track.visibility = View.GONE
@@ -935,6 +992,9 @@ class LyricOverlayController(context: Context) {
         val row2 = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
+            addView(iconButton(ctx, R.drawable.ic_lyric_text, "只显示歌词") {
+                onLyricsOnlyToggle?.invoke(true)
+            })
             addView(iconButton(ctx, R.drawable.ic_lyric_open_app, "回到 App") {
                 onRequestOpenApp?.invoke()
             })
@@ -1009,8 +1069,12 @@ class LyricOverlayController(context: Context) {
             ))
             addView(handle, FrameLayout.LayoutParams(dp(HANDLE_DP), dp(HANDLE_DP), Gravity.BOTTOM or Gravity.END))
         }
+        frameView = frame
+        resizeHandle = handle
 
         installDragTouch(texts, frame)
+        // 已经处于纯歌词模式时直接套上（设置是持久化的，重开 App 要恢复）
+        applyChrome()
         return frame
     }
 
@@ -1093,6 +1157,11 @@ class LyricOverlayController(context: Context) {
             override fun onDown(e: MotionEvent): Boolean = true
 
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                // 纯歌词模式下没有控制条，单击就是「退出纯歌词」，否则没法切回来
+                if (lyricsOnly) {
+                    onLyricsOnlyToggle?.invoke(false)
+                    return true
+                }
                 toggleControls()
                 return true
             }
@@ -1100,6 +1169,12 @@ class LyricOverlayController(context: Context) {
             override fun onDoubleTap(e: MotionEvent): Boolean {
                 onRequestOpenApp?.invoke()
                 return true
+            }
+
+            // 长按切换「只显示歌词」：控制条上的图标按钮在真机上不好点中，
+            // 长按整块歌词是最稳的入口（两种方式都保留）。
+            override fun onLongPress(e: MotionEvent) {
+                onLyricsOnlyToggle?.invoke(!lyricsOnly)
             }
         })
         target.setOnTouchListener { _, ev ->

@@ -203,7 +203,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val undo = _undo.asSharedFlow()
 
     /** 台本悬浮窗（桌面歌词）：设置开启且播放器有媒体时挂载。 */
-    private val lyricOverlay = com.kiite.player.playback.LyricOverlayController(app)
+    private val lyricOverlay = com.kiite.player.playback.LyricOverlayController(app).apply {
+        // 浮窗上的「只显示歌词」按钮 / 单击退出：统一走设置，保持单一数据源
+        onLyricsOnlyToggle = { setLyricLyricsOnly(it) }
+    }
 
     // 注意：init 块放在类体最后（文件末尾）。Kotlin 按声明顺序初始化属性，
     // 如果 init 写在这里，loadRatings() / 已下载标记 会访问到尚未初始化的
@@ -1767,6 +1770,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         settingsStore.setThemeFromCover(v)
         if (!v) _coverAccent.value = null
     }
+
+    /** 桌面歌词「只显示歌词」模式：浮窗里的按钮调这里，落盘后由 setAppearance 生效。 */
+    fun setLyricLyricsOnly(v: Boolean) = viewModelScope.launch {
+        settingsStore.setLyricLyricsOnly(v)
+    }
     fun setHideR18(v: Boolean) = viewModelScope.launch { settingsStore.setHideR18(v) }
     fun setLyricOverlay(v: Boolean) = viewModelScope.launch { settingsStore.setLyricOverlay(v) }
 
@@ -1937,7 +1945,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             combine(_settings, playback.player) { s, p -> s to p.hasMedia }
                 .collect { (s, hasMedia) ->
-                    lyricOverlay.setAppearance(isDarkTheme(s), s.skinStyle, s.accentColor)
+                    lyricOverlay.setAppearance(isDarkTheme(s), s.skinStyle, s.accentColor, s.lyricLyricsOnly)
                     lyricOverlay.setSize(s.lyricWidth, s.lyricHeight)
                     lyricOverlay.setScale(s.lyricScale)
                     lyricOverlay.setCollapsed(s.lyricCollapsed)
