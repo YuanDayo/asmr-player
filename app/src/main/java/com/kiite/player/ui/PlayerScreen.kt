@@ -376,6 +376,21 @@ private fun PlayerArtwork(cover: String?, progress: () -> Float, tint: Color?) {
         } else {
             Box(Modifier.fillMaxSize().background(scheme.surfaceVariant))
         }
+        // 顶部暗角：状态栏与 ⌄ 直接压在封面上，没有这道渐隐的话，
+        // 封面顶上那行字（很多作品封面自带标题）会被状态栏切得很难看。
+        Box(
+            Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    drawRect(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.34f),
+                            0.10f to Color.Black.copy(alpha = 0.18f),
+                            0.22f to Color.Transparent,
+                        ),
+                    )
+                },
+        )
         // 顶部柔光：原型 `.veil` 的那一层，光从上方打下来，玻璃才有「被照亮」的前提
         Box(
             Modifier
@@ -562,8 +577,11 @@ fun PlayerScreen(
     // 播放页两档：折叠（沉浸封面 + 底部卡片）/ 展开（完整布局）。
     // 状态放在 ViewModel 里 —— 切到曲库再回来，要还是离开时那一档。
     val expanded by vm.playerExpanded.collectAsStateWithLifecycle()
-    // 播放页没有「大标题滚走」这件事（内容不是一条列表），顶栏固定为磨砂态
-    com.kiite.player.ui.theme.TopBarAlwaysFrosted()
+    // 播放页没有「大标题滚走」这件事（内容不是一条列表）。
+    // 但顶栏也**不要**磨砂：顶栏底下是整屏封面，磨砂条会在状态栏下面糊出一条
+    // 明显的浅色横带（用户截图里的「播放页上方不和谐」）。现在顶栏保持透明，
+    // 给封面顶部压一道渐隐的暗角，⌄ 与状态栏都读得清，也没有「两层材质」。
+    com.kiite.player.ui.theme.TopBarClear()
 
     val current = track
     // 当前这一集被标记过的台本行号：台本行右侧的小图标靠它打亮
@@ -915,6 +933,17 @@ fun PlayerScreen(
                 },
                 onVideoFullscreen = { vm.setVideoFullscreen(true) },
                 onMore = { moreSheet = true },
+                onOpenDetail = {
+                    val path = workProject?.path
+                    if (path != null) {
+                        // 走曲库的跨页通道：关掉播放页后曲库会消费一次 intent 并直接打开详情，
+                        // 不依赖「用户自己去列表里翻」。
+                        vm.requestLibrary(LibraryIntent(projectPath = path))
+                        onExit()
+                    } else {
+                        vm.say("这一集没有归属作品，无法打开详情")
+                    }
+                },
                 // 台本匹配状态与时间轴校准贴在曲目卡底部，不占用台词区
                 calibration = if (script.parsed == null) {
                     null
@@ -2196,6 +2225,8 @@ private fun TrackCard(
     onVideoFullscreen: () -> Unit,
     /** 点「⋯」：打开页面级的「更多」抽屉（菜单内容只有一份，见 PlayerMoreSheet）。 */
     onMore: () -> Unit,
+    /** 回作品详情：从播放页直接落到「这一集属于哪部作品」的详情页。 */
+    onOpenDetail: () -> Unit,
     calibration: (@Composable () -> Unit)? = null,
     /**
      * 这张卡的封面是否作为「迷你条封面」的共享元素。
@@ -2268,6 +2299,19 @@ private fun TrackCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         NowPlayingPill(playing)
                         Spacer(Modifier.weight(1f))
+                        // 回作品详情：听某一集时想看看整部作品（简介 / 其它集 / 社团），
+                        // 以前只能「⌄ 收起 → 回曲库 → 搜到作品」，四步。现在一步。
+                        IconButton(
+                            onClick = onOpenDetail,
+                            modifier = Modifier.size(ControlSize.inline),
+                        ) {
+                            Icon(
+                                Icons.Default.LibraryMusic,
+                                "返回作品详情",
+                                Modifier.size(IconSize.md),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         IconButton(
                             onClick = onToggleFavorite,
                             modifier = Modifier.size(ControlSize.inline),

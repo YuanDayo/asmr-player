@@ -1220,42 +1220,81 @@ private fun StatsBarChart(
     highlightIndex: Int? = null,
 ) {
     val maxMs = (bars.maxOfOrNull { it.second } ?: 0L).coerceAtLeast(1L)
-    Row(
-        Modifier.fillMaxWidth().height(HomeDim.chart),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.xxs),
-    ) {
-        bars.forEachIndexed { i, (label, ms) ->
-            val frac = if (ms <= 0L) 0.02f else (ms.toFloat() / maxMs).coerceAtLeast(0.06f)
-            val accent = i == highlightIndex
-            Column(
-                Modifier.weight(1f).fillMaxHeight(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(
-                    Modifier.weight(1f).fillMaxWidth(),
-                    contentAlignment = Alignment.BottomCenter,
+    // 点柱子看具体时长：横轴标签只够写「6/12」这种短日期，具体听了多久得点一下才知道。
+    // 再点一次同一根取消选中（回到「点柱状图查看具体时长」的提示）。
+    var selected by androidx.compose.runtime.saveable.rememberSaveable {
+        androidx.compose.runtime.mutableIntStateOf(-1)
+    }
+    val picked = bars.getOrNull(selected)
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            if (picked != null) {
+                picked.first + " · " + HistoryMath.formatDuration(picked.second)
+            } else {
+                "点柱状图查看具体时长"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = if (picked != null) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(Spacing.xs))
+        Row(
+            Modifier.fillMaxWidth().height(HomeDim.chart),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xxs),
+        ) {
+            bars.forEachIndexed { i, (label, ms) ->
+                val frac = if (ms <= 0L) 0.02f else (ms.toFloat() / maxMs).coerceAtLeast(0.06f)
+                val accent = i == highlightIndex
+                val isPicked = i == selected
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        // 整列都可点：柱子本身只有几 dp 宽，点列比点柱容易
+                        .clip(asmrShape(Radius.xs))
+                        .clickable { selected = if (isPicked) -1 else i },
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(
-                        Modifier
-                            .fillMaxWidth(if (bars.size > 12) 0.72f else 0.62f)
-                            .fillMaxHeight(frac)
-                            .clip(asmrShape(Radius.xxs))
-                            .background(
-                                when {
-                                    accent -> MaterialTheme.colorScheme.primary
-                                    ms > 0L -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                                    else -> MaterialTheme.colorScheme.surfaceVariant
-                                },
-                            ),
-                    )
-                }
-                if (i % labelEvery == 0) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
+                        Modifier.weight(1f).fillMaxWidth(),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(
+                                    when {
+                                        isPicked -> 0.9f
+                                        bars.size > 12 -> 0.72f
+                                        else -> 0.62f
+                                    },
+                                )
+                                .fillMaxHeight(frac)
+                                .clip(asmrShape(Radius.xxs))
+                                .background(
+                                    when {
+                                        isPicked || accent -> MaterialTheme.colorScheme.primary
+                                        ms > 0L -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                        else -> MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                ),
+                        )
+                    }
+                    if (i % labelEvery == 0) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isPicked) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }

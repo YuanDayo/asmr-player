@@ -3,6 +3,7 @@ package com.kiite.player.playback
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
+import android.graphics.PorterDuff
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.provider.Settings
@@ -12,6 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.kiite.player.R
@@ -58,7 +60,7 @@ class LyricOverlayController(context: Context) {
         private const val MIN_HEIGHT_DP = 52f
         private const val DEFAULT_WIDTH_DP = 240f
         private const val DEFAULT_HEIGHT_DP = 96f
-        private const val CONTROLS_HEIGHT_DP = 56
+        private const val CONTROLS_HEIGHT_DP = 66
         private const val HANDLE_DP = 26
         private const val BALL_DP = 46
         /** 顶部小标那一行占的高度（dp），算正文可用行数时要扣掉。 */
@@ -96,6 +98,8 @@ class LyricOverlayController(context: Context) {
     private val tintSecondary = ArrayList<TextView>()
     private val tintControl = ArrayList<TextView>()
     private val tintFaint = ArrayList<TextView>()
+    /** 控制条上的图标按钮：ImageView 不能改文字色，只能刷 colorFilter。 */
+    private val tintIcons = ArrayList<ImageView>()
 
     private var darkTheme: Boolean = true
 
@@ -463,6 +467,7 @@ class LyricOverlayController(context: Context) {
         tintPrimary.forEach { it.setTextColor(textPrimaryColor()) }
         tintSecondary.forEach { it.setTextColor(textSecondaryColor()) }
         tintControl.forEach { it.setTextColor(textControlColor()) }
+        tintIcons.forEach { it.setColorFilter(textControlColor(), PorterDuff.Mode.SRC_IN) }
         tintFaint.forEach { it.setTextColor(textFaintColor()) }
         textMeta?.setTextColor(textSecondaryColor())
         textRemain?.setTextColor(textSecondaryColor())
@@ -661,7 +666,8 @@ class LyricOverlayController(context: Context) {
     private fun buildExpanded(): FrameLayout {
         val ctx = appContext
         val bg = GradientDrawable().apply {
-            cornerRadius = dp(14).toFloat()
+            // 16dp 圆角：和 App 内卡片（Radius.lg）同一档，浮窗才不会像另一个软件
+            cornerRadius = dp(16).toFloat()
             setColor(bgColor())
             setStroke(dp(1), strokeColor())
         }
@@ -749,11 +755,11 @@ class LyricOverlayController(context: Context) {
         val row2 = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
-            addView(controlButton(ctx, getString(R.string.lyric_open_app)) {
+            addView(iconButton(ctx, R.drawable.ic_lyric_open_app, "回到 App") {
                 onRequestOpenApp?.invoke()
             })
-            addView(controlButton(ctx, "缩为球") { collapseFromOverlay() })
-            addView(controlButton(ctx, "关闭") { closeFromOverlay() })
+            addView(iconButton(ctx, R.drawable.ic_lyric_collapse, "缩为悬浮球") { collapseFromOverlay() })
+            addView(iconButton(ctx, R.drawable.ic_lyric_close, "关闭桌面歌词") { closeFromOverlay() })
         }
         box.addView(row1)
         // 右下角被缩放手柄占了 26dp，第二行（回 App / 收成球 / 关闭）留出避让，免得点不到
@@ -811,7 +817,7 @@ class LyricOverlayController(context: Context) {
 
         val frame = FrameLayout(ctx).apply {
             background = bg
-            setPadding(dp(14), dp(9), dp(12), dp(8))
+            setPadding(dp(16), dp(11), dp(13), dp(9))
             addView(column, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -1026,6 +1032,25 @@ class LyricOverlayController(context: Context) {
             isClickable = true
             setOnClickListener { onClick() }
             tintControl.add(this)
+        }
+
+    /**
+     * 图标按钮：和 App 内的图标按钮同一种观感（无文字、无底、40dp 点按区）。
+     * 文字按钮在浮窗里既占宽度又要读，用户扫一眼认不出功能。
+     */
+    private fun iconButton(ctx: Context, res: Int, desc: String, onClick: () -> Unit): ImageView =
+        ImageView(ctx).apply {
+            setImageResource(res)
+            contentDescription = desc
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setColorFilter(textControlColor(), PorterDuff.Mode.SRC_IN)
+            val pad = dp(8)
+            val box = dp(22)
+            setPadding(pad, pad, pad, pad)
+            layoutParams = LinearLayout.LayoutParams(box + pad * 2, box + pad * 2)
+            isClickable = true
+            setOnClickListener { onClick() }
+            tintIcons.add(this)
         }
 
     private fun changeScale(next: Float) {

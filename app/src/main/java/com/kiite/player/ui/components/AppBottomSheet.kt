@@ -40,10 +40,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kiite.player.ui.LiquidGlassPanel
 import com.kiite.player.ui.asmrTopShape
 import com.kiite.player.ui.theme.Animations
 import com.kiite.player.ui.theme.AsmrTheme
 import com.kiite.player.ui.theme.IconSize
+import com.kiite.player.ui.theme.LocalLiquidGlass
 import com.kiite.player.ui.theme.Motion
 import com.kiite.player.ui.theme.Radius
 import com.kiite.player.ui.theme.Spacing
@@ -71,14 +73,41 @@ fun AppBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
         modifier = modifier,
-        containerColor = MaterialTheme.colorScheme.surface,
+        // 容器透明，玻璃由内容自己画：这样弹层和播放页的卡片是**同一种材质**。
+        // 以前是实色 surface，iOS 玻璃皮肤下弹出来就是一块白板（用户截图里的「更多」抽屉）。
+        containerColor = Color.Transparent,
         tonalElevation = 0.dp,
         shape = asmrTopShape(Radius.xxl),
         dragHandle = { BottomSheetDefaults.DragHandle() },
     ) {
-        SheetArrive {
-            SheetContentFrame(title = title, maxContentHeight = maxContentHeight, content = content)
+        SheetGlass {
+            SheetArrive {
+                SheetContentFrame(title = title, maxContentHeight = maxContentHeight, content = content)
+            }
         }
+    }
+}
+
+/**
+ * 弹层底板：液态玻璃开启时是一块玻璃，关闭时退回原来的实色 surface。
+ *
+ * 模糊源用的是 `LocalHazeState`（AppRoot 把整页内容注册进去了），所以背后是
+ * 「当前页面的内容」而不是壁纸 —— 播放页弹「更多」时，糊的是封面，不是桌面。
+ */
+@Composable
+private fun SheetGlass(content: @Composable () -> Unit) {
+    val glass = LocalLiquidGlass.current.enabled
+    LiquidGlassPanel(
+        modifier = Modifier.fillMaxWidth(),
+        shape = asmrTopShape(Radius.xxl),
+        base = if (glass) {
+            // 0.72：再高就糊成一块白板，再低则在没能取到模糊的机型上读不清字
+            MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+    ) {
+        content()
     }
 }
 

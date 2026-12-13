@@ -573,3 +573,14 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
    - 曲库删除分两档：默认只写 `hidden-projects.json`（重扫不复活），勾选才 `deleteRecursively`。
      `withManualLinks()` 里统一过滤隐藏作品，删除时同步清播放队列/必要时停止播放。
      安全边界是 canonical path：拒绝根目录本身与根目录外路径，设置页「曲库与扫描」可恢复。
+
+## 2.6.2-beta5：六项体验补丁
+
+- 弹层玻璃：AppBottomSheet 容器改透明 + SheetGlass（LiquidGlassPanel，base 0.72），玻璃关闭时退回实色。
+- 播放页顶栏：TopBarClear 替换磨砂带，封面顶部加 0.34→0 暗角。
+- 回作品详情：TrackCard 增 onOpenDetail，用 LibraryMusic 图标跳作品详情。
+- 书签与历史：改全屏 Dialog 页（decorFitsSystemWindows=false + 双安全区 padding），标题/返回头与下载管理一致；空态用 EmptyState；两个分隔线去掉。
+- 统计柱状图：整列 clickable，选中柱加宽并显示「标签 · 时长」，再点取消；顶部提示改为 caption。
+- 桌面歌词：控制条回 App / 缩球 / 关闭 改 ImageView 图标（VectorDrawable ic_lyric_*），圆角 14→16，控制区 56→66dp。
+- 下载管理：状态圆点条、EmptyState 空态、保存目录可用空间（沿路径上溯找存在目录）、解压并入库升为 PrimaryAction。
+

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Info
@@ -80,6 +81,8 @@ import com.kiite.player.data.AppSettings
 import com.kiite.player.ui.components.AsmrSlider
 import com.kiite.player.ui.components.AudioFxControls
 import com.kiite.player.ui.components.AsmrSwitch
+import com.kiite.player.ui.components.EmptyState
+import com.kiite.player.ui.components.PrimaryAction
 import com.kiite.player.ui.components.TintedIconTile
 import com.kiite.player.ui.components.ThemeGlyph
 import com.kiite.player.ui.theme.AccentColor
@@ -763,6 +766,25 @@ private fun downloadsTarget(settings: AppSettings): String? {
     return if (clean.endsWith("/DLsite")) clean else clean + "/DLsite"
 }
 
+/**
+ * 下载目录还剩多少空间。目录不存在或读不到（权限 / 存储未挂载）就返回 null，
+ * 界面少写一句，而不是写「不可用」吓人。
+ */
+private fun freeSpaceText(path: String?): String? {
+    val p = path?.takeIf { it.isNotBlank() } ?: return null
+    return runCatching {
+        // DLsite 子目录可能还没建：沿路径往上找到第一个存在的目录再量，否则这里永远显示不出来
+        var f: java.io.File? = java.io.File(p)
+        while (f != null && !f.exists()) f = f.parentFile
+        if (f == null) return null
+        val bytes = android.os.StatFs(f.absolutePath).availableBytes
+        when {
+            bytes >= (1L shl 30) -> String.format("%.1f GB", bytes / 1073741824.0)
+            else -> (bytes / (1L shl 20)).toString() + " MB"
+        }
+    }.getOrNull()
+}
+
 /** 设置首页那一行的小字：有任务就先说任务，空闲就说落盘目录。 */
 private fun downloadsSummary(
     dl: com.kiite.player.domain.DlsiteDownloader.State?,
@@ -790,6 +812,35 @@ private fun DownloadsPage(vm: MainViewModel, settings: AppSettings) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val target = downloadsTarget(settings)
     val running = dl?.running == true || am?.running == true
+
+    // 进页先给一句状态：有任务在跑就不该让用户从卡片里猜
+    val d0 = dl
+    val a0 = am
+    val statusText = when {
+        d0?.running == true -> "正在下载 DLsite 作品 · " + d0.percent + "%"
+        a0?.running == true -> "正在下载 ASMR One 作品 · " + a0.percent + "%"
+        d0 != null || a0 != null -> "上一个任务已结束"
+        else -> "空闲"
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.xs, bottom = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(Spacing.itemGap)
+                .clip(RoundedCornerShape(Radius.xxs))
+                .background(
+                    if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                ),
+        )
+        Spacer(Modifier.width(Spacing.sm))
+        Text(
+            statusText,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 
     // 解压可能要跑十几秒（分卷、大 zip）。不给进度，用户只会觉得按钮坏了。
     if (extract.running || extract.message != null) {
@@ -822,14 +873,11 @@ private fun DownloadsPage(vm: MainViewModel, settings: AppSettings) {
         val d = dl
         val a = am
         if (d == null && a == null) {
-            Text(
-                "现在没有下载任务",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Text(
-                "DLsite 作品页点「下载」、ASMR One 选好作品点下载，任务都会出现在这里；切页、退到后台都不中断。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            EmptyState(
+                title = "现在没有下载任务",
+                description = "在 DLsite 作品页点「下载」，或在 ASMR One 选好作品点下载，任务都会出现在这里；切页、退到后台都不中断。",
+                icon = Icons.Default.Download,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         if (d != null) {
@@ -872,7 +920,8 @@ private fun DownloadsPage(vm: MainViewModel, settings: AppSettings) {
         if (target != null) {
             Text(target, style = MaterialTheme.typography.bodyMedium)
             Text(
-                if (settings.downloadDir.isNullOrBlank()) "跟随曲库根目录" else "设置里指定的下载目录",
+                (if (settings.downloadDir.isNullOrBlank()) "跟随曲库根目录" else "设置里指定的下载目录") +
+                    (freeSpaceText(target)?.let { " · 可用 " + it } ?: ""),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -892,10 +941,15 @@ private fun DownloadsPage(vm: MainViewModel, settings: AppSettings) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        TextButton(
+        Spacer(Modifier.height(Spacing.sm))
+        // 完成下载后「解压并入库」是这件事的最后一步，给成主按钮；平时它只是个可选的整理动作
+        PrimaryAction(
+            text = if (extract.running) "正在解压…" else "解压并入库",
             onClick = { vm.extractDownloaded() },
-            enabled = !extract.running,
-        ) { Text(if (extract.running) "正在解压…" else "解压并入库") }
+            enabled = !extract.running && target != null,
+            icon = Icons.Default.Unarchive,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 
     if (running) {

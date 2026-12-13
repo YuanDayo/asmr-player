@@ -11,19 +11,23 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -52,6 +56,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kiite.player.ui.components.AsmrFilterChip
+import com.kiite.player.ui.components.EmptyState
 import com.kiite.player.core.Bookmark
 import com.kiite.player.core.BookmarkMath
 import com.kiite.player.core.HistoryMath
@@ -76,69 +81,81 @@ fun BookmarksPanel(vm: MainViewModel, onDismiss: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<Bookmark?>(null) }
 
+    // 整页铺满，但必须挂在 Dialog 上：播放页里这层是 Box 的普通子节点，
+    // 直接铺会盖在播放面板下面（看起来像没反应）。
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        // decorFitsSystemWindows = false：底色要铺到状态栏和导航栏下面，
+        // 否则上下两条会露出后面播放页的画面，看着像没盖全
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            shape = asmrShape(Radius.lg),
-            modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .fillMaxHeight(0.84f)
-                .then(asmrBorder(asmrShape(Radius.lg))),
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
         ) {
-            Column(Modifier.fillMaxSize()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.xs, top = Spacing.itemGap, bottom = Spacing.itemGap),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("书签与历史", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "关闭") }
-                }
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = Spacing.md),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                ) {
-                    AsmrFilterChip(
-                        selected = tab == 0,
-                        onClick = { tab = 0 },
-                        label = { Text("书签 " + bookmarks.size) },
-                        leadingIcon = { Icon(Icons.Default.Bookmark, null, Modifier.size(IconSize.xs)) },
-                    )
-                    AsmrFilterChip(
-                        selected = tab == 1,
-                        onClick = { tab = 1 },
-                        label = { Text("历史 " + history.records.size) },
-                        leadingIcon = { Icon(Icons.Default.History, null, Modifier.size(IconSize.xs)) },
-                    )
-                }
-                Spacer(Modifier.height(Spacing.itemGap))
-                HorizontalDivider(
-                    thickness = 1.dp,
-                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
-                )
-                Box(Modifier.weight(1f)) {
-                    if (tab == 0) {
-                        BookmarkList(
-                            vm = vm,
-                            bookmarks = bookmarks,
-                            currentPath = current?.path,
-                            // 只有当前在播那一集才有「现在的台本」，别的集无从判断行号是否还对得上
-                            currentFingerprint = vm.scriptFingerprint(),
-                            onEdit = { editing = it },
-                        )
-                    } else {
-                        HistoryList(
-                            vm = vm,
-                            records = history.records,
-                            todayMs = HistoryMath.todayMs(history.dailyListenedMs, System.currentTimeMillis()),
-                            totalMs = history.totalListenedMs,
-                        )
-                    }
-                }
+        // 顶部与其它二级页同一套：← + 大标题 + 英文小标（下载管理 / 外观与皮肤都是这个头）
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = Spacing.sm, end = Spacing.lg, top = Spacing.xs, bottom = Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
             }
+            Column(Modifier.padding(start = Spacing.xs)) {
+                Text(
+                    "书签与历史",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "BOOKMARKS & HISTORY",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            AsmrFilterChip(
+                selected = tab == 0,
+                onClick = { tab = 0 },
+                label = { Text("书签 " + bookmarks.size) },
+                leadingIcon = { Icon(Icons.Default.Bookmark, null, Modifier.size(IconSize.xs)) },
+            )
+            AsmrFilterChip(
+                selected = tab == 1,
+                onClick = { tab = 1 },
+                label = { Text("历史 " + history.records.size) },
+                leadingIcon = { Icon(Icons.Default.History, null, Modifier.size(IconSize.xs)) },
+            )
+        }
+        Spacer(Modifier.height(Spacing.md))
+        Box(Modifier.weight(1f)) {
+            if (tab == 0) {
+                BookmarkList(
+                    vm = vm,
+                    bookmarks = bookmarks,
+                    currentPath = current?.path,
+                    // 只有当前在播那一集才有「现在的台本」，别的集无从判断行号是否还对得上
+                    currentFingerprint = vm.scriptFingerprint(),
+                    onEdit = { editing = it },
+                )
+            } else {
+                HistoryList(
+                    vm = vm,
+                    records = history.records,
+                    todayMs = HistoryMath.todayMs(history.dailyListenedMs, System.currentTimeMillis()),
+                    totalMs = history.totalListenedMs,
+                )
+            }
+        }
         }
     }
 
@@ -167,20 +184,13 @@ private fun BookmarkList(
     val grouped = remember(bookmarks) { BookmarkMath.grouped(bookmarks) }
     Column(Modifier.fillMaxSize()) {
         AddBookmarkBar(vm = vm, enabled = currentPath != null)
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-        )
         if (grouped.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(Spacing.xl), contentAlignment = Alignment.Center) {
-                Text(
-                    "还没有书签。\n" +
-                        "· 点下面这个按钮：记住当前时间点\n" +
-                        "· 点台本每句右侧的小书签图标：按句标记（再点一次取消）",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            EmptyState(
+                title = "还没有书签",
+                description = "播放时点上面的「加书签」记住当前时间点；也可以在台本每句右侧点书签图标，按句标记（再点一次取消）。",
+                icon = Icons.Outlined.BookmarkBorder,
+                modifier = Modifier.fillMaxSize().padding(Spacing.lg),
+            )
             return@Column
         }
         LazyColumn(Modifier.fillMaxSize()) {
@@ -388,18 +398,13 @@ internal fun HistoryList(
                 TextButton(onClick = { vm.clearHistory() }) { Text("清空") }
             }
         }
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-        )
         if (records.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(Spacing.xl), contentAlignment = Alignment.Center) {
-                Text(
-                    "还没有播放记录。听过的每一集都会出现在这里，长作品下次接着听。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            EmptyState(
+                title = "还没有播放记录",
+                description = "听过的每一集都会出现在这里，长作品下次接着听。",
+                icon = Icons.Default.History,
+                modifier = Modifier.fillMaxSize().padding(Spacing.lg),
+            )
             return@Column
         }
         LazyColumn(
