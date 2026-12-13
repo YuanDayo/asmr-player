@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -79,6 +82,10 @@ fun AppBottomSheet(
         tonalElevation = 0.dp,
         shape = asmrTopShape(Radius.xxl),
         dragHandle = { BottomSheetDefaults.DragHandle() },
+        // 系统栏 inset 交给内容自己让位（SheetContentFrame 里 navigationBarsPadding）。
+        // 交给 ModalBottomSheet 的话，它会把内容区在导航栏处截断，底板铺不到屏幕最底，
+        // 手势条那一条就成了透明的（用户截图里「更多页面底部透明」）。
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     ) {
         SheetGlass {
             SheetArrive {
@@ -158,12 +165,20 @@ private fun SheetContentFrame(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier.fillMaxWidth()) {
+    Column(modifier.fillMaxWidth().navigationBarsPadding()) {
         if (title != null) {
+            // 标题：左右同档内边距、离顶部留一格，字重跟页面标题一致。
+            // 以前 start=xl / end=lg 且上边距为 0，标题贴在顶角圆弧里，看着是「歪」的。
             Text(
                 title,
                 style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(start = Spacing.xl, end = Spacing.lg, bottom = Spacing.sm),
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(
+                    start = Spacing.xl,
+                    end = Spacing.xl,
+                    top = Spacing.sm,
+                    bottom = Spacing.md,
+                ),
             )
         }
         Column(
