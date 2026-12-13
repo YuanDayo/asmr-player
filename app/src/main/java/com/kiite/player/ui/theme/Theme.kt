@@ -21,6 +21,8 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -339,6 +341,18 @@ private val ClassicTypography = Typography().let { b ->
     )
 }
 
+/**
+ * 把封面主色压进「可当强调色」的区间：深色提亮（0.72–0.90）、浅色压深（0.34–0.52），
+ * 饱和度夹在 0.28–0.72。封面常有极亮/极暗色块，直接当 primary 会糊进背景。
+ */
+private fun toneForCover(raw: Color, dark: Boolean): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(raw.toArgb(), hsv)
+    hsv[1] = hsv[1].coerceIn(0.28f, 0.72f)
+    hsv[2] = if (dark) hsv[2].coerceIn(0.72f, 0.90f) else hsv[2].coerceIn(0.34f, 0.52f)
+    return Color(android.graphics.Color.HSVToColor(hsv))
+}
+
 @Composable
 fun AsmrTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -356,6 +370,8 @@ fun AsmrTheme(
     glassTier: GlassTier = GlassTier.LIGHT,
     /** 减少透明（无障碍）：关掉玻璃层，退回不透明底，见 `LiquidGlassSpec.Off`。 */
     reduceTransparency: Boolean = false,
+    /** 封面主色：有在播作品（含暂停）时替代主题强调色；null = 用设置里的主题色。 */
+    coverAccent: Color? = null,
     content: @Composable () -> Unit,
 ) {
     val dark = when (themeMode) {
@@ -381,22 +397,44 @@ fun AsmrTheme(
         )
     }
 
+    // 有作品在听（暂停也算）时，主题强调色让位给封面主色；没在听时 coverAccent 为 null。
+    // 明快皮肤主色是墨黑，封面色只落到 secondaryContainer，与换强调色的规则一致。
+    val themed = coverAccent?.let { raw ->
+        val c = toneForCover(raw, dark)
+        val onC = if (c.luminance() > 0.55f) Color(0xFF111111) else Color.White
+        if (bright) {
+            scheme.copy(secondaryContainer = c, onSecondaryContainer = onC)
+        } else {
+            // primary 与 secondary 一起换：只换 primary 会出现「进度条是封面色、状态胶囊还是默认蓝」。
+            scheme.copy(
+                primary = c,
+                onPrimary = onC,
+                secondary = c,
+                onSecondary = onC,
+                secondaryContainer = c.copy(alpha = 0.16f),
+                onSecondaryContainer = c,
+                tertiary = c,
+                onTertiary = onC,
+            )
+        }
+    } ?: scheme
+
     // 换皮肤 / 换主题色的瞬间，10 多个角色颜色会同时跳变，看起来像闪一下。
     // 这里只给「大面积可见」的角色做插值：底色、卡片、文字、主色。
     // 其余角色（反色、错误色等）只在极小面积出现，插值收益不抵开销。
     val animSpec = Motion.standard<androidx.compose.ui.graphics.Color>(Motion.MEDIUM)
-    val schemeAnim = scheme.copy(
-        primary = androidx.compose.animation.animateColorAsState(scheme.primary, animSpec, label = "primary").value,
-        onPrimary = androidx.compose.animation.animateColorAsState(scheme.onPrimary, animSpec, label = "onPrimary").value,
-        secondaryContainer = androidx.compose.animation.animateColorAsState(scheme.secondaryContainer, animSpec, label = "secondaryContainer").value,
-        onSecondaryContainer = androidx.compose.animation.animateColorAsState(scheme.onSecondaryContainer, animSpec, label = "onSecondaryContainer").value,
-        background = androidx.compose.animation.animateColorAsState(scheme.background, animSpec, label = "background").value,
-        surface = androidx.compose.animation.animateColorAsState(scheme.surface, animSpec, label = "surface").value,
-        surfaceVariant = androidx.compose.animation.animateColorAsState(scheme.surfaceVariant, animSpec, label = "surfaceVariant").value,
-        onBackground = androidx.compose.animation.animateColorAsState(scheme.onBackground, animSpec, label = "onBackground").value,
-        onSurface = androidx.compose.animation.animateColorAsState(scheme.onSurface, animSpec, label = "onSurface").value,
-        onSurfaceVariant = androidx.compose.animation.animateColorAsState(scheme.onSurfaceVariant, animSpec, label = "onSurfaceVariant").value,
-        outlineVariant = androidx.compose.animation.animateColorAsState(scheme.outlineVariant, animSpec, label = "outlineVariant").value,
+    val schemeAnim = themed.copy(
+        primary = androidx.compose.animation.animateColorAsState(themed.primary, animSpec, label = "primary").value,
+        onPrimary = androidx.compose.animation.animateColorAsState(themed.onPrimary, animSpec, label = "onPrimary").value,
+        secondaryContainer = androidx.compose.animation.animateColorAsState(themed.secondaryContainer, animSpec, label = "secondaryContainer").value,
+        onSecondaryContainer = androidx.compose.animation.animateColorAsState(themed.onSecondaryContainer, animSpec, label = "onSecondaryContainer").value,
+        background = androidx.compose.animation.animateColorAsState(themed.background, animSpec, label = "background").value,
+        surface = androidx.compose.animation.animateColorAsState(themed.surface, animSpec, label = "surface").value,
+        surfaceVariant = androidx.compose.animation.animateColorAsState(themed.surfaceVariant, animSpec, label = "surfaceVariant").value,
+        onBackground = androidx.compose.animation.animateColorAsState(themed.onBackground, animSpec, label = "onBackground").value,
+        onSurface = androidx.compose.animation.animateColorAsState(themed.onSurface, animSpec, label = "onSurface").value,
+        onSurfaceVariant = androidx.compose.animation.animateColorAsState(themed.onSurfaceVariant, animSpec, label = "onSurfaceVariant").value,
+        outlineVariant = androidx.compose.animation.animateColorAsState(themed.outlineVariant, animSpec, label = "outlineVariant").value,
     )
     // 动效倍率随设置走：所有 tween 都从 Motion 取时长，这里改一处就全局生效。
     // 用 SideEffect 而不是在组合里直接赋值：组合可能被丢弃重试，副作用要等落到树上再做。

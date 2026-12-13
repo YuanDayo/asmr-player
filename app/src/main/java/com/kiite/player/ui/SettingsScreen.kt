@@ -1261,6 +1261,12 @@ private fun AppearancePage(
                 "和系统的「移除动画」一样，这是无障碍档，不影响功能。",
         )
         Spacer(Modifier.height(Spacing.lg))
+        SwitchRow("主题色跟随封面", settings.themeFromCover) { vm.setThemeFromCover(it) }
+        FieldHint(
+            "打开后，有作品在听（含暂停）时强调色取自这张封面，切歌整页跟着换；" +
+                "没在听时回到上面选的默认主题色。",
+        )
+        Spacer(Modifier.height(Spacing.lg))
         SwitchRow("简化动效", settings.simplifiedMotion) { vm.setSimplifiedMotion(it) }
         FieldHint(
             "打开后切页、展开、共享元素等动画时长减半。" +

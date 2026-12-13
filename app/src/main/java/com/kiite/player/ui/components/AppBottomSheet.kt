@@ -176,7 +176,7 @@ private fun SheetContentFrame(
                 modifier = Modifier.padding(
                     start = Spacing.xl,
                     end = Spacing.xl,
-                    top = Spacing.sm,
+                    top = Spacing.md,
                     bottom = Spacing.md,
                 ),
             )

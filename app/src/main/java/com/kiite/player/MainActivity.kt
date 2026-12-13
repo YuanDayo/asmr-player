@@ -24,6 +24,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val vm: MainViewModel = viewModel()
             val settings by vm.settings.collectAsStateWithLifecycle()
+            // 有在播作品（含暂停）时用封面主色当主题色；没播或关掉开关时为 null
+            val coverAccent by vm.coverAccent.collectAsStateWithLifecycle()
             AsmrTheme(
                 themeMode = ThemeMode.of(settings.themeMode),
                 style = SkinStyle.of(settings.skinStyle),
@@ -32,6 +34,7 @@ class MainActivity : ComponentActivity() {
                 cardAlpha = settings.cardAlpha,
                 backgroundBlur = settings.backgroundBlur,
                 accent = AccentColor.of(settings.accentColor),
+                coverAccent = coverAccent,
                 backgroundDim = settings.backgroundDim,
                 // 模拟器（SwiftShader 软件 GL）跑不动 Haze 的每帧全屏捕获 + 高斯模糊：
                 // 开着实时毛玻璃会把 CPU 顶到 100%、连弹 ANR。这里只对模拟器兜底关掉，

@@ -66,6 +66,8 @@ data class AppSettings(
      * 「系统没关、但自己觉得切页花哨」的人准备的。
      */
     val simplifiedMotion: Boolean = false,
+    /** 主题色跟随当前播放作品的封面（播放页、控件、强调色一起变）。 */
+    val themeFromCover: Boolean = true,
     /** 隐藏 R18（成人向）作品：从曲库列表过滤；明确筛选「成人」时仍显示。 */
     val hideR18: Boolean = true,
     /** 台本悬浮窗（桌面歌词）：播放时在桌面悬浮显示当前台本行。 */
@@ -181,6 +183,7 @@ class SettingsStore(private val context: Context) {
         val VIDEO_GESTURE_GUIDE = booleanPreferencesKey("video_gesture_guide_seen")
         val LIVE_BLUR = booleanPreferencesKey("live_blur")
         val SIMPLIFIED_MOTION = booleanPreferencesKey("simplified_motion")
+    val THEME_FROM_COVER = booleanPreferencesKey("theme_from_cover")
         /** 液态玻璃档位：off / light / full（见 GlassTier）。 */
         val GLASS_TIER = stringPreferencesKey("glass_tier")
         /** 减少透明（无障碍）：关掉玻璃层，退回不透明底。 */
@@ -249,6 +252,7 @@ class SettingsStore(private val context: Context) {
             glassTier = p[Keys.GLASS_TIER] ?: "light",
             reduceTransparency = p[Keys.REDUCE_TRANSPARENCY] ?: false,
             simplifiedMotion = p[Keys.SIMPLIFIED_MOTION] ?: false,
+        themeFromCover = p[Keys.THEME_FROM_COVER] ?: true,
             hideR18 = p[Keys.HIDE_R18] ?: true,
             lyricOverlay = p[Keys.LYRIC_OVERLAY] ?: false,
             lyricScale = p[Keys.LYRIC_SCALE] ?: 1.0f,
@@ -349,6 +353,9 @@ class SettingsStore(private val context: Context) {
     suspend fun setSimplifiedMotion(value: Boolean) =
         context.dataStore.edit { it[Keys.SIMPLIFIED_MOTION] = value }
 
+    suspend fun setThemeFromCover(value: Boolean) =
+        context.dataStore.edit { it[Keys.THEME_FROM_COVER] = value }
+
     suspend fun setHideR18(value: Boolean) = context.dataStore.edit { it[Keys.HIDE_R18] = value }
 
     suspend fun setLyricOverlay(value: Boolean) = context.dataStore.edit { it[Keys.LYRIC_OVERLAY] = value }
@@ -448,6 +455,7 @@ class SettingsStore(private val context: Context) {
         p[Keys.GLASS_TIER] = value.glassTier
         p[Keys.REDUCE_TRANSPARENCY] = value.reduceTransparency
         p[Keys.SIMPLIFIED_MOTION] = value.simplifiedMotion
+        p[Keys.THEME_FROM_COVER] = value.themeFromCover
         p[Keys.HIDE_R18] = value.hideR18
         p[Keys.LYRIC_OVERLAY] = value.lyricOverlay
         p[Keys.LYRIC_SCALE] = value.lyricScale

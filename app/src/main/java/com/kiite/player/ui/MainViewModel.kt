@@ -48,6 +48,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -169,6 +171,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 当前曲目的封面：优先项目文件夹里的封面图，其次音频内嵌封面。 */
     private val _currentCover = MutableStateFlow<String?>(null)
     val currentCover: StateFlow<String?> = _currentCover.asStateFlow()
+
+    /**
+     * 封面色驱动的主题色：有在播作品（暂停也算）时是封面主色，没播时为 null。
+     * UI 层拿它覆盖 primary，切歌时整页强调色跟着换。
+     */
+    private val _coverAccent = MutableStateFlow<androidx.compose.ui.graphics.Color?>(null)
+    val coverAccent: StateFlow<androidx.compose.ui.graphics.Color?> = _coverAccent.asStateFlow()
 
     /**
      * 后台任务表（任务 id → 展示文案）。拆分成表是为了互不覆盖：
@@ -1752,6 +1761,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setReduceTransparency(v: Boolean) =
         viewModelScope.launch { settingsStore.setReduceTransparency(v) }
     fun setSimplifiedMotion(v: Boolean) = viewModelScope.launch { settingsStore.setSimplifiedMotion(v) }
+
+    /** 主题色是否跟随封面。关掉时立刻回默认主题色，不用等下一次切歌。 */
+    fun setThemeFromCover(v: Boolean) = viewModelScope.launch {
+        settingsStore.setThemeFromCover(v)
+        if (!v) _coverAccent.value = null
+    }
     fun setHideR18(v: Boolean) = viewModelScope.launch { settingsStore.setHideR18(v) }
     fun setLyricOverlay(v: Boolean) = viewModelScope.launch { settingsStore.setLyricOverlay(v) }
 
@@ -1982,6 +1997,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             library.loadManualLinks()
             library.loadHiddenProjects()
+        }
+        // 主题色跟随封面：有在播作品（含暂停）时用封面主色，没播就回默认主题色。
+        // 采样放在 IO 线程，颜色算完才发出去，避免在组合里同步解码 bitmap。
+        viewModelScope.launch {
+            combine(
+                currentCover,
+                settingsStore.settings.map { it.themeFromCover }.distinctUntilChanged(),
+            ) { cover, fromCover -> cover to fromCover }
+                .distinctUntilChanged()
+                .collect { (cover, fromCover) ->
+                    if (!fromCover || cover == null) {
+                        _coverAccent.value = null
+                        return@collect
+                    }
+                    val cached = com.kiite.player.ui.theme.CoverPalette.cached(cover)
+                    _coverAccent.value = cached ?: withContext(Dispatchers.IO) {
+                        com.kiite.player.ui.theme.CoverPalette.sample(cover)
+                    }
+                }
         }
         dlsiteBox.load()
         // 启动就把 DLsite 会话接回来并验证一次：以前只在进设置页时才验证，用户每次
