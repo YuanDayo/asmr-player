@@ -1598,10 +1598,28 @@ fun PlayerScreen(
             // 别的皮肤（明快 / 经典）没有模糊，仍然用接近不透明的底，保证字清楚。
             // 液态玻璃档再让一档（0.60）：白高光要在「有颜色的底」上才看得见，
             // 底色太白时高光、边缘光全部消失，最后只剩一块白板。
+            // 深色再透一点（0.50）：黑底玻璃如果太实，封面颜色一点也透不上来，
+            // 观感从「烟熏玻璃」退化成「一块黑纸」。
             val glassy = LocalEditorial.current && LocalLiveBlur.current
-            val glassyAlpha = if (LocalLiquidGlass.current.enabled) 0.60f else 0.66f
-            val collapsedColor = scheme.surface.copy(alpha = if (glassy) glassyAlpha else 0.86f)
-            val expandedColor = scheme.background.copy(alpha = if (glassy) glassyAlpha else 1f)
+            val liquid = LocalLiquidGlass.current.enabled
+            val dark = scheme.background.luminance() < 0.5f
+            // 液态档：浅色 0.56 / 深色 0.50。非液态档保持改动前的 0.62 / 0.70 ——
+            // 「关掉液态玻璃」应该是回到旧观感，不是换一套透明度。
+            val liquidAlpha = if (dark) 0.50f else 0.56f
+            val collapsedColor = scheme.surface.copy(
+                alpha = when {
+                    !glassy -> 0.86f
+                    liquid -> liquidAlpha
+                    else -> 0.62f
+                },
+            )
+            val expandedColor = scheme.background.copy(
+                alpha = when {
+                    !glassy -> 1f
+                    liquid -> liquidAlpha
+                    else -> 0.70f
+                },
+            )
             val cardPath = remember { androidx.compose.ui.graphics.Path() }
             val dragState = rememberDraggableState { delta ->
                 // 一个连续的手势轴：全屏 → 半屏 → 收起回主页。
