@@ -594,3 +594,17 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 - 弹层：contentWindowInsets=0 + 内容 navigationBarsPadding；标题 top/bottom 12dp、左右 24dp、SemiBold。
 - 教训：PowerShell -replace 写文件会把整份 Kotlin 合成一行（-NoNewline + 数组），改代码只用 Edit 工具。
 
+
+## 2.6.2-beta7（2026-12-13）—— 歌词「只显示歌词」+ 遮挡修复
+
+- 桌面歌词新增纯歌词模式：`lyricsOnly` 落盘在 `SettingsStore.lyricLyricsOnly`，经
+  `LyricOverlayController.setAppearance(..., lyricsOnly)` 下发；`applyChrome()` 统一收放
+  底板/曲名行/控制条/进度条/缩放手柄，并给文字加阴影（不加底板，否则又成一块卡片）。
+- 入口两个：控制条 `ic_lyric_text` 图标 + 长按歌词；单击退出。
+  **踩坑**：图标用带 `a` 弧线的 pathData 时真机上不渲染（占位但不显示），换直角矩形才好。
+- 遮挡根因：`applyTextMetrics()` 扣高度时没算控制条 44dp，字号放大/窗口拉小后内容溢出被卡片下沿裁掉。
+  现按「先藏上一句、再藏下一句」让位，切回完整模式时把 `lastShownLine` 置 -2 重放 `update()` 恢复。
+- 播放页接缝二次修复：过渡带末端 alpha 曾乘 `p * m`（≈0.3），与卡片 0.72 不等 → 台阶；
+  改为与卡片同色同 alpha，并按卡片顶角圆角路径裁剪，避免方角色块。
+- 教训：PowerShell `Set-Content -NoNewline` 传数组会把整份文件压成一行（Theme.kt 曾这样坏过，
+  靠 `git checkout` 救回）；批量改源码一律走 Edit 或 `[System.IO.File]::WriteAllText`。
