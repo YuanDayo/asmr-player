@@ -268,6 +268,41 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 - 本地 `testReleaseUnitTest` 423 条全过，release 包证书仍是 `0261c2ee…5500`；
 - 推 main 等 Validate 绿了再打 `v2.6.1`，Release 自动建为 Latest，已 purge jsDelivr。
 
+### 液态玻璃（2.6.2-beta3，2026-12-13）
+
+计划书 `docs/PLAN-liquid-glass-2026-12-13.md`。0–5 全部阶段落地，视觉目标对齐仓库根的
+`liquid-glass-player/index.html` 原型。
+
+- **材质原语**：`ui/theme/GlassSpec.kt` 定义 `Specular / Refraction / EdgeLight / Tint / Grain / Bezel`
+  六层与三个档位；`ui/AsmrCard.kt` 出 `LiquidGlassPanel`、`asmrLiquidGlass(shape)`、
+  `asmrLiquidGlassPath(path)`（给播放页那张每帧改圆角的卡片）。全部画在 `drawBehind` 里，
+  文字不会被白纱糊住。
+- **封面取色**：`ui/theme/CoverPalette.kt`，`inSampleSize` 降到 ~32px 采样，按「饱和度² × 接近中亮度」
+  加权，跳过近黑近白与低饱和；LruCache 键是「路径 + 修改时间」，换封面自然失效。
+  灰阶封面返回 null，调用点退回 primary。
+- **播放页**：封面加 `setToSaturation(1.30f)`、顶部柔光、主色环境光；走带滑块走玻璃档
+  （内凹轨道 + 主色渐变 + 白点）；播放键改成「高光 + 下沿内阴影 + 主色辉光 + 按压 0.93」的玻璃球。
+  卡片压在 `cardPath` 上画同一份玻璃（`asmrLiquidGlassPath`），边缘与裁切线严格重合。
+- **设置**：外观页新增「液态玻璃：关闭 / 轻量 / 重效果」与「减少透明」。减少透明同时关 Haze。
+- **面板**：`panelMorph(forward)` 替掉播放页台本/播放列表/图片的 Crossfade（同框按方向翻页）。
+
+踩坑两条：
+
+1. **整页玻璃的模糊源必须不透明**：封面原来在展开态 `alpha = 1 - p*0.30`，模糊源里混进了
+   下层曲库页面 —— 卡片透出来的是「被糊开的 Music 两个字」。现在封面恒定 `alpha = 1`，
+   层次感交给「卡片半透明 + 压暗层退场」。这是 #22（整页玻璃要三处一起改）的反面：
+   该透明的是卡片，不是模糊源。
+2. **白底上的白高光等于没有高光**：玻璃皮肤的卡片底色原本 0.62/0.70 白，液态玻璃再叠一层
+   白色 specular 之后几乎看不出层。改成 0.60，并把「是否液态玻璃」单独判一次
+   （`glassyAlpha`），非液态档保持原值 —— 观感变化只发生在该变的档位上。
+
+验到的 / 没验到的：
+
+- 验到：模拟器（临时把 `isEmulator()` 的毛玻璃兜底关掉）上折叠 / 展开 / 播放列表三态截图，
+  环境光、边缘光、取色、玻璃球播放键都在；设置页三个档位可切；`testDebugUnitTest` 全过。
+- 没验到：真机帧率（模拟器是 SwiftShader，`jank_probe` 绝对值无意义）、「重效果」档的色散
+  在真实 GPU 上的观感、大字体下的极端布局。
+
 ## 7. 环境限制
 - 某些机器/网络会劫持 `dlsite.com`、`github.com`，导致 DLsite 抓取与 GitHub API 无法自测；  
   `api.github.com`、`cdn.jsdelivr.net` 通常可用。

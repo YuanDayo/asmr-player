@@ -132,6 +132,43 @@
 皮肤（EDITORIAL / CLASSIC / BRIGHT / DEEP_SEA / MINT / SAKURA / PAPER）只影响配色与圆角下限，
 间距梯度全局一致 —— 所以令牌里没有按皮肤分叉。
 
+### 1.7 液态玻璃材质 `LiquidGlassSpec`
+
+代码位置：`ui/theme/GlassSpec.kt`（令牌）、`ui/AsmrCard.kt`（绘制入口）。
+
+「iOS 玻璃」皮肤下，玻璃不是「模糊 + 半透明白底」两件事，而是六层叠出来的：
+
+| 层 | 令牌 | 作用 |
+|---|---|---|
+| 模糊 | `HazeStyle(blurRadius = 20dp)` | 把身后内容糊掉，**不带 tint** |
+| 底色 | `LiquidGlassPanel(base = …)` | 半透明 surface，颜色越淡玻璃越透 |
+| 折射 | `RefractionSpec` | 本版只做边缘色散描边；真实位移折射没有便宜通路 |
+| 镜面高光 | `SpecularSpec` | 顶部径向高光 + 158° 纱光，可按压轻移 |
+| 边缘光 / 包边 | `EdgeLightSpec` / `BezelSpec` | 上亮下淡的 1dp 内描边，画在裁剪路径内侧 |
+| 噪点 | `GrainSpec` | 96×96 灰噪声，Overlay 混合，默认极淡 |
+
+三条使用规则：
+
+1. **一块玻璃只有一个写法**：`LiquidGlassPanel(shape, base, tint, press)`；容器自己裁剪的
+   （播放页那张会改圆角的卡片）用 `Modifier.asmrLiquidGlassPath(path, …)`。
+   页面里不许再拼 `background + border + 渐变` —— 三层顺序写反一次，观感就从玻璃变塑料。
+2. **玻璃只给「浮在内容之上」的那一层**：顶栏、导航胶囊、迷你条、播放页卡片、抽屉 / 面板。
+   曲库作品卡、设置分组卡、列表行保持纸面（浅色可有轻玻璃感，深色走透明行 + 分隔线）。
+3. **取色跟内容走**：`rememberCoverTint(cover)` 从封面采一个主色，喂给玻璃 tint、走带滑块、
+   播放键内辉光；采不到（灰阶封面）返回 `null`，各处退回皮肤主色，不要硬造颜色。
+
+档位与降级（设置 → 外观）：
+
+| 档 | 内容 | 场景 |
+|---|---|---|
+| 关闭 | 全部层不画，退回半透明纯色 | 低端机 / 只想省电 |
+| 轻量（默认） | 模糊 + 高光 + 边缘光 + 极淡色散 | 日常 |
+| 重效果 | 再加深色散与噪点 | 真机验过帧率再用 |
+| 减少透明 | 关玻璃层 + 关模糊，底色不透明 | 无障碍：强光下看不清字 |
+
+关闭路径统一收在 `LiquidGlassSpec.Off`：非 iOS 玻璃皮肤、关实时毛玻璃、减少透明，三种情况
+`enabled=false`，`asmrLiquidGlass` 原样返回 Modifier —— **页面不写 `if (玻璃)` 分支**。
+
 ---
 
 ## 2. 通用组件
@@ -147,6 +184,7 @@
 | `AppDialog` / `ConfirmDialog` | 内容弹窗 / 破坏性二次确认 | 直接 `AlertDialog` 各写一份样式 |
 | `PrimaryAction` / `SecondaryAction` / `TextAction` | 页面级主操作 / 次操作 / 轻量文字钮 | `Button`、`TextButton`、页面私有的 `DetailAction` |
 | `AsmrCard` / `asmrShape` / `asmrBorder` / `asmrFrost` | 卡片容器与皮肤材质 | 自写 `Card` + 圆角 |
+| `LiquidGlassPanel` / `asmrLiquidGlass` | 液态玻璃面板与高光层（见 §1.7） | 自己拼 background + 渐变 + 描边 |
 
 约定：
 
@@ -311,3 +349,5 @@ MiniPlayer（全局唯一，AppRoot 里的悬浮底栏）
 - [ ] 图标按钮可点击区域 ≥ 48dp，都有 `contentDescription`
 - [ ] 浅色 / 深色 / 大字体（1.3x）三态下关键信息不截断
 - [ ] 加载态用骨架屏，且加载完成不跳版
+- [ ] 液态玻璃只在导航层与面板上（内容卡没有误用），关闭路径（非玻璃皮肤 / 关毛玻璃 / 减少透明）逐档可用
+- [ ] 换曲后封面取色跟着变、旧色不残留；灰阶封面退回皮肤主色

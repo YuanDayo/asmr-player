@@ -32,6 +32,7 @@
 | `tabTransition(forward)` | 旧页 90ms 淡出 → 新页晚 90ms 起跑（减速 + 1/12 屏） | 一级标签切换 |
 | `playerTransition(enteringPlayer)` | 同上串行交接，只保留纵向 1/40 屏 | 进 / 出播放页 |
 | `fadeThrough()` | 只淡不位移 | 同一位置换内容：播放/暂停图标 |
+| `panelMorph(forward)` | 同框换页：进场按方向推 1/8 宽，退场反向让 1/12 宽 + 淡变 | 播放页的台本 / 播放列表 / 图片三块面板 |
 | `popIn()` / `popOut()` | 淡入 + 轻微缩放 | 浮层提示（「回到当前进度」胶囊） |
 | `sharedBoundsSpec()` | 减速（与 `tabTransition` 同一条） | 共享元素飞行 |
 
@@ -125,6 +126,22 @@ Compose 的 tween 会被系统动画缩放拉长，`delay` 不会，否则慢放
 - 显示/隐藏一律走 `AnimatedVisibility`，不要 `if (...) 组件()`：`if` 是硬切，而且会把
   退出动画需要的高度直接抹掉（`fixedOf` 这类测量会跟着抖）。
 
+### 2.6 液态玻璃的两处动效
+
+玻璃的动效只有两件事，都很小，但都很容易写成「每帧重组」：
+
+1. **按压**：`Modifier.liquidPress(interaction)` = 按下缩到 0.94、松开弹回（按下 `SHORT`、
+   回弹 `MEDIUM`，可打断）。判据是 `LiquidGlassSpec.enabled`，非玻璃皮肤 / 关毛玻璃 /
+   减少透明时原样返回，涟漪照旧 —— 一处收口，避免两种反馈叠在一起。
+   **同一个 `InteractionSource` 必须交给 `clickable` / `IconButton`**，否则永远收不到
+   `PressInteraction`，表现是「按下去没反应」。
+2. **高光随动**：`asmrLiquidGlass(press = …)` / `asmrLiquidGlassPath(press = …)` 内部把
+   `PressInteraction` 收进一个 `Animatable`，**值在 `drawBehind` 里读**。
+   不要写成 `collectIsPressedAsState()` 再在组合里算高光中心 —— 那是每次按压把整张卡重组一遍。
+
+面板换页（`panelMorph`）沿用 §2.4 的三条硬约束：一个进度量、组合阶段不读 progress、布局高度恒定。
+它只做 `slideIn/OutHorizontally` + 淡变，不碰测量，所以不会重蹈「形变把卡片量矮」那类坑。
+
 ## 3. 降级与开关
 
 三层，从外到内：
@@ -135,6 +152,10 @@ Compose 的 tween 会被系统动画缩放拉长，`delay` 不会，否则慢放
 2. **设置里「简化动效」**：`Motion.scale = 0.5`，所有 tween 时长减半。给「系统没关动画、
    但觉得切页花哨」的人。
 3. **`Motion.scale = 0`**：理论上的直切，目前没有 UI 暴露，留着给「性能诊断」用。
+
+材质另有一条独立开关：「减少透明」会把 `LiveBlur` 一起关掉（`AsmrTheme` 里 `effectiveBlur`
+= `liveBlur && !reduceTransparency`），因此玻璃层与 Haze 同时消失，不会留下「层没了、模糊还在」
+的半档状态。液态玻璃的「关闭 / 轻量 / 重效果」只影响绘制层数，不影响任何动画时长。
 
 `AsmrTheme` 在 `SideEffect` 里写 `Motion.applyScale(...)`：组合可能被丢弃重试，副作用要落到树上再做。
 
