@@ -318,6 +318,24 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 - 卡片内节奏写死在 `SectionCard` 里：标题→内容 12、标签→控件 4～8、块间 16、卡片内边距 16。
 - 规则进 `docs/UI-SPEC.md` §1.8（字体层级表 + 间距节奏表 + 「强调色只表示可点/选中」）。
 
+### 去描边（2.6.2-beta3 同一批）
+
+用户看着首页截图提的「不要出现明显的描边」。四处收口：
+
+- `AsmrCard` 不再画 1dp 边（深色原来是 `outlineVariant` 55%，浅色是渐变 hairline），
+  深色卡面从 lerp 7% 抬到 10%，靠**色差**分层；`asmrBorder()` 直接改 no-op
+  （20 处调用一处收口），`asmrMenuBorder()` 在玻璃皮肤下返回 null。
+- `FilterChip` 收成 `AsmrFilterChip`：`border = null` + `surfaceVariant` 实底，
+  未选中不再是「一排小方框」。47 处调用统一替换。
+- `glassEdge` 压到浅 0.28 / 深 0.10；液态玻璃边缘光 0.82→0.52、bezel 0.22→0.10 ——
+  超过这个值就不是「光」而是「线」。
+- 唯二保留：输入框（`OutlinedTextField` 的线表示可编辑）、经典皮肤底栏
+  （没有玻璃时否则是一坨看不出边界的白块）。
+
+**踩坑**：批量给 6 个文件插入 import 时写了 `-replace '(?m)^import ', ...`，没有次数限制，
+一行命令写出 687 条重复 import。靠「按行重建 import」修回来。批量改源码前先
+`Measure-Object` 数一遍命中数，替换后再数一遍 —— 这次是替换后才发现的。
+
 ## 7. 环境限制
 - 某些机器/网络会劫持 `dlsite.com`、`github.com`，导致 DLsite 抓取与 GitHub API 无法自测；  
   `api.github.com`、`cdn.jsdelivr.net` 通常可用。
