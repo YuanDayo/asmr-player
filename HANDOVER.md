@@ -303,6 +303,21 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 - 没验到：真机帧率（模拟器是 SwiftShader，`jank_probe` 绝对值无意义）、「重效果」档的色散
   在真实 GPU 上的观感、大字体下的极端布局。
 
+### 字体层级收口（2.6.2-beta3 同一批）
+
+用户看完设置页截图提的「字体粗细、大小、颜色深浅、按钮大小、间隙要和谐」。根因不是数值，是**角色**：
+
+- 设置页分区标题原来是 `titleSmall` + **主色**，而曲库的 `SectionHeader` 是灰色小字 ——
+  同一级信息两套调子，蓝色还会让人以为那一行能点。现在统一成「14sp / SemiBold / 灰，
+  可加 3dp 主色竖条」，`SectionHeader` 与 `SectionCard` 共用这套语言。
+- 首页同一屏两个小标题原来一个 14 号黑粗（「建议」）、一个 12 号灰（「最近在听」）。
+  现在都走 `labelLarge` + SemiBold + `onSurfaceVariant`。
+- 设置页的字段标签（背景预设 / 液态玻璃 / 台本字体…）从 `labelMedium`（12）提到
+  `bodyMedium` + Medium，说明文字统一 `bodySmall` 灰 —— 三种字的灰度顺序变成
+  「正文（近黑）> 字段标签（近黑，稍重）> 说明（灰）」。
+- 卡片内节奏写死在 `SectionCard` 里：标题→内容 12、标签→控件 4～8、块间 16、卡片内边距 16。
+- 规则进 `docs/UI-SPEC.md` §1.8（字体层级表 + 间距节奏表 + 「强调色只表示可点/选中」）。
+
 ## 7. 环境限制
 - 某些机器/网络会劫持 `dlsite.com`、`github.com`，导致 DLsite 抓取与 GitHub API 无法自测；  
   `api.github.com`、`cdn.jsdelivr.net` 通常可用。

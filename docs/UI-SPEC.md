@@ -169,6 +169,41 @@
 关闭路径统一收在 `LiquidGlassSpec.Off`：非 iOS 玻璃皮肤、关实时毛玻璃、减少透明，三种情况
 `enabled=false`，`asmrLiquidGlass` 原样返回 Modifier —— **页面不写 `if (玻璃)` 分支**。
 
+### 1.8 字体层级与间距节奏
+
+字号只有这几档，页面不要自己 `fontSize = …sp`：
+
+| 角色 | 样式 | 颜色 | 用在哪 |
+|---|---|---|---|
+| 页面大标题 | `headlineMedium` + Bold | `onBackground` | 曲库 / 设置 / 首页顶部 |
+| 卡片主标题 | `titleMedium` / `titleSmall` + SemiBold | `onSurface` | 作品名、卡片标题、设置行标题 |
+| **小标题（分区）** | `labelLarge` + SemiBold（字距 0.6） | `onSurfaceVariant` | 「最近在听」「建议」、`SectionHeader`、设置分区标题 |
+| 正文 / 字段标签 | `bodyMedium` + Medium | `onSurface` | 行内容、setters 里的「背景预设」「液态玻璃」 |
+| 说明 | `bodySmall` | `onSurfaceVariant` | 副标题、解释、脚注 |
+| 数字 / 时间 | `labelSmall` + 等宽数字 | `onSurfaceVariant` | 时长、进度、计数 |
+
+三条铁律：
+
+1. **强调色只表示「可点 / 已选中」**。分区标题、说明文字一律不用 `primary`
+   —— 以前设置页的分区标题是蓝色的，读起来像「这一行能点」。
+2. **同一屏的小标题只有一种长相**：14sp / SemiBold / 灰，可加 3dp 主色竖条，不要有的 12 号黑、有的 14 号蓝。
+3. **说明文字统一 12sp 灰**。正文是 14/15，说明比正文小一档、浅一档，眼睛才分得开层次。
+
+**卡片内间距节奏**（设置 / 详情类卡片）：
+
+| 关系 | 间距 |
+|---|---|
+| 分区标题 → 第一个字段 | `Spacing.md`（12） |
+| 字段标签 → 控件 | `Spacing.xs`（4）～`Spacing.sm`（8） |
+| 同一卡片内两个字段块之间 | `Spacing.lg`（16） |
+| 控件 → 它的说明文字 | `Spacing.xs`（4） |
+| 卡片内边距 | `Spacing.lg`（16） |
+| 卡片之间 | `Spacing.sm`（8） |
+| 分组之间（大段留白） | `Spacing.section`（20） |
+
+**按钮只用三种尺寸**（见 §1.3）：页面级 `ControlSize.action`（48）、栏内 `ControlSize.bar`（40）、
+卡片内嵌 `ControlSize.inline`（34）。同一屏出现「同类按钮两种尺寸」时，先查是不是某处写了私有常量。
+
 ---
 
 ## 2. 通用组件
