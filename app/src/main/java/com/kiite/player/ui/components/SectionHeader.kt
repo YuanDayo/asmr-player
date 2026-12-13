@@ -66,8 +66,12 @@ fun SectionHeader(
                     append(title.uppercase())
                     if (count != null) append("　").append(count).append(" ").append(unit)
                 },
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                // 「小标题」全项目就这一档：14sp / SemiBold / 灰。
+                // 以前这里是 labelMedium（12sp）+ onSurface（近黑），和设置页那种
+                // 「标题Small + 主色」并列时，同一级信息在三个页面三种调子。
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),

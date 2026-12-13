@@ -253,8 +253,12 @@ fun HomeScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             "建议",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
+                            // 和本页另一处小标题「最近在听」同一档：14sp / SemiBold / 灰。
+                            // 以前这里是 titleSmall + Bold + 近黑，旁边却是 12sp 灰 —— 同一个页面
+                            // 两个小标题两种调子，读起来像「建议」比「最近在听」高一级。
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
                         IconButton(
@@ -671,7 +675,9 @@ private fun RecentCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "最近在听",
-                    style = MaterialTheme.typography.labelMedium,
+                    // 全项目「小标题」只有一个档：labelLarge / SemiBold / onSurfaceVariant。
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )

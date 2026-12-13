@@ -69,6 +69,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -92,6 +93,7 @@ import com.kiite.player.ui.theme.Motion
 import com.kiite.player.ui.theme.Radius
 import com.kiite.player.ui.theme.SkinStyle
 import com.kiite.player.ui.theme.Spacing
+import com.kiite.player.ui.theme.Stroke
 import com.kiite.player.ui.theme.ThemeMode
 import com.kiite.player.ui.theme.TouchTarget
 import com.kiite.player.util.Permissions
@@ -129,6 +131,12 @@ private object SettingsDim {
 
     /** 下载任务那根细进度条的高度。 */
     val thinBar = 4.dp
+
+    /** 分区标题左侧竖条高度：和 `labelLarge` 的行高对齐，短了像噪点、长了像分隔线。 */
+    val sectionBar = 13.dp
+
+    /** 分区标题的字距：中文小标题拉开一点才不像正文。 */
+    val sectionTracking = 0.6.sp
 }
 
 
@@ -1118,8 +1126,8 @@ private fun AppearancePage(
         }
     }
     SectionCard("背景") {
-        Text("背景预设", style = MaterialTheme.typography.labelMedium)
-        Spacer(Modifier.height(Spacing.itemGap))
+        FieldLabel("背景预设")
+        Spacer(Modifier.height(Spacing.sm))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             BackgroundPreset.values().forEach { preset ->
                 FilterChip(
@@ -1129,18 +1137,29 @@ private fun AppearancePage(
                 )
             }
         }
-        Spacer(Modifier.height(Spacing.sm))
-        Text("自定义背景图（优先于预设）", style = MaterialTheme.typography.labelMedium)
+        Spacer(Modifier.height(Spacing.lg))
+        FieldLabel("自定义背景图（优先于预设）")
+        Spacer(Modifier.height(Spacing.xs))
         Text(
             settings.backgroundImage ?: "未设置",
             style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        Row {
-            TextButton(onClick = { backgroundPicker.launch(arrayOf("image/*", "application/octet-stream")) }) { Text("选择背景图") }
+        Row(
+            Modifier.heightIn(min = TouchTarget.min),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(
+                onClick = { backgroundPicker.launch(arrayOf("image/*", "application/octet-stream")) },
+                contentPadding = PaddingValues(horizontal = Spacing.sm),
+            ) { Text("选择背景图", style = MaterialTheme.typography.labelLarge) }
             if (settings.backgroundImage != null) {
-                TextButton(onClick = { vm.setBackgroundImage(null) }) { Text("清除") }
+                TextButton(
+                    onClick = { vm.setBackgroundImage(null) },
+                    contentPadding = PaddingValues(horizontal = Spacing.sm),
+                ) { Text("清除", style = MaterialTheme.typography.labelLarge) }
             }
         }
     }
@@ -1158,15 +1177,13 @@ private fun AppearancePage(
             settings.backgroundBlur, 0f..25f,
         ) { vm.setBackgroundBlur(it) }
         SwitchRow("实时毛玻璃（iOS 玻璃皮肤）", settings.liveBlur) { vm.setLiveBlur(it) }
-        Text(
+        FieldHint(
             "关闭后顶栏与悬浮底栏改为半透明纯色，滚动更流畅；背景模糊不受影响。" +
                 "实时毛玻璃较耗 GPU，掉帧时可关闭。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Spacer(Modifier.height(Spacing.lg))
+        FieldLabel("液态玻璃")
         Spacer(Modifier.height(Spacing.sm))
-        Text("液态玻璃", style = MaterialTheme.typography.labelMedium)
-        Spacer(Modifier.height(Spacing.itemGap))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             GlassTier.values().forEach { tier ->
                 FilterChip(
@@ -1176,26 +1193,23 @@ private fun AppearancePage(
                 )
             }
         }
-        Text(
+        Spacer(Modifier.height(Spacing.itemGap))
+        FieldHint(
             "轻量：模糊 + 镜面高光 + 边缘光，日常用这一档。重效果再加边缘色散与噪点，" +
                 "观感更接近玻璃，但每帧多一层绘制，低端机可能掉帧。只在「iOS 玻璃」皮肤且" +
                 "实时毛玻璃开启时生效。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Spacer(Modifier.height(Spacing.lg))
         SwitchRow("减少透明（提高可读性）", settings.reduceTransparency) { vm.setReduceTransparency(it) }
-        Text(
+        FieldHint(
             "打开后关掉玻璃层与实时模糊，卡片退回不透明底色 —— 强光下、或戴着偏光镜看不清字时用。" +
                 "和系统的「移除动画」一样，这是无障碍档，不影响功能。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Spacer(Modifier.height(Spacing.lg))
         SwitchRow("简化动效", settings.simplifiedMotion) { vm.setSimplifiedMotion(it) }
-        Text(
+        FieldHint(
             "打开后切页、展开、共享元素等动画时长减半。" +
                 "如果在系统设置里把「动画时长缩放」关掉，动画本来就是直接切换。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
             "背景遮罩越小背景图越清楚（也越容易看不清字）；曲库列表用半透明卡片压一层，保证逐条可辨别。",
@@ -1320,7 +1334,7 @@ private fun ScriptPage(vm: MainViewModel, settings: AppSettings) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(Spacing.sm))
-        Text("台本字体", style = MaterialTheme.typography.labelMedium)
+        FieldLabel("台本字体")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             listOf(
                 "default" to "系统默认",
@@ -1335,7 +1349,7 @@ private fun ScriptPage(vm: MainViewModel, settings: AppSettings) {
             }
         }
         Spacer(Modifier.height(Spacing.sm))
-        Text("阅读主题", style = MaterialTheme.typography.labelMedium)
+        FieldLabel("阅读主题")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             listOf(
                 "follow" to "跟随应用",
@@ -1668,7 +1682,7 @@ private fun DlsitePage(vm: MainViewModel, onLogin: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(Spacing.itemGap))
-        Text("当前下载目录", style = MaterialTheme.typography.labelMedium)
+        FieldLabel("当前下载目录")
         Text(
             // 真正落盘时会在 base 下再建 DLsite/，但用户已经选到 DLsite 这一层时不再套——
             // 显示跟着同一套规则走，否则会出现 .../DLsite/DLsite
@@ -1871,6 +1885,16 @@ private fun AboutPage(vm: MainViewModel) {
 
 // ---------------- 通用组件 ----------------
 
+/**
+ * 设置页的分区卡片。
+ *
+ * 标题走「竖条 + 宽字距小标题」这一套，和曲库的 `SectionHeader` 是同一种语言：
+ * 以前是主色 `titleSmall` —— 这套配色里**蓝色只表示「可点 / 已选中」**，
+ * 拿它当标题会让人以为那一行能点，而且和曲库的灰色小标题不是一套。
+ *
+ * 卡片内的间距也在这里定死，页面只往里塞控件：
+ * 标题 → 内容 12dp；字段标签 → 控件 8dp；说明段与上一块 6dp。
+ */
 @Composable
 private fun SectionCard(title: String, content: @Composable () -> Unit) {
     MiuixCard(
@@ -1878,14 +1902,46 @@ private fun SectionCard(title: String, content: @Composable () -> Unit) {
         cornerRadius = Radius.lg,
         insideMargin = PaddingValues(Spacing.lg),
     ) {
-        MiuixText(
-            title,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.height(Spacing.sm))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .width(Stroke.medium)
+                    .height(SettingsDim.sectionBar)
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+            Spacer(Modifier.width(Spacing.sm))
+            Text(
+                title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = SettingsDim.sectionTracking,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(Spacing.md))
         content()
     }
+}
+
+/** 卡片里的**字段标签**：比正文低一档、比说明高一档，颜色用正文色（说明才用灰）。 */
+@Composable
+private fun FieldLabel(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.Medium,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+}
+
+/** 卡片里的**说明文字**：统一 12sp + 灰色，别有的 14 有的 12。 */
+@Composable
+private fun FieldHint(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -1912,7 +1968,9 @@ private fun LabeledSlider(
     range: ClosedFloatingPointRange<Float>,
     onChange: (Float) -> Unit,
 ) {
-    Text(label, style = MaterialTheme.typography.bodyMedium)
+    // 滑块自带 48dp 热区，标签与轨道之间只留 4dp；块与块之间的呼吸由尾部的 12dp 给，
+    // 不要改成「标签上留白」—— 那样连续三根滑块的节奏会一错一错。
+    FieldLabel(label)
     Spacer(Modifier.height(Spacing.xs))
     AsmrSlider(
         value = value,
@@ -1920,4 +1978,5 @@ private fun LabeledSlider(
         valueRange = range,
         modifier = Modifier.fillMaxWidth(),
     )
+    Spacer(Modifier.height(Spacing.md))
 }
