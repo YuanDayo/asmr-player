@@ -1804,34 +1804,7 @@ fun PlayerScreen(
                             // 否则第一帧会横向「啪」地撑满。
                             val inset = if (originLeft > 0f) originLeft * (1f - m) else 0f
                             val top = size.height - pad - cardH
-                            // 卡片上沿到页顶这一段要自己补底色。
-                            //
-                            // 以前是「一整块恒定透明度的矩形」：它与卡片的交界就是一条
-                            // alpha 突变线，封面上半被压成一片灰、下面突然变清 —— 就是
-                            // 用户截图里那条「分割太生硬」。现在换成自上而下渐显：
-                            // 页顶完全透明（封面照旧），到卡沿才达到目标色，交界处 no seam。
-                            if (p > 0f) {
-                                val band = androidx.compose.ui.graphics.lerp(
-                                    collapsedColor, expandedColor, p,
-                                )
-                                val target = band.alpha * p * m
-                                // 渐变带最多 112dp；卡片靠近页顶时按实际距离收缩
-                                val fadeH = PlayerDim.seamFade.toPx().coerceAtMost(top.coerceAtLeast(1f))
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        0f to band.copy(alpha = 0f),
-                                        0.62f to band.copy(alpha = target * 0.62f),
-                                        1f to band.copy(alpha = target),
-                                        startY = top - fadeH,
-                                        endY = top,
-                                    ),
-                                    topLeft = androidx.compose.ui.geometry.Offset(inset, top - fadeH),
-                                    size = androidx.compose.ui.geometry.Size(
-                                        (size.width - inset * 2f).coerceAtLeast(0f), fadeH,
-                                    ),
-                                )
-                            }
-                            // 圆角从迷你条那个值长过来：条是 Radius.xl；展开态保留 24dp 顶角。
+                            // 圆角：迷你条是 Radius.xl，展开态是 Radius.xxl（卡片压在封面上）
                             //
                             // 以前展开态收到 0，卡片顶边就是一条横贯全屏的**直角切线**，
                             // 封面在这里一刀两断（用户截图里「分割太生硬」说的就是它）。
@@ -1840,6 +1813,52 @@ fun PlayerScreen(
                                 sheetCornerPx,
                                 m,
                             )
+                            // 卡片上沿到页顶这一段要补底色，否则卡片顶边就是一条横切线。
+                            //
+                            // 三个要点（前两版就是栽在细节上）：
+                            // ① 渐变末端必须和卡片**同色同 alpha**，乘了多余的系数就变成另一条边；
+                            // ② 渐变按卡片顶角圆角裁剪，否则圆角外侧会露出方角色块；
+                            // ③ 过渡带要够长，短了就是一条「贴上去的带子」。
+                            if (p > 0f) {
+                                val band = androidx.compose.ui.graphics.lerp(
+                                    collapsedColor, expandedColor, p,
+                                )
+                                val target = (band.alpha * p).coerceAtLeast(0f)
+                                val topPx = top.coerceAtLeast(1f)
+                                val fadeH = (topPx * 0.55f)
+                                    .coerceAtLeast(PlayerDim.seamFade.toPx().coerceAtMost(topPx))
+                                    .coerceAtMost(topPx)
+                                val fadePath = androidx.compose.ui.graphics.Path().apply {
+                                    addRoundRect(
+                                        androidx.compose.ui.geometry.RoundRect(
+                                            rect = androidx.compose.ui.geometry.Rect(
+                                                inset,
+                                                top - fadeH,
+                                                size.width - inset,
+                                                top + r,
+                                            ),
+                                            topLeft = androidx.compose.ui.geometry.CornerRadius(r, r),
+                                            topRight = androidx.compose.ui.geometry.CornerRadius(r, r),
+                                        ),
+                                    )
+                                }
+                                clipPath(fadePath) {
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            0f to band.copy(alpha = 0f),
+                                            0.55f to band.copy(alpha = target * 0.45f),
+                                            1f to band.copy(alpha = target),
+                                            startY = top - fadeH,
+                                            endY = top,
+                                        ),
+                                        topLeft = androidx.compose.ui.geometry.Offset(inset, top - fadeH),
+                                        size = androidx.compose.ui.geometry.Size(
+                                            (size.width - inset * 2f).coerceAtLeast(0f),
+                                            fadeH,
+                                        ),
+                                    )
+                                }
+                            }
                             cardPath.reset()
                             cardPath.addRoundRect(
                                 androidx.compose.ui.geometry.RoundRect(
