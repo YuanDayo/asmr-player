@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kiite.player.ui.components.AsmrFilterChip
 import com.kiite.player.core.Bookmark
 import com.kiite.player.core.BookmarkMath
 import com.kiite.player.core.HistoryMath
@@ -100,13 +101,13 @@ fun BookmarksPanel(vm: MainViewModel, onDismiss: () -> Unit) {
                     Modifier.fillMaxWidth().padding(horizontal = Spacing.md),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
-                    FilterChip(
+                    AsmrFilterChip(
                         selected = tab == 0,
                         onClick = { tab = 0 },
                         label = { Text("书签 " + bookmarks.size) },
                         leadingIcon = { Icon(Icons.Default.Bookmark, null, Modifier.size(IconSize.xs)) },
                     )
-                    FilterChip(
+                    AsmrFilterChip(
                         selected = tab == 1,
                         onClick = { tab = 1 },
                         label = { Text("历史 " + history.records.size) },

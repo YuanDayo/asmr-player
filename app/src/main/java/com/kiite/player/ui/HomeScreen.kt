@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.kiite.player.ui.components.AsmrFilterChip
 import com.kiite.player.core.HistoryMath
 import com.kiite.player.core.HistoryRecord
 import com.kiite.player.core.ScanResult
@@ -336,7 +337,7 @@ fun HomeScreen(
                         }
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                             items(people) { person ->
-                                FilterChip(
+                                AsmrFilterChip(
                                     selected = false,
                                     onClick = {
                                         // 带条件进曲库：落地后筛选行里会出现「社团 · X」标签，可一键撤掉
@@ -1049,7 +1050,7 @@ private fun HomeStatsPage(vm: MainViewModel, onBack: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                 ) {
                     StatsRange.entries.forEach { r ->
-                        FilterChip(
+                        AsmrFilterChip(
                             selected = range == r,
                             onClick = { range = r },
                             label = { Text(r.label) },

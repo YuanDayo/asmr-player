@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.kiite.player.ui.components.AsmrFilterChip
 import com.kiite.player.AppInfo
 import com.kiite.player.data.dlsiteCookieCount
 import com.kiite.player.data.AppSettings
@@ -1079,7 +1080,7 @@ private fun AppearancePage(
         Spacer(Modifier.height(Spacing.sm))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             ThemeMode.values().forEach { mode ->
-                FilterChip(
+                AsmrFilterChip(
                     selected = ThemeMode.of(settings.themeMode) == mode,
                     onClick = { vm.setThemeMode(mode.id) },
                     label = { Text(mode.label) },
@@ -1090,7 +1091,7 @@ private fun AppearancePage(
     SectionCard("配色皮肤") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             SkinStyle.values().forEach { style ->
-                FilterChip(
+                AsmrFilterChip(
                     selected = SkinStyle.of(settings.skinStyle) == style,
                     onClick = { vm.setSkinStyle(style.id) },
                     label = { Text(style.label) },
@@ -1101,7 +1102,7 @@ private fun AppearancePage(
     SectionCard("作品详情页") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             listOf("new" to "新版（头图 + 简介 + 选集二级页）", "old" to "旧版（改动前的布局）").forEach { (id, label) ->
-                FilterChip(
+                AsmrFilterChip(
                     selected = settings.detailLayout == id,
                     onClick = { vm.setDetailLayout(id) },
                     label = { Text(label) },
@@ -1117,7 +1118,7 @@ private fun AppearancePage(
     SectionCard("主题色（强调色）") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             AccentColor.values().forEach { accent ->
-                FilterChip(
+                AsmrFilterChip(
                     selected = AccentColor.of(settings.accentColor) == accent,
                     onClick = { vm.setAccentColor(accent.id) },
                     label = { Text(accent.label) },
@@ -1130,7 +1131,7 @@ private fun AppearancePage(
         Spacer(Modifier.height(Spacing.sm))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             BackgroundPreset.values().forEach { preset ->
-                FilterChip(
+                AsmrFilterChip(
                     selected = BackgroundPreset.of(settings.backgroundPreset) == preset,
                     onClick = { vm.setBackgroundPreset(preset.id) },
                     label = { Text(preset.label) },
@@ -1186,7 +1187,7 @@ private fun AppearancePage(
         Spacer(Modifier.height(Spacing.sm))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             GlassTier.values().forEach { tier ->
-                FilterChip(
+                AsmrFilterChip(
                     selected = GlassTier.of(settings.glassTier) == tier,
                     onClick = { vm.setGlassTier(tier.id) },
                     label = { Text(tier.label) },
@@ -1341,7 +1342,7 @@ private fun ScriptPage(vm: MainViewModel, settings: AppSettings) {
                 "serif" to "衬线（宋体感）",
                 "mono" to "等宽",
             ).forEach { (id, label) ->
-                FilterChip(
+                AsmrFilterChip(
                     selected = settings.scriptFontFamily == id,
                     onClick = { vm.setScriptFontFamily(id) },
                     label = { Text(label) },
@@ -1356,7 +1357,7 @@ private fun ScriptPage(vm: MainViewModel, settings: AppSettings) {
                 "paper" to "纸张",
                 "night" to "夜读",
             ).forEach { (id, label) ->
-                FilterChip(
+                AsmrFilterChip(
                     selected = settings.scriptTheme == id,
                     onClick = { vm.setScriptTheme(id) },
                     label = { Text(label) },
@@ -1500,17 +1501,17 @@ private fun PlaybackPage(vm: MainViewModel, settings: AppSettings) {
     val audioFx by vm.audioFx.collectAsStateWithLifecycle()
     SectionCard("界面风格") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            FilterChip(
+            AsmrFilterChip(
                 selected = settings.playerLayout == "new",
                 onClick = { vm.setPlayerLayout("new") },
                 label = { Text("大封面") },
             )
-            FilterChip(
+            AsmrFilterChip(
                 selected = settings.playerLayout == "big",
                 onClick = { vm.setPlayerLayout("big") },
                 label = { Text("全页大图") },
             )
-            FilterChip(
+            AsmrFilterChip(
                 selected = settings.playerLayout == "classic",
                 onClick = { vm.setPlayerLayout("classic") },
                 label = { Text("紧凑") },

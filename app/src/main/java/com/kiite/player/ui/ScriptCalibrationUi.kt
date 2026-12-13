@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kiite.player.ui.components.AsmrFilterChip
 import com.kiite.player.core.CalibrationMath
 import com.kiite.player.domain.ScriptUi
 import com.kiite.player.core.CalibrationMath.MatchConfidence
@@ -382,13 +383,13 @@ fun ScriptBatchCalibrationDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.itemGap)) {
-                    FilterChip(selected = mode == 0, onClick = { mode = 0 }, label = { Text("全部") })
-                    FilterChip(
+                    AsmrFilterChip(selected = mode == 0, onClick = { mode = 0 }, label = { Text("全部") })
+                    AsmrFilterChip(
                         selected = mode == 1,
                         onClick = { mode = 1; anchor = lineIndexAt(lines, player.positionMs) },
                         label = { Text("当前句之后") },
                     )
-                    FilterChip(selected = mode == 2, onClick = { mode = 2 }, label = { Text("自定义") })
+                    AsmrFilterChip(selected = mode == 2, onClick = { mode = 2 }, label = { Text("自定义") })
                 }
                 Spacer(Modifier.height(Spacing.sm))
 

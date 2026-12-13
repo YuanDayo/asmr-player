@@ -169,6 +169,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.kiite.player.ui.components.AsmrFilterChip
 import com.kiite.player.core.ParsedScript
 import com.kiite.player.core.ProjectEntry
 import com.kiite.player.core.TimedLine
@@ -4205,13 +4206,13 @@ private fun PlayerControls(
                                 null
                             }
                             com.kiite.player.playback.SleepMath.MINUTE_OPTIONS.forEach { m ->
-                                FilterChip(
+                                AsmrFilterChip(
                                     selected = activeMinutes == m,
                                     onClick = { onSetSleep(m * 60L); timerMenu = false },
                                     label = { Text("$m 分", style = MaterialTheme.typography.labelMedium) },
                                 )
                             }
-                            FilterChip(
+                            AsmrFilterChip(
                                 // 自定义档被选中时，chip 直接把当前时长写出来，省得再去按钮上看
                                 selected = activeMinutes != null && activeMinutes !in
                                     com.kiite.player.playback.SleepMath.MINUTE_OPTIONS,

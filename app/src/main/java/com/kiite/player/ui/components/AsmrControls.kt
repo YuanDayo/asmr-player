@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kiite.player.ui.theme.IconSize
+import com.kiite.player.ui.theme.Radius
 import com.kiite.player.ui.theme.Stroke
 import com.kiite.player.ui.theme.TouchTarget
 import top.yukonga.miuix.kmp.basic.Switch as MiuixSwitch
@@ -38,6 +39,39 @@ import top.yukonga.miuix.kmp.basic.Switch as MiuixSwitch
 private object SwitchTokens {
     val width = 52.dp
     val height = 32.dp
+}
+
+/**
+ * 项目统一的筛选 chip：**无描边**，靠底色分档。
+ *
+ * M3 的 FilterChip 未选中时是一圈 1dp 描边（浅色下是灰线、深色下是白线），
+ * 一屏排七八个就是「一排小方框」—— 和「卡片无描边、靠底色分层」的整体语言冲突。
+ * 现在：未选中 = `surfaceVariant` 实底 + 正文色字；选中仍走 M3 的主色容器。
+ * 形状走 `asmrShape(Radius.pill)`，和其它胶囊同一套连续曲率。
+ */
+@Composable
+fun AsmrFilterChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: (@Composable () -> Unit)? = null,
+) {
+    androidx.compose.material3.FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = label,
+        modifier = modifier,
+        enabled = enabled,
+        leadingIcon = leadingIcon,
+        shape = com.kiite.player.ui.asmrShape(Radius.pill),
+        border = null,
+        colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            labelColor = MaterialTheme.colorScheme.onSurface,
+        ),
+    )
 }
 
 @Composable

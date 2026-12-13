@@ -133,33 +133,30 @@ fun asmrTopShape(radius: Dp): Shape =
     }
 
 /**
- * 默认皮肤：极淡的分隔线描边（比 2.2beta 首版更淡，只做最轻的轮廓提示）。
- * 其它皮肤沿用旧行为（恒为空），所以调用点不用改。
+ * 卡片的轮廓边 —— **现在是 no-op**。
  *
- * 现在改成**上亮下淡的渐变**（不是均匀一道线）：均匀描边给卡片的是「框」，
- * 上亮下淡给的是「光从上面打下来」—— 参考站点的液态玻璃边缘就是这个做法，
- * 静态一条渐变，没有任何每帧成本。
+ * 用户 2026-12-13 明确要求「不要出现明显的描边」：这套界面本来就走「无描边卡片、
+ * 靠白底 / 浅灰底（深色是 #1C1C1E / #000）对比分层」，1dp 描边只会变成一圈框。
+ * 早期它是一道极淡的渐变（上亮下淡），在浅色下勉强算轮廓提示，但在深色下、
+ * 以及一屏排十几张卡时非常显眼，所以整体取消。
+ *
+ * 保留函数签名是因为调用点很多（列表行、banner、胶囊都 `.then(asmrBorder(shape))`），
+ * 一处改实现比改 20 处调用安全；需要边界时请用**底色差**，不要把这行改回 `border`。
  */
 @Composable
-fun asmrBorder(shape: Shape = RoundedCornerShape(Radius.md)): Modifier =
-    if (LocalEditorial.current) {
-        val stroke = litEdge(light = MaterialTheme.colorScheme.surface.luminance() > 0.5f)
-        Modifier.border(1.dp, stroke, shape)
-    } else {
-        Modifier
-    }
+@Suppress("UNUSED_PARAMETER")
+fun asmrBorder(shape: Shape = RoundedCornerShape(Radius.md)): Modifier = Modifier
 
 /**
  * 玻璃边缘：顶部一道高光、往下淡出。
  *
- * 用在悬浮栏（导航胶囊、迷你条、顶栏、提示条）上 —— 它们压在滚动内容之上，
- * 顶边一道亮线能让人相信「这是一块玻璃，不是一块贴纸」。卡片不用，卡片是纸面的；
- * 全是高光等于没有高光（计划书里「不要让所有卡片都用玻璃」说的是同一件事）。
+ * 用在悬浮栏（导航胶囊、迷你条、顶栏、提示条）上 —— 顶边一道**很淡**的高光，
+ * 让栏看起来是一块浮起来的玻璃。取消描边之后这里也压到「几乎看不见」：
+ * 浅色 0.28、深色 0.10，只在下沿扫光时读得出来。
  *
  * **经典皮肤例外**：它没有玻璃也没有磨砂，栏面退回一块不透明 surface，浅色下
- * 和页面底色（#FFFFFF on #F2F2F6）几乎同色 —— 没有这道细描边，导航胶囊就是一坨
- * 「白得看不出边界」的圆角块（用户报的「经典皮肤底栏显示异常」）。这里给它一道
- * 1dp 的 outline 描边当边界，替代玻璃高光。只动经典分支，玻璃皮肤的 litEdge 不变。
+ * 和页面底色几乎同色 —— 完全没有边界时导航胶囊就是一坨白块（用户报过
+ * 「经典皮肤底栏显示异常」）。经典分支保留一道 outline 细边。
  */
 @Composable
 fun Modifier.glassEdge(shape: Shape = RoundedCornerShape(Radius.md)): Modifier {
@@ -175,12 +172,12 @@ fun Modifier.glassEdge(shape: Shape = RoundedCornerShape(Radius.md)): Modifier {
 private fun litEdge(light: Boolean, glass: Boolean = false): Brush {
     val base = HairlineStroke.of(light)
     val top = if (glass) {
-        Color.White.copy(alpha = if (light) 0.85f else 0.24f)
+        Color.White.copy(alpha = if (light) 0.28f else 0.10f)
     } else {
         base.copy(alpha = (base.alpha * 1.9f).coerceAtMost(0.3f))
     }
     val bottom = if (glass) {
-        Color.White.copy(alpha = if (light) 0.10f else 0.02f)
+        Color.White.copy(alpha = if (light) 0.05f else 0.01f)
     } else {
         base.copy(alpha = base.alpha * 0.4f)
     }
@@ -197,10 +194,9 @@ private fun litEdge(light: Boolean, glass: Boolean = false): Brush {
 @Composable
 fun asmrMenuBorder(): BorderStroke? = when {
     LocalIsBright.current -> BorderStroke(Stroke.thin, MaterialTheme.colorScheme.onBackground)
-    LocalEditorial.current -> BorderStroke(
-        1.dp,
-        HairlineStroke.of(MaterialTheme.colorScheme.surface.luminance() > 0.5f),
-    )
+    // iOS 玻璃：无描边。菜单 / 下拉靠 containerColor（surface）与背后的黑底 / 灰底分层，
+    // 一圈发丝线在深色下是「白框」、浅色下是「灰框」，都属于用户说的「明显的描边」。
+    LocalEditorial.current -> null
     else -> BorderStroke(Stroke.thin, MaterialTheme.colorScheme.onBackground)
 }
 
@@ -592,12 +588,13 @@ fun AsmrCard(
     // 圆角跟曲库作品卡 / 设置分组卡同档，不再借用 Material 的 shapes（两套半径体系）
     val radius: Dp = if (editorial) Radius.lg else Radius.md
     val shape: Shape = asmrShape(radius)
-    // 深色模式「大卡片包小卡片」（§7）：底栏胶囊 / 播放页面板本身已经接近纯黑，
-    // 内卡如果还是同色半透明，两层就糊成一整块。深色下把卡面抬亮一档（向白色混合 7%），
-    // 再补一道 outlineVariant 描边 —— 亮度和边界同时拉开，浅色模式的观感不受影响。
+    // 深色模式「大卡片包小卡片」：底栏胶囊 / 播放页面板本身已经接近纯黑，
+    // 内卡如果还是同色半透明，两层就糊成一整块。深色下把卡面抬亮一档（向白色混合 10%），
+    // 靠**底色**拉开层次 —— 不再补描边：一圈 1dp 亮线在纯黑底上比色差更扎眼，
+    // 用户明确要求「不要出现明显的描边」。
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val base = if (dark) {
-        androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surface, Color.White, 0.07f)
+        androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surface, Color.White, 0.10f)
     } else {
         MaterialTheme.colorScheme.surface
     }
@@ -605,17 +602,7 @@ fun AsmrCard(
     // 以前还是 Material3 `Card`（阴影与按压都不一样），是「同一皮肤下两种卡片」的来源。
     // 内边距交给内容自己（各卡片布局不同），容器不再加。
     MiuixCard(
-        modifier = if (editorial) {
-            modifier.then(
-                if (dark) {
-                    Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), shape)
-                } else {
-                    asmrBorder(shape)
-                },
-            )
-        } else {
-            modifier
-        },
+        modifier = modifier,
         color = base.copy(
             alpha = if (editorial) (alpha * 0.78f).coerceIn(0.45f, 0.92f) else alpha,
         ),

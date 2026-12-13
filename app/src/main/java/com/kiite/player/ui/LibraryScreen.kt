@@ -107,6 +107,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import com.kiite.player.ui.components.AsmrFilterChip
 import com.kiite.player.ui.theme.AccentFill
 import com.kiite.player.ui.theme.Containers
 import com.kiite.player.ui.theme.Radius
@@ -858,7 +859,7 @@ private fun SearchHistoryRow(
             verticalArrangement = Arrangement.spacedBy(Spacing.xs),
         ) {
             history.forEach { item ->
-                FilterChip(
+                AsmrFilterChip(
                     selected = false,
                     onClick = { onPick(item) },
                     label = {
@@ -1244,7 +1245,7 @@ private fun ProjectList(
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(Spacing.xs),
         ) {
-            FilterChip(
+            AsmrFilterChip(
                 selected = false,
                 onClick = { sortSheet = true },
                 label = {
@@ -1261,7 +1262,7 @@ private fun ProjectList(
                     )
                 },
             )
-            FilterChip(
+            AsmrFilterChip(
                 selected = scriptFilter != 0,
                 onClick = { scriptSheet = true },
                 label = {
@@ -1274,7 +1275,7 @@ private fun ProjectList(
                     )
                 },
             )
-            FilterChip(
+            AsmrFilterChip(
                 selected = ratingFilter != 0,
                 onClick = { ratingSheet = true },
                 label = {
@@ -1287,7 +1288,7 @@ private fun ProjectList(
                     )
                 },
             )
-            FilterChip(
+            AsmrFilterChip(
                 selected = favoriteOnly,
                 onClick = { favoriteOnly = !favoriteOnly },
                 label = { Text("收藏") },
@@ -1295,7 +1296,7 @@ private fun ProjectList(
             // 从首页「热门社团 / 声优」点进来时带着一个条件：这两格既说明「现在按谁筛的」，
             // 也顺手能撤掉。以前这类条件只藏在「筛选」下拉里，落地后完全看不出发生了什么。
             circleFilter?.let { name ->
-                FilterChip(
+                AsmrFilterChip(
                     selected = true,
                     onClick = {
                         circleFilter = null
@@ -1305,7 +1306,7 @@ private fun ProjectList(
                 )
             }
             vaFilter?.let { name ->
-                FilterChip(
+                AsmrFilterChip(
                     selected = true,
                     onClick = {
                         vaFilter = null
@@ -1344,7 +1345,7 @@ private fun ProjectList(
             )
             // 「清除筛选」覆盖全部筛选（含台本 / 年龄限制），与横屏行为一致
             if (metaFilterActive || scriptFilter != 0 || ratingFilter != 0 || favoriteOnly) {
-                FilterChip(
+                AsmrFilterChip(
                     selected = true,
                     onClick = {
                         circleFilter = null
@@ -1567,7 +1568,7 @@ private fun ProjectList(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                         listOf("name" to "名称", "code" to "编号", "tracks" to "曲目", "release" to "发售日", "recent" to "添加日期", "played" to "最近播放", "plays" to "最常播放")
                             .forEach { (id, label) ->
-                                FilterChip(
+                                AsmrFilterChip(
                                     selected = settings.sortMode == id,
                                     onClick = { vm.setSortMode(id) },
                                     label = { Text(label) },
@@ -1578,13 +1579,13 @@ private fun ProjectList(
                     Text("排序方向", style = MaterialTheme.typography.labelMedium)
                     Spacer(Modifier.height(Spacing.xs))
                     Row {
-                        FilterChip(
+                        AsmrFilterChip(
                             selected = settings.sortAsc,
                             onClick = { vm.setSortAsc(true) },
                             label = { Text("升序") },
                         )
                         Spacer(Modifier.width(Spacing.sm))
-                        FilterChip(
+                        AsmrFilterChip(
                             selected = !settings.sortAsc,
                             onClick = { vm.setSortAsc(false) },
                             label = { Text("降序") },
@@ -1608,7 +1609,7 @@ private fun ProjectList(
                 Column {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                         listOf("全部", "有台本", "无台本").forEachIndexed { i, label ->
-                            FilterChip(
+                            AsmrFilterChip(
                                 selected = scriptFilter == i,
                                 onClick = { scriptFilter = i },
                                 label = { Text(label) },
@@ -1653,7 +1654,7 @@ private fun ProjectList(
                 Column {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                         listOf("全部", "成人", "全年龄").forEachIndexed { i, label ->
-                            FilterChip(
+                            AsmrFilterChip(
                                 selected = ratingFilter == i,
                                 onClick = { ratingFilter = i },
                                 label = { Text(label) },
@@ -1667,7 +1668,7 @@ private fun ProjectList(
                     )
                     Spacer(Modifier.height(Spacing.xs))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        FilterChip(
+                        AsmrFilterChip(
                             selected = batch,
                             onClick = {
                                 batch = !batch
@@ -1675,17 +1676,17 @@ private fun ProjectList(
                             },
                             label = { Text(if (batch) "退出批量" else "进入批量") },
                         )
-                        FilterChip(
+                        AsmrFilterChip(
                             selected = false,
                             onClick = { markSelected(com.kiite.player.core.WorkRating.R18) },
                             label = { Text("标为成人") },
                         )
-                        FilterChip(
+                        AsmrFilterChip(
                             selected = false,
                             onClick = { markSelected(com.kiite.player.core.WorkRating.ALL) },
                             label = { Text("标为全年龄") },
                         )
-                        FilterChip(
+                        AsmrFilterChip(
                             selected = false,
                             onClick = { addSelectedToQueue() },
                             label = { Text("加入播放列表") },
@@ -1917,7 +1918,7 @@ private fun ProjectList(
                     ) {
                         if (!cloud) {
                             if (trackMatches.isNotEmpty()) {
-                                FilterChip(
+                                AsmrFilterChip(
                                     selected = searchTab == 0,
                                     onClick = { searchTab = 0 },
                                     label = {
@@ -1930,13 +1931,13 @@ private fun ProjectList(
                                 )
                                 Spacer(Modifier.width(Spacing.sm))
                             }
-                            FilterChip(
+                            AsmrFilterChip(
                                 selected = searchTab == 1,
                                 onClick = { searchTab = 1 },
                                 label = { Text("作品 " + projects.size) },
                             )
                         } else {
-                            FilterChip(
+                            AsmrFilterChip(
                                 selected = searchTab == 2,
                                 onClick = { searchTab = 2 },
                                 label = {
@@ -1952,7 +1953,7 @@ private fun ProjectList(
                                 },
                             )
                             Spacer(Modifier.width(Spacing.sm))
-                            FilterChip(
+                            AsmrFilterChip(
                                 selected = searchTab == 3,
                                 onClick = { searchTab = 3 },
                                 label = {
@@ -2417,7 +2418,7 @@ private fun OverflowFilterMenu(
     var section by remember { mutableStateOf(0) }
     val active = listOfNotNull(circleFilter, tagFilter, vaFilter, customTagFilter, seriesFilter).size
     Box {
-        FilterChip(
+        AsmrFilterChip(
             selected = active > 0,
             onClick = { open = true },
             label = { Text(if (active > 0) "筛选 " + active else "筛选") },
@@ -2448,7 +2449,7 @@ private fun OverflowFilterMenu(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
                     sections.forEachIndexed { i, (label, on) ->
-                        FilterChip(
+                        AsmrFilterChip(
                             selected = section == i,
                             onClick = { section = i },
                             label = { Text((if (on && section != i) "● " else "") + label) },
@@ -2621,7 +2622,7 @@ private fun CompactFilterMenu(
         (if (customTagFilter != null) 1 else 0) +
         (if (seriesFilter != null) 1 else 0)
     Box {
-        FilterChip(
+        AsmrFilterChip(
             selected = active > 0 || batch,
             onClick = { open = true },
             label = { Text(if (active > 0) "筛选 " + active else "筛选") },
@@ -2844,7 +2845,7 @@ private fun TagEditDialog(
                 } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.itemGap)) {
                         draft.forEach { t ->
-                            FilterChip(
+                            AsmrFilterChip(
                                 selected = true,
                                 onClick = { draft = draft - t },
                                 label = { Text(t + "  ×") },
@@ -4266,7 +4267,7 @@ private fun WorkEditDialog(
                     Spacer(Modifier.height(Spacing.itemGap))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.itemGap)) {
                         knownSeries.take(8).forEach { s ->
-                            FilterChip(
+                            AsmrFilterChip(
                                 selected = series == s,
                                 onClick = { series = if (series == s) "" else s },
                                 label = { Text(s, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -4382,7 +4383,7 @@ private fun FilterMenu(label: String, options: List<String>, selected: String?, 
     if (options.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     Box {
-        FilterChip(
+        AsmrFilterChip(
             selected = selected != null,
             onClick = { open = true },
             label = { Text(selected ?: label) },

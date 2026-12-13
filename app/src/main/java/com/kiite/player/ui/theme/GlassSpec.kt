@@ -139,12 +139,14 @@ data class LiquidGlassSpec(
                     },
                 ),
                 edge = EdgeLightSpec(
-                    topAlpha = if (light) 0.82f else 0.46f,
-                    bottomAlpha = if (light) 0.06f else 0.12f,
+                    // 边缘光是「上沿一道扫光」，不是描边：取消卡片描边之后，
+                    // 这里再给 0.8 的白线就变成用户说的「明显的描边」了。
+                    topAlpha = if (light) 0.52f else 0.34f,
+                    bottomAlpha = if (light) 0.04f else 0.08f,
                 ),
                 tint = GlassTintSpec(alpha = if (light) 0.10f else 0.16f),
                 grain = GrainSpec(alpha = if (heavy) 0.60f else 0.40f),
-                bezel = BezelSpec(alpha = if (light) 0.22f else 0.16f),
+                bezel = BezelSpec(alpha = if (light) 0.10f else 0.10f),
             )
         }
     }
