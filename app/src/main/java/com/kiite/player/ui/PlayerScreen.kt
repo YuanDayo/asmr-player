@@ -1828,12 +1828,25 @@ fun PlayerScreen(
                                 val fadeH = (topPx * 0.55f)
                                     .coerceAtLeast(PlayerDim.seamFade.toPx().coerceAtMost(topPx))
                                     .coerceAtMost(topPx)
+                                // 裁剪形状 = 「上方矩形」∪「卡片顶部圆角」。
+                                //
+                                // 只给矩形加圆角是错的：圆角会被加到矩形**上边**（也就是
+                                // top - fadeH 那一头），底部仍是方角 —— 于是卡片顶角外侧
+                                // 露出两个小三角，就是用户圈出来的「左右两边的小角」。
                                 val fadePath = androidx.compose.ui.graphics.Path().apply {
+                                    addRect(
+                                        androidx.compose.ui.geometry.Rect(
+                                            inset,
+                                            top - fadeH,
+                                            size.width - inset,
+                                            top,
+                                        ),
+                                    )
                                     addRoundRect(
                                         androidx.compose.ui.geometry.RoundRect(
                                             rect = androidx.compose.ui.geometry.Rect(
                                                 inset,
-                                                top - fadeH,
+                                                top,
                                                 size.width - inset,
                                                 top + r,
                                             ),
