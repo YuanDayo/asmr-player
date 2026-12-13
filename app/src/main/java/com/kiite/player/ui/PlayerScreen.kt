@@ -259,6 +259,8 @@ private object PlayerDim {
     val bgFadeBlur = 22.dp
     /** 迷你条里那一格封面；拖拽起手飞出去的那颗也按它量尺寸。 */
     val barCover = 36.dp
+    /** 卡片上沿的过渡带高度：封面在这段距离里渐变进卡片色，避免出现一条硬边。 */
+    val seamFade = 112.dp
 }
 
 
@@ -1804,27 +1806,38 @@ fun PlayerScreen(
                             val top = size.height - pad - cardH
                             // 卡片上沿到页顶这一段要自己补底色。
                             //
-                            // 顶栏的磨砂层只铺到「安全区 + 40dp 内容行」，而页面留的首屏
-                            // 是「安全区 + 48dp」（多出来那 8dp 是 TopBarMetrics 里的「呼吸」）。
-                            // 别的页面那一格是页面底色，看不出来；播放页背后是整屏封面，
-                            // 就变成顶栏与卡片之间夹着一条封面 —— 真机截图里那条就是它。
-                            // 透明度跟着展开进度走：折叠态 p=0 半点不画，封面的沉浸感不变。
+                            // 以前是「一整块恒定透明度的矩形」：它与卡片的交界就是一条
+                            // alpha 突变线，封面上半被压成一片灰、下面突然变清 —— 就是
+                            // 用户截图里那条「分割太生硬」。现在换成自上而下渐显：
+                            // 页顶完全透明（封面照旧），到卡沿才达到目标色，交界处 no seam。
                             if (p > 0f) {
                                 val band = androidx.compose.ui.graphics.lerp(
                                     collapsedColor, expandedColor, p,
                                 )
+                                val target = band.alpha * p * m
+                                // 渐变带最多 112dp；卡片靠近页顶时按实际距离收缩
+                                val fadeH = PlayerDim.seamFade.toPx().coerceAtMost(top.coerceAtLeast(1f))
                                 drawRect(
-                                    color = band.copy(alpha = band.alpha * p * m),
-                                    topLeft = androidx.compose.ui.geometry.Offset(inset, 0f),
+                                    brush = Brush.verticalGradient(
+                                        0f to band.copy(alpha = 0f),
+                                        0.62f to band.copy(alpha = target * 0.62f),
+                                        1f to band.copy(alpha = target),
+                                        startY = top - fadeH,
+                                        endY = top,
+                                    ),
+                                    topLeft = androidx.compose.ui.geometry.Offset(inset, top - fadeH),
                                     size = androidx.compose.ui.geometry.Size(
-                                        (size.width - inset * 2f).coerceAtLeast(0f), top,
+                                        (size.width - inset * 2f).coerceAtLeast(0f), fadeH,
                                     ),
                                 )
                             }
-                            // 圆角也从迷你条那个值长过来：条是 Radius.xl，卡片顶上是 xxl（展开态 0）。
+                            // 圆角从迷你条那个值长过来：条是 Radius.xl；展开态保留 24dp 顶角。
+                            //
+                            // 以前展开态收到 0，卡片顶边就是一条横贯全屏的**直角切线**，
+                            // 封面在这里一刀两断（用户截图里「分割太生硬」说的就是它）。
                             val r = androidx.compose.ui.util.lerp(
                                 barCornerPx,
-                                sheetCornerPx * (1f - p),
+                                sheetCornerPx,
                                 m,
                             )
                             cardPath.reset()
