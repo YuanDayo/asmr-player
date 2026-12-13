@@ -2,6 +2,7 @@ package com.kiite.player.ui
 
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -10,27 +11,56 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shader
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke as DrawStroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kiite.player.ui.theme.SkinStyle
+import com.kiite.player.ui.theme.ThemeMode
+import com.kiite.player.ui.theme.AsmrTheme
 import com.kiite.player.ui.theme.LocalBarAlpha
 import com.kiite.player.ui.theme.LocalCardAlpha
 import com.kiite.player.ui.theme.LocalClassicSkin
@@ -38,6 +68,10 @@ import com.kiite.player.ui.theme.LocalEditorial
 import com.kiite.player.ui.theme.LocalHazeState
 import com.kiite.player.ui.theme.LocalIsBright
 import com.kiite.player.ui.theme.LocalLiveBlur
+import com.kiite.player.ui.theme.LiquidGlassSpec
+import com.kiite.player.ui.theme.LocalLiquidGlass
+import com.kiite.player.ui.theme.GlassTier
+import com.kiite.player.ui.theme.Motion
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.SmoothRoundedCornerShape
@@ -229,6 +263,323 @@ fun Modifier.asmrBackdropBlur(state: HazeState = LocalHazeState.current): Modifi
 
 // 进出场规格统一在 `ui/theme/MotionTransitions.kt`（asmrEnter / asmrExit / collapseEnter …）。
 // 这里不再保留同名转发：两份入口一定会慢慢跑偏，页面直接 import 令牌那份。
+
+/**
+ * 液态玻璃的**模糊层**：和 [asmrBackdropBlur] 同一份 Haze 配置，单独抽出来是因为
+ * 面板要把「模糊 → 底色 → 高光」三层按顺序排开，底色必须夹在中间。
+ *
+ * 非玻璃皮肤 / 关掉实时毛玻璃时返回原 Modifier（no-op），调用点不需要分支。
+ */
+@Composable
+fun Modifier.asmrGlassBlur(state: HazeState = LocalHazeState.current): Modifier {
+    if (!LocalEditorial.current) return this
+    if (!LocalLiveBlur.current) return this
+    return this.hazeEffect(
+        state,
+        HazeStyle(
+            backgroundColor = Color.Transparent,
+            tints = emptyList(),
+            blurRadius = CardDim.box20,
+            noiseFactor = 0f,
+        ),
+    )
+}
+
+/**
+ * 液态玻璃的**高光层**：镜面高光 → 折射色散 → 包边 → 边缘光 → 噪点。
+ *
+ * 全部画在 `drawBehind` 里（内容之下、底色之上），所以文字不会被白纱糊住。
+ * `press` 传进来时高光会跟着按压轻轻往里挪一点 —— 读的是 [Animatable] 的值，
+ * 在绘制相位读 State，只重绘不重组（这是 2.5.5 那轮掉帧的教训）。
+ *
+ * 关闭路径是 `return this`：非玻璃皮肤、关实时毛玻璃、减少透明，都是这一条。
+ */
+@Composable
+fun Modifier.asmrLiquidGlass(
+    shape: Shape,
+    spec: LiquidGlassSpec = LocalLiquidGlass.current,
+    tint: Color? = null,
+    press: InteractionSource? = null,
+    /** 调用点已经自己铺过 [asmrGlassBlur] 时传 false，避免糊两遍。 */
+    blur: Boolean = true,
+): Modifier {
+    if (!spec.enabled) return this
+    val scheme = MaterialTheme.colorScheme
+    val light = scheme.surface.luminance() > 0.5f
+    val direction = LocalLayoutDirection.current
+    // 色散的两端颜色只能在组合里取（DrawScope 读不到 MaterialTheme）
+    val dispersion = remember(scheme.primary, scheme.tertiary) {
+        listOf(scheme.primary, scheme.tertiary, scheme.primary)
+    }
+    val pressAnim = remember(press) { Animatable(0f) }
+    LaunchedEffect(press) {
+        val source = press ?: return@LaunchedEffect
+        source.interactions.collect { event ->
+            when (event) {
+                is PressInteraction.Press -> pressAnim.animateTo(1f, Motion.standard(Motion.SHORT))
+                is PressInteraction.Release,
+                is PressInteraction.Cancel,
+                -> pressAnim.animateTo(0f, Motion.standard(Motion.MEDIUM))
+                else -> Unit
+            }
+        }
+    }
+    val glass = Modifier.drawBehind {
+        drawLiquidGlass(
+            shape = shape,
+            spec = spec,
+            tint = tint,
+            press = if (press != null) pressAnim.value else 0f,
+            light = light,
+            direction = direction,
+            dispersion = dispersion,
+        )
+    }
+    return if (blur) this.then(asmrGlassBlur()).then(glass) else this.then(glass)
+}
+
+/**
+ * 液态玻璃面板：模糊 → 半透明底色 → 高光层 → 内容。
+ *
+ * 这是「一块玻璃」的唯一写法。页面不要再自己拼 `background + border + 渐变`：
+ * 三层顺序一旦写反（底色压在模糊下面、高光压在文字上面），观感就从玻璃变成塑料。
+ * 关闭实时毛玻璃 / 减少透明时自动退回「半透明底色」，和改动前一致。
+ */
+@Composable
+fun LiquidGlassPanel(
+    modifier: Modifier = Modifier,
+    shape: Shape = asmrShape(Radius.xl),
+    base: Color = asmrSurfaceColor(),
+    /** 环境光取色：封面主色，`null` 时只用皮肤底色。 */
+    tint: Color? = null,
+    press: InteractionSource? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val spec = LocalLiquidGlass.current
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .then(if (spec.enabled) Modifier.asmrGlassBlur() else Modifier)
+            .background(base)
+            .then(
+                if (spec.enabled) {
+                    Modifier.asmrLiquidGlass(shape, spec, tint, press, blur = false)
+                } else {
+                    Modifier
+                },
+            ),
+        content = content,
+    )
+}
+
+/**
+ * 给**自己裁剪**的容器用的玻璃层：形状是一个每帧重算的 [Path]（播放页那张会改变圆角的卡片）。
+ *
+ * 和 [asmrLiquidGlass] 的区别只有形状来源：这里不调 `createOutline`，直接吃调用点
+ * 那一份已经算好的路径，保证玻璃边缘和卡片裁剪切在同一毫米上。
+ * 模糊层不在这里（播放页的 `pageHaze` 已经铺好了），只画高光层。
+ */
+@Composable
+fun Modifier.asmrLiquidGlassPath(
+    path: Path,
+    spec: LiquidGlassSpec = LocalLiquidGlass.current,
+    tint: Color? = null,
+    press: InteractionSource? = null,
+): Modifier {
+    if (!spec.enabled) return this
+    val scheme = MaterialTheme.colorScheme
+    val light = scheme.surface.luminance() > 0.5f
+    val dispersion = remember(scheme.primary, scheme.tertiary) {
+        listOf(scheme.primary, scheme.tertiary, scheme.primary)
+    }
+    val pressAnim = remember(press) { Animatable(0f) }
+    LaunchedEffect(press) {
+        val source = press ?: return@LaunchedEffect
+        source.interactions.collect { event ->
+            when (event) {
+                is PressInteraction.Press -> pressAnim.animateTo(1f, Motion.standard(Motion.SHORT))
+                is PressInteraction.Release,
+                is PressInteraction.Cancel,
+                -> pressAnim.animateTo(0f, Motion.standard(Motion.MEDIUM))
+                else -> Unit
+            }
+        }
+    }
+    return this.drawBehind {
+        drawLiquidGlassPath(
+            path = path,
+            spec = spec,
+            tint = tint,
+            press = if (press != null) pressAnim.value else 0f,
+            dispersion = dispersion,
+        )
+    }
+}
+
+/**
+ * 玻璃各层的实际绘制。
+ *
+ * 数值语义见 [LiquidGlassSpec]；这里只负责「按顺序画」：
+ * 底色取色 → 顶部径向高光 → 斜向纱光 → 色散描边 → 包边 → 边缘光 → 噪点。
+ * 所有描边都画在裁剪路径内侧，外沿不会溢出一圈毛边。
+ */
+private fun DrawScope.drawLiquidGlass(
+    shape: Shape,
+    spec: LiquidGlassSpec,
+    tint: Color?,
+    press: Float,
+    light: Boolean,
+    direction: LayoutDirection,
+    dispersion: List<Color>,
+) {
+    if (size.width <= 0f || size.height <= 0f) return
+    val path = Path().apply { addOutline(shape.createOutline(size, direction, this@drawLiquidGlass)) }
+    drawLiquidGlassPath(path, spec, tint, press, dispersion)
+}
+
+internal fun DrawScope.drawLiquidGlassPath(
+    path: Path,
+    spec: LiquidGlassSpec,
+    tint: Color?,
+    press: Float,
+    dispersion: List<Color>,
+) {
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f || path.isEmpty) return
+    val white = Color.White
+    val rim = spec.edge.width.toPx().coerceAtLeast(1f)
+    val shift = spec.specular.pressShift * press
+
+    clipPath(path) {
+        // 0) 底色里混一点封面主色：玻璃「属于这块内容」，而不是一块白板
+        if (tint != null && spec.tint.alpha > 0f) {
+            drawRect(tint.copy(alpha = spec.tint.alpha))
+        }
+        // 1) 顶部径向高光：贴住上沿，斜向偏左，半径按长边算
+        if (spec.specular.alpha > 0f) {
+            drawRect(
+                Brush.radialGradient(
+                    colors = listOf(white.copy(alpha = spec.specular.alpha), Color.Transparent),
+                    center = Offset(
+                        w * (spec.specular.centerX + shift * 0.4f),
+                        h * (spec.specular.centerY + shift),
+                    ),
+                    radius = maxOf(w, h) * spec.specular.radiusScale,
+                ),
+            )
+        }
+        // 2) 斜向纱光（对应原型里的 158deg 渐变）：左上最亮，右下回一点
+        if (spec.specular.sheenAlpha > 0f) {
+            drawRect(
+                Brush.linearGradient(
+                    0f to white.copy(alpha = spec.specular.sheenAlpha),
+                    0.45f to Color.Transparent,
+                    0.64f to Color.Transparent,
+                    1f to white.copy(alpha = spec.specular.sheenAlpha * 0.55f),
+                    start = Offset(0f, 0f),
+                    end = Offset(w, h * 0.92f),
+                ),
+            )
+        }
+        // 3) 折射：本版只做边缘色散（两色宽描边），真正的位移折射没有便宜通路
+        if (spec.refraction.enabled && spec.refraction.dispersionAlpha > 0f) {
+            drawPath(
+                path = path,
+                brush = Brush.linearGradient(
+                    colors = dispersion.map { it.copy(alpha = spec.refraction.dispersionAlpha) },
+                    start = Offset(0f, 0f),
+                    end = Offset(w, h),
+                ),
+                style = DrawStroke(width = rim * 2.4f),
+            )
+        }
+        // 4) 包边（bezel）：宽一圈的极淡白环，让边缘像「磨过的玻璃厚边」
+        if (spec.bezel.alpha > 0f) {
+            drawPath(path, white.copy(alpha = spec.bezel.alpha), style = DrawStroke(width = rim * 2f))
+        }
+        // 5) 边缘光：上亮下淡，替代原来的外描边（画在内侧，圆角处不会漏）
+        drawPath(
+            path = path,
+            brush = Brush.verticalGradient(
+                0f to white.copy(alpha = spec.edge.topAlpha),
+                0.55f to white.copy(alpha = spec.edge.topAlpha * 0.10f),
+                1f to white.copy(alpha = spec.edge.bottomAlpha),
+                startY = 0f,
+                endY = h,
+            ),
+            style = DrawStroke(width = rim),
+        )
+    }
+    // 6) 噪点：叠加混合的灰噪声，跨整个面；默认极淡，只在重效果档加一点
+    if (spec.grain.alpha > 0f) {
+        clipPath(path) {
+            drawRect(brush = GrainBrush, alpha = spec.grain.alpha, blendMode = BlendMode.Overlay)
+        }
+    }
+}
+
+/**
+ * 噪点贴图：一张 96×96 的灰噪声，`TileMode.Repeated` 平铺。
+ *
+ * 只生成一次（lazy），固定随机种子 —— 每次启动噪点图案都一样，不会「一开 App 就换一张脸」。
+ * 用 Overlay 混合、以 128 为中性值，画上去只是让玻璃表面有一点颗粒，不会发灰。
+ */
+private val GrainBrush: ShaderBrush by lazy {
+    val n = 96
+    val bitmap = android.graphics.Bitmap.createBitmap(n, n, android.graphics.Bitmap.Config.ARGB_8888)
+    val random = java.util.Random(20261213L)
+    val pixels = IntArray(n * n)
+    for (i in pixels.indices) {
+        val v = (128 + random.nextInt(41) - 20).coerceIn(0, 255)
+        pixels[i] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+    }
+    bitmap.setPixels(pixels, 0, n, 0, 0, n, n)
+    val image: ImageBitmap = bitmap.asImageBitmap()
+    object : ShaderBrush() {
+        override fun createShader(size: Size): Shader =
+            ImageShader(image, TileMode.Repeated, TileMode.Repeated)
+    }
+}
+
+@Composable
+private fun LiquidGlassSample() {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(Spacing.lg),
+    ) {
+        LiquidGlassPanel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(Spacing.lg)) {
+                Text("液态玻璃面板", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "镜面高光 · 边缘色散 · 边缘光 · 噪点",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "液态玻璃 · 浅色", showBackground = true)
+@Composable
+private fun LiquidGlassLightPreview() {
+    AsmrTheme(themeMode = ThemeMode.LIGHT, style = SkinStyle.EDITORIAL) { LiquidGlassSample() }
+}
+
+@Preview(name = "液态玻璃 · 深色", showBackground = true)
+@Composable
+private fun LiquidGlassDarkPreview() {
+    AsmrTheme(themeMode = ThemeMode.DARK, style = SkinStyle.EDITORIAL) { LiquidGlassSample() }
+}
+
+@Preview(name = "液态玻璃 · 大字体", showBackground = true, fontScale = 1.3f)
+@Composable
+private fun LiquidGlassLargeFontPreview() {
+    AsmrTheme(themeMode = ThemeMode.LIGHT, style = SkinStyle.EDITORIAL) { LiquidGlassSample() }
+}
 
 /** 统一卡片容器：默认皮肤是「半透明 + 大圆角」的轻玻璃卡片（磨砂只用于栏，列表卡片不用以保证滚动性能）。 */
 @Composable

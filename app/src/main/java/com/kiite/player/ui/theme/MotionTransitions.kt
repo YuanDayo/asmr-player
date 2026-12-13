@@ -116,6 +116,27 @@ fun playerTransition(enteringPlayer: Boolean): ContentTransform {
 fun fadeThrough(): ContentTransform =
     fadeIn(Motion.enter(Motion.SHORT)) togetherWith fadeOut(Motion.exit(Motion.SHORT))
 
+/**
+ * 播放页面板切换（台本 ↔ 播放列表 ↔ 图片）：**同一个框里换页**。
+ *
+ * 这三块内容共用播放页那张卡，切换时卡片本身不动 —— 动的是「这一页从哪边来」。
+ * 所以进场按方向推 1/8 宽、退出反向让 1/12 宽，再各自淡变：读起来是翻了一页，
+ * 而不是「一块内容突然换成另一块」。
+ *
+ * 三条硬约束（见 docs/MOTION-SPEC.md §2.4）：
+ * - 不用共享元素 / 容器变形：那要动测量，卡片高度会跟着抖；
+ * - 两层不同时做大幅位移：只让进场那层走满，退场那层少走一点，避免「两页错开」；
+ * - 三块内容被父容器约束成同一整块，尺寸本来就不变，所以不做尺寸补间。
+ */
+fun panelMorph(forward: Boolean): ContentTransform {
+    val dir = if (forward) 1 else -1
+    val enter = slideInHorizontally(Motion.enter(Motion.MEDIUM)) { full -> dir * full / 8 } +
+        fadeIn(Motion.enter(Motion.SHORT))
+    val exit = slideOutHorizontally(Motion.exit(Motion.SHORT)) { full -> -dir * full / 12 } +
+        fadeOut(Motion.exit(Motion.FLASH))
+    return enter togetherWith exit
+}
+
 /** 浮层提示（胶囊按钮）：轻微放大后落位，比纯淡入更容易被注意到。 */
 fun popIn(): EnterTransition =
     fadeIn(Motion.enter(Motion.SHORT)) + scaleIn(Motion.enter(Motion.MEDIUM), initialScale = 0.85f)

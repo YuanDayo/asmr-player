@@ -352,6 +352,10 @@ fun AsmrTheme(
     liveBlur: Boolean = true,
     /** 简化动效：把全局动效时长压到一半，见 `Motion.scale`。 */
     simplifiedMotion: Boolean = false,
+    /** 液态玻璃档位：关闭 / 轻量（默认）/ 重效果（实验）。只在 iOS 玻璃皮肤下生效。 */
+    glassTier: GlassTier = GlassTier.LIGHT,
+    /** 减少透明（无障碍）：关掉玻璃层，退回不透明底，见 `LiquidGlassSpec.Off`。 */
+    reduceTransparency: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val dark = when (themeMode) {
@@ -411,6 +415,18 @@ fun AsmrTheme(
     val hazeState = remember { HazeState() }
     // 滚动状态：滚动中暂停实时模糊，避免每帧全屏捕获导致掉帧
     val scrollActivity = remember { ScrollActivity() }
+    // 液态玻璃材质：只有「玻璃皮肤 + 实时毛玻璃 + 未减少透明」时才有层可画，
+    // 其余情况是 LiquidGlassSpec.Off —— 调用点不需要写任何分支。
+    // 「减少透明」同时关掉 Haze：`asmrFrost` / `asmrBackdropBlur` 都读 LocalLiveBlur，
+    // 一处收口就不会出现「玻璃层没了、模糊还在」的半档状态。
+    val effectiveBlur = liveBlur && !reduceTransparency
+    val liquidGlass = remember(glassTier, editorial, effectiveBlur, reduceTransparency, dark) {
+        LiquidGlassSpec.of(
+            tier = if (editorial && effectiveBlur) glassTier else GlassTier.OFF,
+            light = !dark,
+            reduceTransparency = reduceTransparency,
+        )
+    }
 
     CompositionLocalProvider(
         LocalCardAlpha provides cardAlpha.coerceIn(0.15f, 1f),
@@ -419,7 +435,8 @@ fun AsmrTheme(
         LocalEditorial provides editorial,
         LocalClassicSkin provides (style == SkinStyle.CLASSIC),
         LocalHazeState provides hazeState,
-        LocalLiveBlur provides liveBlur,
+        LocalLiveBlur provides effectiveBlur,
+        LocalLiquidGlass provides liquidGlass,
         LocalScrollActivityHolder provides scrollActivity,
         // 关键：没有 Surface 时 LocalContentColor 默认是黑色，深色模式下纯文本台本会看不见
         LocalContentColor provides schemeAnim.onBackground,

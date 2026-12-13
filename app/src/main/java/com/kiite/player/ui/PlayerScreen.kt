@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
@@ -47,7 +48,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -188,6 +194,10 @@ import com.kiite.player.ui.theme.LocalEditorial
 import com.kiite.player.ui.theme.LocalCoverFlight
 import com.kiite.player.ui.theme.LocalIsBright
 import com.kiite.player.ui.theme.LocalLiveBlur
+import com.kiite.player.ui.theme.LocalLiquidGlass
+import com.kiite.player.ui.theme.rememberCoverTint
+import com.kiite.player.ui.theme.pressScale
+import com.kiite.player.ui.theme.liquidPress
 import com.kiite.player.ui.theme.sharedNowPlayingCover
 import com.kiite.player.ui.theme.Animations
 import com.kiite.player.ui.theme.Motion
@@ -196,6 +206,7 @@ import com.kiite.player.ui.theme.collapseExit
 import com.kiite.player.ui.theme.fadeThrough
 import com.kiite.player.ui.theme.popIn
 import com.kiite.player.ui.theme.popOut
+import com.kiite.player.ui.theme.panelMorph
 import com.kiite.player.util.Permissions
 import java.io.File
 import kotlinx.coroutines.Job
@@ -333,16 +344,18 @@ private fun SheetGrip(
  * 不进组合 —— 这是 2.5.5 那轮掉帧最贵的一课。
  */
 @Composable
-private fun PlayerArtwork(cover: String?, progress: () -> Float) {
+private fun PlayerArtwork(cover: String?, progress: () -> Float, tint: Color?) {
     val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
     Box(
         Modifier
             .fillMaxSize()
             .graphicsLayer {
                 val p = progress()
-                // 展开后封面**不再完全退场**：它留在玻璃底下当底纹（整页毛玻璃靠它），
-                // 只是压暗、放大一点点。以前展开到 0 透明度，整页就只剩一块纯色板。
-                alpha = (1f - p * 0.30f).coerceIn(0f, 1f)
+                // 展开后封面**保持不透明**：它是整页玻璃的模糊源，透出下层就是一团
+                // 「曲库页面被糊开」的鬼影（真机上表现为卡片里浮着「Music」两个字）。
+                // 现在的层次感交给「卡片半透明 + 压暗层按进度退」，不靠降低封面 alpha。
+                alpha = 1f
                 val scale = 1f + p * 0.06f
                 scaleX = scale
                 scaleY = scale
@@ -350,13 +363,47 @@ private fun PlayerArtwork(cover: String?, progress: () -> Float) {
     ) {
         if (cover != null) {
             AsyncImage(
-                model = File(cover),
+                // 提一点饱和：同一张封面在深色底上「糊开了」会显得灰，拉回来才有环境光的感觉
+                model = ImageRequest.Builder(context).data(File(cover)).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                colorFilter = ColorFilter.colorMatrix(
+                    ColorMatrix().apply { setToSaturation(1.30f) },
+                ),
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
             Box(Modifier.fillMaxSize().background(scheme.surfaceVariant))
+        }
+        // 顶部柔光：原型 `.veil` 的那一层，光从上方打下来，玻璃才有「被照亮」的前提
+        Box(
+            Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    drawRect(
+                        Brush.radialGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.16f), Color.Transparent),
+                            center = Offset(size.width * 0.5f, 0f),
+                            radius = size.height * 0.55f,
+                        ),
+                    )
+                },
+        )
+        // 主色环境光：从封面下方漫上来的一层极淡色雾，只在折叠态看得清
+        if (tint != null) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        drawRect(
+                            Brush.radialGradient(
+                                colors = listOf(tint.copy(alpha = 0.14f), Color.Transparent),
+                                center = Offset(size.width * 0.5f, size.height * 0.86f),
+                                radius = size.height * 0.62f,
+                            ),
+                        )
+                    },
+            )
         }
         // 底部压暗：折叠态的卡片、标题、走带压在上面，没有这一层字会飘。
         // 展开后整页是玻璃面板，这层压暗要退掉大部分，否则整页会拖一条很重的暗带。
@@ -450,6 +497,8 @@ fun PlayerScreen(
     val settings by vm.settings.collectAsStateWithLifecycle()
     val manualLinks by vm.manualLinks.collectAsStateWithLifecycle()
     val cover by vm.currentCover.collectAsStateWithLifecycle()
+    // 封面主色：玻璃 tint、进度条、播放键内辉光都跟它走；采不到时各调用点退回 primary
+    val coverTint = rememberCoverTint(cover)
     val activePath by vm.activePath.collectAsStateWithLifecycle()
     val images = remember(track) { vm.imagesOfCurrent() }
     val videoFull by vm.videoFullscreen.collectAsStateWithLifecycle()
@@ -963,9 +1012,11 @@ fun PlayerScreen(
             else -> 0
         }
         val content: @Composable () -> Unit = {
-            androidx.compose.animation.Crossfade(
+            // 面板切换走 panelMorph（同框内按方向翻页）：以前是 Crossfade 纯淡，
+            // 两张内容同时半透明，卡片底色又透，观感是「一块灰」而不是「翻页」。
+            androidx.compose.animation.AnimatedContent(
                 targetState = contentKind,
-                animationSpec = Motion.standard(Motion.SHORT),
+                transitionSpec = { panelMorph(targetState > initialState) },
                 label = "playerContent",
             ) { kind ->
             when {
@@ -1040,6 +1091,7 @@ fun PlayerScreen(
         val controls: @Composable () -> Unit = {
             PlayerControls(
                 isPlaying = ui.isPlaying,
+                tint = coverTint,
                 positionMs = ui.positionMs,
                 durationMs = ui.durationMs,
                 onSeekTo = { vm.seekTo(it) },
@@ -1544,9 +1596,12 @@ fun PlayerScreen(
             // 玻璃皮肤的卡片要更透：底下那层封面被糊掉了，透出来才有玻璃感。
             // 展开态也一样透 —— 整页玻璃靠的就是这一层透出封面的底纹。
             // 别的皮肤（明快 / 经典）没有模糊，仍然用接近不透明的底，保证字清楚。
+            // 液态玻璃档再让一档（0.60）：白高光要在「有颜色的底」上才看得见，
+            // 底色太白时高光、边缘光全部消失，最后只剩一块白板。
             val glassy = LocalEditorial.current && LocalLiveBlur.current
-            val collapsedColor = scheme.surface.copy(alpha = if (glassy) 0.62f else 0.86f)
-            val expandedColor = scheme.background.copy(alpha = if (glassy) 0.70f else 1f)
+            val glassyAlpha = if (LocalLiquidGlass.current.enabled) 0.60f else 0.66f
+            val collapsedColor = scheme.surface.copy(alpha = if (glassy) glassyAlpha else 0.86f)
+            val expandedColor = scheme.background.copy(alpha = if (glassy) glassyAlpha else 1f)
             val cardPath = remember { androidx.compose.ui.graphics.Path() }
             val dragState = rememberDraggableState { delta ->
                 // 一个连续的手势轴：全屏 → 半屏 → 收起回主页。
@@ -1636,7 +1691,7 @@ fun PlayerScreen(
                         }
                         .hazeSource(pageHaze),
                 ) {
-                    PlayerArtwork(cover = cover, progress = progressOf)
+                    PlayerArtwork(cover = cover, progress = progressOf, tint = coverTint)
                 }
                 // 雾化那一层：收下去的最后一程，封面先化成一片底色，再整层退场。
                 // 用底色而不是黑色遮罩：这里是「淡出」，不是「压暗」。
@@ -1753,6 +1808,13 @@ fun PlayerScreen(
                                 ),
                             )
                         },
+                    )
+                    // 液态玻璃高光层：形状就是上面那条每帧重算的 cardPath，
+                    // 所以边缘光、色散都严丝合缝地贴在卡片裁切线上（关闭时这一层自动 no-op）。
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .asmrLiquidGlassPath(cardPath, tint = coverTint),
                     )
                     // 变形头几帧的「原样迷你条」：直接压在卡片内容上（zIndex），
                     // 随 morph 在前一半里淡出干净。有了它，「条」和「卡片」之间
@@ -3889,9 +3951,111 @@ private fun QueueAddDialog(vm: MainViewModel, onDismiss: () -> Unit) {
  */
 // 自定义滑块 thumb/track 在 material3 1.3 仍是实验 API
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+/** 播放 / 暂停图标：只淡入淡出、不做位移与缩放（同一个按钮换状态，动了位置反而像另一个按钮滑进来）。 */
+@Composable
+private fun PlayPauseIcon(isPlaying: Boolean, size: androidx.compose.ui.unit.Dp) {
+    androidx.compose.animation.AnimatedContent(
+        targetState = isPlaying,
+        transitionSpec = { fadeThrough() },
+        label = "playPause",
+    ) { playing ->
+        Icon(
+            if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+            if (playing) "暂停" else "播放",
+            Modifier.size(size),
+        )
+    }
+}
+
+/**
+ * 走带中央那颗播放键的液态版本。
+ *
+ * 原型里它是整页唯一的「实体」：径向高光贴左上、下沿压一圈内阴影、外沿一道细边，
+ * 按下缩到 0.93 再弹回 —— 摸起来像一颗玻璃球，而不是一块贴纸。
+ *
+ * 只在液态玻璃生效时走这一支；其它皮肤仍是原来的 `FilledIconButton`（连涟漪都不变），
+ * 所以经典 / 明快 / 深海这些皮肤观感零改动。
+ */
+@Composable
+private fun LiquidPlayButton(
+    isPlaying: Boolean,
+    tint: Color?,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    // 有封面主色就跟封面走：整页的进度条、播放键、歌词高亮是同一套色，
+    // 换曲时一起变色（对标 Beans Music / AlgerMusicPlayer）。采不到才退回皮肤主色。
+    val fill = tint ?: scheme.primary
+    val content = if (tint != null) {
+        // 采样值被夹在中等亮度，白字对比够；极浅的封面主色则用深字
+        if (fill.luminance() > 0.72f) scheme.onBackground else Color.White
+    } else {
+        scheme.onPrimary
+    }
+    if (!LocalLiquidGlass.current.enabled) {
+        FilledIconButton(
+            onClick = onClick,
+            modifier = Modifier.size(IconSize.hero),
+            colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
+                containerColor = fill,
+                contentColor = content,
+            ),
+        ) {
+            PlayPauseIcon(isPlaying, PlayerDim.box30)
+        }
+        return
+    }
+    Box(
+        Modifier
+            .size(IconSize.hero)
+            .pressScale(interaction, pressedScale = 0.93f)
+            .clip(CircleShape)
+            .background(fill)
+            // 高光 / 色散 / 边缘光 / 噪点走同一份材质；这里不铺模糊（背后就是按钮自己）
+            .asmrLiquidGlass(CircleShape, tint = tint, press = interaction, blur = false)
+            .drawBehind {
+                val d = size.minDimension
+                // 下沿内阴影：球体的下半部分压暗，才有体积
+                drawCircle(
+                    Brush.verticalGradient(
+                        0.52f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.26f),
+                    ),
+                )
+                // 主色内辉光：封面的颜色从球心透出来一点，整页配色才是一体的
+                if (tint != null) {
+                    drawCircle(
+                        Brush.radialGradient(
+                            colors = listOf(tint.copy(alpha = 0.40f), Color.Transparent),
+                            center = center,
+                            radius = d * 0.55f,
+                        ),
+                        blendMode = BlendMode.Plus,
+                    )
+                }
+            }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides content,
+        ) {
+            PlayPauseIcon(isPlaying, PlayerDim.box30)
+        }
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun PlayerControls(
     isPlaying: Boolean,
+    /** 封面主色：走带滑块与播放键的内辉光跟它走，`null` 时用皮肤主色。 */
+    tint: Color?,
     positionMs: Long,
     durationMs: Long,
     onSeekTo: (Long) -> Unit,
@@ -3921,6 +4085,10 @@ private fun PlayerControls(
     var timerMenu by remember { mutableStateOf(false) }
     var customOpen by remember { mutableStateOf(false) }
     var abMenu by remember { mutableStateOf(false) }
+    // 走带上三颗钮的按压来源：液态玻璃下按下会缩一点（见 liquidPress）
+    val modeSource = remember { MutableInteractionSource() }
+    val prevSource = remember { MutableInteractionSource() }
+    val nextSource = remember { MutableInteractionSource() }
     val duration = durationMs.coerceAtLeast(1L)
     val sliderValue = dragging ?: (positionMs.toFloat() / duration).coerceIn(0f, 1f)
 
@@ -3941,6 +4109,9 @@ private fun PlayerControls(
                 dragging = null
             },
             height = PlayerDim.height30,
+            // 液态玻璃档：轨道内凹 + 主色渐变填充 + 白色滑块光点；其它皮肤保持原样
+            liquid = LocalLiquidGlass.current.enabled,
+            tint = tint,
         )
         Row(
             Modifier.fillMaxWidth(),
@@ -4102,7 +4273,11 @@ private fun PlayerControls(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                IconButton(onClick = onCyclePlayMode, modifier = Modifier.size(ControlSize.bar)) {
+                IconButton(
+                    onClick = onCyclePlayMode,
+                    modifier = Modifier.size(ControlSize.bar).liquidPress(modeSource),
+                    interactionSource = modeSource,
+                ) {
                     Icon(
                         if (playMode == "shuffle") Icons.Default.Shuffle else Icons.Default.Repeat,
                         when (playMode) {
@@ -4120,36 +4295,27 @@ private fun PlayerControls(
                 }
             }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                IconButton(onClick = onPrev, modifier = Modifier.size(ControlSize.transport)) {
+                IconButton(
+                    onClick = onPrev,
+                    modifier = Modifier.size(ControlSize.transport).liquidPress(prevSource),
+                    interactionSource = prevSource,
+                ) {
                     Icon(Icons.Default.SkipPrevious, "上一首", Modifier.size(PlayerDim.icon27))
                 }
             }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                FilledIconButton(
+                LiquidPlayButton(
+                    isPlaying = isPlaying,
+                    tint = tint,
                     onClick = onToggle,
-                    modifier = Modifier.size(IconSize.hero),
-                    colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                ) {
-                    // 播放/暂停只淡入淡出、不做位移与缩放：这是同一个按钮换了状态，
-                    // 动了位置反而像「另一个按钮滑进来」
-                    androidx.compose.animation.AnimatedContent(
-                        targetState = isPlaying,
-                        transitionSpec = { fadeThrough() },
-                        label = "playPause",
-                    ) { playing ->
-                        Icon(
-                            if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            if (playing) "暂停" else "播放",
-                            Modifier.size(PlayerDim.box30),
-                        )
-                    }
-                }
+                )
             }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                IconButton(onClick = onNext, modifier = Modifier.size(ControlSize.transport)) {
+                IconButton(
+                    onClick = onNext,
+                    modifier = Modifier.size(ControlSize.transport).liquidPress(nextSource),
+                    interactionSource = nextSource,
+                ) {
                     Icon(Icons.Default.SkipNext, "下一首", Modifier.size(PlayerDim.icon27))
                 }
             }

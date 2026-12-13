@@ -56,6 +56,10 @@ data class AppSettings(
     val videoGestureGuideSeen: Boolean = false,
     /** 实时毛玻璃（高斯模糊磨砂）。低端设备上可关闭以恢复满帧，关闭后磨砂栏退回半透明纯色。 */
     val liveBlur: Boolean = true,
+    /** 液态玻璃档位（off / light / full）。默认轻量档，见 `GlassTier`。 */
+    val glassTier: String = "light",
+    /** 减少透明：关掉玻璃层与模糊，退回不透明底（对齐 iOS 的 Reduce Transparency）。 */
+    val reduceTransparency: Boolean = false,
     /**
      * 简化动效：把全局动效时长压到一半（`Motion.scale`）。
      * 系统层面把「动画时长缩放」设成 0 的人本来就看不到动画，这个开关是给
@@ -177,6 +181,10 @@ class SettingsStore(private val context: Context) {
         val VIDEO_GESTURE_GUIDE = booleanPreferencesKey("video_gesture_guide_seen")
         val LIVE_BLUR = booleanPreferencesKey("live_blur")
         val SIMPLIFIED_MOTION = booleanPreferencesKey("simplified_motion")
+        /** 液态玻璃档位：off / light / full（见 GlassTier）。 */
+        val GLASS_TIER = stringPreferencesKey("glass_tier")
+        /** 减少透明（无障碍）：关掉玻璃层，退回不透明底。 */
+        val REDUCE_TRANSPARENCY = booleanPreferencesKey("reduce_transparency")
         val HIDE_R18 = booleanPreferencesKey("hide_r18")
         val LYRIC_OVERLAY = booleanPreferencesKey("lyric_overlay")
         val LYRIC_SCALE = floatPreferencesKey("lyric_scale")
@@ -238,6 +246,8 @@ class SettingsStore(private val context: Context) {
             playQueueCurrent = p[Keys.PLAY_QUEUE_CURRENT] ?: "",
             videoGestureGuideSeen = p[Keys.VIDEO_GESTURE_GUIDE] ?: false,
             liveBlur = p[Keys.LIVE_BLUR] ?: true,
+            glassTier = p[Keys.GLASS_TIER] ?: "light",
+            reduceTransparency = p[Keys.REDUCE_TRANSPARENCY] ?: false,
             simplifiedMotion = p[Keys.SIMPLIFIED_MOTION] ?: false,
             hideR18 = p[Keys.HIDE_R18] ?: true,
             lyricOverlay = p[Keys.LYRIC_OVERLAY] ?: false,
@@ -330,6 +340,11 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[Keys.VIDEO_GESTURE_GUIDE] = value }
 
     suspend fun setLiveBlur(value: Boolean) = context.dataStore.edit { it[Keys.LIVE_BLUR] = value }
+
+    suspend fun setGlassTier(value: String) = context.dataStore.edit { it[Keys.GLASS_TIER] = value }
+
+    suspend fun setReduceTransparency(value: Boolean) =
+        context.dataStore.edit { it[Keys.REDUCE_TRANSPARENCY] = value }
 
     suspend fun setSimplifiedMotion(value: Boolean) =
         context.dataStore.edit { it[Keys.SIMPLIFIED_MOTION] = value }
@@ -430,6 +445,8 @@ class SettingsStore(private val context: Context) {
         p[Keys.PLAY_QUEUE_CURRENT] = value.playQueueCurrent
         p[Keys.VIDEO_GESTURE_GUIDE] = value.videoGestureGuideSeen
         p[Keys.LIVE_BLUR] = value.liveBlur
+        p[Keys.GLASS_TIER] = value.glassTier
+        p[Keys.REDUCE_TRANSPARENCY] = value.reduceTransparency
         p[Keys.SIMPLIFIED_MOTION] = value.simplifiedMotion
         p[Keys.HIDE_R18] = value.hideR18
         p[Keys.LYRIC_OVERLAY] = value.lyricOverlay

@@ -45,3 +45,27 @@ fun Modifier.pressScale(
         scaleY = scale
     }
 }
+
+/**
+ * 液态玻璃下的按压：玻璃才「陷一下」，其它皮肤保持原来的涟漪。
+ *
+ * 判据只看当前材质（[LocalLiquidGlass] 是否生效），页面不用自己写分支 ——
+ * 关掉实时毛玻璃 / 减少透明 / 非玻璃皮肤时，[LiquidGlassSpec.enabled] 为 false，
+ * 这里原样返回，涟漪照旧。
+ *
+ * 用法和 [pressScale] 一样，同一个 InteractionSource 必须交给 `clickable` / `IconButton`：
+ *
+ * ```
+ * val interaction = remember { MutableInteractionSource() }
+ * IconButton(onClick = ..., interactionSource = interaction,
+ *     modifier = Modifier.liquidPress(interaction)) { ... }
+ * ```
+ */
+@Composable
+fun Modifier.liquidPress(
+    interaction: InteractionSource,
+    pressedScale: Float = 0.94f,
+): Modifier {
+    if (!LocalLiquidGlass.current.enabled) return this
+    return this.pressScale(interaction, pressedScale)
+}

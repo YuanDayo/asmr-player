@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,6 +30,7 @@ import com.kiite.player.ui.theme.IconSize
 import com.kiite.player.ui.theme.Radius
 import com.kiite.player.ui.theme.Spacing
 import com.kiite.player.ui.theme.TouchTarget
+import com.kiite.player.ui.theme.liquidPress
 
 /**
  * 操作按钮：全项目只有这三种。
@@ -109,10 +112,17 @@ private fun ActionSurface(
     val fg = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     // 副操作补一道发丝描边：淡色底在浅色页面上没有边界，看起来像一段文字
     val edge = if (primary) Modifier else asmrBorder(shape)
+    // 液态玻璃下按下会「陷一下」：同一个 InteractionSource 交给 Surface 的 clickable，
+    // 才收得到 PressInteraction。非玻璃皮肤里 liquidPress 原样返回，涟漪不受影响。
+    val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = ControlSize.action).then(edge),
+        modifier = modifier
+            .heightIn(min = ControlSize.action)
+            .then(edge)
+            .liquidPress(interaction),
+        interactionSource = interaction,
         shape = shape,
         color = if (enabled) bg else bg.copy(alpha = 0.5f),
         contentColor = fg,

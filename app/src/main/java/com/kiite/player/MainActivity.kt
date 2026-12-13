@@ -13,6 +13,7 @@ import com.kiite.player.ui.MainViewModel
 import com.kiite.player.ui.theme.AccentColor
 import com.kiite.player.ui.theme.AsmrTheme
 import com.kiite.player.ui.theme.BackgroundPreset
+import com.kiite.player.ui.theme.GlassTier
 import com.kiite.player.ui.theme.SkinStyle
 import com.kiite.player.ui.theme.ThemeMode
 
@@ -36,6 +37,8 @@ class MainActivity : ComponentActivity() {
                 // 开着实时毛玻璃会把 CPU 顶到 100%、连弹 ANR。这里只对模拟器兜底关掉，
                 // 真机照常走 settings.liveBlur。
                 liveBlur = settings.liveBlur && !isEmulator(),
+                glassTier = GlassTier.of(settings.glassTier),
+                reduceTransparency = settings.reduceTransparency,
                 simplifiedMotion = settings.simplifiedMotion,
             ) {
                 AppRoot(vm)

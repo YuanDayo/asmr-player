@@ -2,6 +2,7 @@ package com.kiite.player.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -13,6 +14,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kiite.player.ui.theme.IconSize
@@ -87,10 +92,19 @@ fun AsmrSlider(
      */
     height: Dp = TouchTarget.min,
     onValueChangeFinished: (() -> Unit)? = null,
+    /**
+     * 液态玻璃档：轨道内凹 + 主色渐变填充 + 白色光点滑块。
+     *
+     * 默认 false，设置页 / 音效页那两处滑杆保持原样 —— 它们是「调参数」，
+     * 不需要在玻璃上再叠一层玻璃；只有播放页走带是「内容本身」，才吃这套材质。
+     */
+    liquid: Boolean = false,
+    /** 封面主色：填充与滑块的色相来源，`null` 时用皮肤主色。 */
+    tint: Color? = null,
 ) {
     val span = (valueRange.endInclusive - valueRange.start).takeIf { it > 0f } ?: 1f
     val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
-    val accent = MaterialTheme.colorScheme.primary
+    val accent = tint ?: MaterialTheme.colorScheme.primary
 
     Slider(
         value = value,
@@ -101,12 +115,34 @@ fun AsmrSlider(
         steps = steps,
         onValueChangeFinished = onValueChangeFinished,
         thumb = {
-            Box(
-                Modifier
-                    .size(SliderTokens.thumb)
-                    .clip(CircleShape)
-                    .background(if (enabled) accent else accent.copy(alpha = 0.38f)),
-            )
+            if (liquid) {
+                // 白色光点：外圈一圈主色光晕，拖到哪儿都看得见（深色封面上尤其）
+                Box(Modifier.size(SliderTokens.thumb)) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .drawBehind {
+                                drawCircle(
+                                    accent.copy(alpha = 0.30f),
+                                    radius = size.minDimension * 0.95f,
+                                )
+                            },
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .background(Color.White),
+                    )
+                }
+            } else {
+                Box(
+                    Modifier
+                        .size(SliderTokens.thumb)
+                        .clip(CircleShape)
+                        .background(if (enabled) accent else accent.copy(alpha = 0.38f)),
+                )
+            }
         },
         track = {
             Box(
@@ -114,14 +150,39 @@ fun AsmrSlider(
                     .fillMaxWidth()
                     .height(Stroke.thick)
                     .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.16f)),
+                    .background(accent.copy(alpha = if (liquid) 0.20f else 0.16f))
+                    .then(
+                        if (liquid) {
+                            // 内凹：上沿压暗一档，凹槽才不是一根平涂的条
+                            Modifier.drawBehind {
+                                drawRect(
+                                    Brush.verticalGradient(
+                                        0f to Color.Black.copy(alpha = 0.22f),
+                                        1f to Color.Transparent,
+                                        startY = 0f,
+                                        endY = size.height,
+                                    ),
+                                )
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
             ) {
                 Box(
                     Modifier
                         .fillMaxWidth(fraction)
                         .height(Stroke.thick)
                         .clip(CircleShape)
-                        .background(if (enabled) accent else accent.copy(alpha = 0.38f)),
+                        .background(
+                            if (liquid) {
+                                Brush.horizontalGradient(
+                                    listOf(accent.copy(alpha = 0.72f), accent),
+                                )
+                            } else {
+                                SolidColor(if (enabled) accent else accent.copy(alpha = 0.38f))
+                            },
+                        ),
                 )
             }
         },

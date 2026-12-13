@@ -83,6 +83,7 @@ import com.kiite.player.ui.components.ThemeGlyph
 import com.kiite.player.ui.theme.AccentColor
 import com.kiite.player.ui.theme.AsmrMiuixTheme
 import com.kiite.player.ui.theme.BackgroundPreset
+import com.kiite.player.ui.theme.GlassTier
 import com.kiite.player.ui.theme.IconSize
 import com.kiite.player.ui.theme.LocalBottomBarInset
 import com.kiite.player.ui.theme.LocalTopBarMetrics
@@ -1160,6 +1161,32 @@ private fun AppearancePage(
         Text(
             "关闭后顶栏与悬浮底栏改为半透明纯色，滚动更流畅；背景模糊不受影响。" +
                 "实时毛玻璃较耗 GPU，掉帧时可关闭。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(Spacing.sm))
+        Text("液态玻璃", style = MaterialTheme.typography.labelMedium)
+        Spacer(Modifier.height(Spacing.itemGap))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            GlassTier.values().forEach { tier ->
+                FilterChip(
+                    selected = GlassTier.of(settings.glassTier) == tier,
+                    onClick = { vm.setGlassTier(tier.id) },
+                    label = { Text(tier.label) },
+                )
+            }
+        }
+        Text(
+            "轻量：模糊 + 镜面高光 + 边缘光，日常用这一档。重效果再加边缘色散与噪点，" +
+                "观感更接近玻璃，但每帧多一层绘制，低端机可能掉帧。只在「iOS 玻璃」皮肤且" +
+                "实时毛玻璃开启时生效。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        SwitchRow("减少透明（提高可读性）", settings.reduceTransparency) { vm.setReduceTransparency(it) }
+        Text(
+            "打开后关掉玻璃层与实时模糊，卡片退回不透明底色 —— 强光下、或戴着偏光镜看不清字时用。" +
+                "和系统的「移除动画」一样，这是无障碍档，不影响功能。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
