@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
 import android.graphics.drawable.GradientDrawable
+import androidx.compose.ui.graphics.toArgb
 import android.os.Build
 import android.provider.Settings
 import android.view.GestureDetector
@@ -57,14 +58,14 @@ class LyricOverlayController(context: Context) {
         private const val BASE_META_SP = 10f
         private const val CONTROLS_TIMEOUT_MS = 6000L
         private const val MIN_WIDTH_DP = 150f
-        private const val MIN_HEIGHT_DP = 52f
+        private const val MIN_HEIGHT_DP = 84f
         private const val DEFAULT_WIDTH_DP = 240f
-        private const val DEFAULT_HEIGHT_DP = 96f
+        private const val DEFAULT_HEIGHT_DP = 136f
         private const val CONTROLS_HEIGHT_DP = 66
         private const val HANDLE_DP = 26
         private const val BALL_DP = 46
         /** 顶部小标那一行占的高度（dp），算正文可用行数时要扣掉。 */
-        private const val META_ROW_DP = 20
+        private const val META_ROW_DP = 28
         private const val PROGRESS_DP = 2
         /** 松手时离左右边缘多近就吸过去（dp）。 */
         private const val SNAP_DP = 10
@@ -82,6 +83,12 @@ class LyricOverlayController(context: Context) {
     private var ball: View? = null
     private var textCurrent: TextView? = null
     private var textNext: TextView? = null
+    /** 上一句：参考图里是「上灰 / 中亮 / 下灰」的三段式，用户能看出歌词在往哪走。 */
+    private var textPrev: TextView? = null
+    /** 当前句左侧那条主色竖条（和 App 里 SectionCard 的强调条同一种语言）。 */
+    private var accentBar: View? = null
+    /** 主题强调色（AccentColor 解析后的 ARGB）。 */
+    private var accentColor: Int = 0xFFA9AEE0.toInt()
     private var metaRow: LinearLayout? = null
     private var textMeta: TextView? = null
     private var textRemain: TextView? = null
@@ -111,6 +118,8 @@ class LyricOverlayController(context: Context) {
     private var lastScript: ParsedScript? = null
     private var lastPos: Long = 0L
     private var lastTitle: String? = null
+    /** 最近一次的总时长：窗口重挂时用来恢复「00:23 / 04:12」。 */
+    private var lastDuration: Long = 0L
     /** 上一次算出来的进度（0..1，-1 = 未知），只有变化超过 1% 才重新布宽度。 */
     private var progressFrac: Float = -1f
     /** 上一次看到的屏幕尺寸：横竖屏切换 / 改分辨率后用它发现「该重新钳制了」。 */
@@ -181,7 +190,7 @@ class LyricOverlayController(context: Context) {
         // 先按设置里的尺寸/字号准备好，再挂窗口，避免先闪一下默认大小
         if (collapsed) attachBall() else attachExpanded()
         applyTextScale()
-        update(lastScript, lastPos, lastTitle)
+        update(lastScript, lastPos, lastTitle, lastDuration)
         // 浮窗位置没有任何界面能显示（连 uiautomator 都看不到它），出问题时只能靠日志
         if (areaW <= 0 || areaH <= 0) refreshArea()
         android.util.Log.i(
@@ -245,9 +254,17 @@ class LyricOverlayController(context: Context) {
      * 深色下与原来的「深灰底白字」完全一致（editorial 皮肤不会因此变样）；
      * 浅色下换成浅底深字 —— 桌面歌词是盖在别人界面上的，浅色主题里还挂一块黑玻璃最扎眼。
      */
-    fun setAppearance(dark: Boolean, skinStyle: String) {
-        if (darkTheme == dark) return
+    fun setAppearance(dark: Boolean, skinStyle: String, accentId: String = "default") {
+        val accent = com.kiite.player.ui.theme.AccentColor.of(accentId)
+        val resolved = if (accent == com.kiite.player.ui.theme.AccentColor.DEFAULT) {
+            // 跟随皮肤：用看板娘那支灰紫，和默认皮肤的观感最接近
+            if (dark) 0xFFA9AEE0.toInt() else 0xFF565C9E.toInt()
+        } else {
+            (if (dark) accent.dark else accent.light).toArgb()
+        }
+        if (darkTheme == dark && accentColor == resolved) return
         darkTheme = dark
+        accentColor = resolved
         applyAppearance()
     }
 
@@ -273,6 +290,14 @@ class LyricOverlayController(context: Context) {
         val eff = effectiveScale()
         textCurrent?.textSize = BASE_CURRENT_SP * eff
         textNext?.textSize = BASE_NEXT_SP * eff
+        textPrev?.textSize = BASE_NEXT_SP * eff
+        // 竖条高度跟一行字走：字号变了不重算，它会和当前句错位
+        accentBar?.let { v ->
+            (v.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                lp.height = (BASE_CURRENT_SP * eff * density * 1.55f).roundToInt()
+                v.layoutParams = lp
+            }
+        }
         textMeta?.textSize = BASE_META_SP * eff.coerceAtMost(1.4f)
         textRemain?.textSize = BASE_META_SP * eff.coerceAtMost(1.4f)
         // 控制条上的百分比显示的是「手动倍率」（A± 的值），尺寸带来的缩放不混进来，免得看不懂
@@ -303,7 +328,13 @@ class LyricOverlayController(context: Context) {
             ((nextText.length + perLine - 1) / perLine).coerceIn(1, 2)
         }
         val nextH = nextLines * BASE_NEXT_SP * eff * density * 1.4f
-        cur.maxLines = ((avail - nextH) / lineH).toInt().coerceIn(1, 12)
+        // 上一句占一行，显示时同样要从可用高度里扣
+        val prevH = if (textPrev?.visibility == View.VISIBLE) {
+            BASE_NEXT_SP * eff * density * 1.4f
+        } else {
+            0f
+        }
+        cur.maxLines = ((avail - nextH - prevH) / lineH).toInt().coerceIn(1, 12)
     }
 
     private fun controlsVisible(): Boolean = controlsBox?.visibility == View.VISIBLE
@@ -457,9 +488,29 @@ class LyricOverlayController(context: Context) {
      * 用「上亮下暗」的渐变 + 圆角，才像一块压在桌面上的玻璃。
      */
     private fun frameColors(): IntArray = if (darkTheme) {
-        intArrayOf(0xF01F1F24.toInt(), 0xE616161A.toInt())
+        intArrayOf(
+            mixArgb(0xF01F1F24.toInt(), accentColor, 0.10f),
+            mixArgb(0xE616161A.toInt(), accentColor, 0.06f),
+        )
     } else {
-        intArrayOf(0xFAFFFFFF.toInt(), 0xF1EFF1F5.toInt())
+        intArrayOf(
+            mixArgb(0xFAFFFFFF.toInt(), accentColor, 0.05f),
+            mixArgb(0xF1EFF1F5.toInt(), accentColor, 0.03f),
+        )
+    }
+
+    /**
+     * 底色里掺一点主题色：参考图那种「紫玻璃」不是纯灰底，
+     * 但比例必须很低（深色 6–10% / 浅色 3–5%），否则整块会变成彩色塑料。
+     */
+    private fun mixArgb(base: Int, accent: Int, ratio: Float): Int {
+        val r = (android.graphics.Color.red(base) * (1 - ratio) +
+            android.graphics.Color.red(accent) * ratio).toInt()
+        val g = (android.graphics.Color.green(base) * (1 - ratio) +
+            android.graphics.Color.green(accent) * ratio).toInt()
+        val b = (android.graphics.Color.blue(base) * (1 - ratio) +
+            android.graphics.Color.blue(accent) * ratio).toInt()
+        return android.graphics.Color.argb(android.graphics.Color.alpha(base), r, g, b)
     }
 
     private fun ballColors(): IntArray = if (darkTheme) {
@@ -482,6 +533,11 @@ class LyricOverlayController(context: Context) {
         tintIcons.forEach { it.setColorFilter(textControlColor(), PorterDuff.Mode.SRC_IN) }
         tintPrimaryIcons.forEach { it.setColorFilter(textPrimaryColor(), PorterDuff.Mode.SRC_IN) }
         tintFaint.forEach { it.setTextColor(textFaintColor()) }
+        // 强调条跟着主题色走；换强调色时不需要重建视图
+        accentBar?.background = GradientDrawable().apply {
+            cornerRadius = dp(2).toFloat()
+            setColor(accentColor)
+        }
         textMeta?.setTextColor(textSecondaryColor())
         textRemain?.setTextColor(textSecondaryColor())
         progressTrack?.background = GradientDrawable().apply {
@@ -494,13 +550,20 @@ class LyricOverlayController(context: Context) {
     /**
      * 每次播放进度 tick（~400ms）调用；句子没变就不动文字，只更新「还剩几秒」与进度条。
      */
-    fun update(script: ParsedScript?, positionMs: Long, fallbackTitle: String?) {
+    fun update(
+        script: ParsedScript?,
+        positionMs: Long,
+        fallbackTitle: String?,
+        durationMs: Long = 0L,
+    ) {
         lastScript = script
         lastPos = positionMs
         lastTitle = fallbackTitle
+        lastDuration = durationMs
         checkScreenChanged()
         val cur = textCurrent ?: return
         val next = textNext ?: return
+        val prev = textPrev
         val lines = script?.timedLines.orEmpty()
         if (lines.isEmpty()) {
             // 无时间轴：曲名 + 一句说明（以前只显示曲名，看着像「台本丢了」）
@@ -522,8 +585,10 @@ class LyricOverlayController(context: Context) {
                         applyTextMetrics()
                     }
                 }
+                prev?.visibility = View.GONE
                 showMeta(null)
             }
+            setTime(positionMs, durationMs, null)
             setProgress(null)
             return
         }
@@ -544,11 +609,44 @@ class LyricOverlayController(context: Context) {
                 next.visibility = View.VISIBLE
                 next.text = following
             }
+            // 上一句：只有存在时才亮出来，第一句之前不占位
+            val above = lines.getOrNull(i - 1)?.text
+            if (prev != null) {
+                if (above.isNullOrBlank()) {
+                    prev.visibility = View.GONE
+                } else {
+                    prev.visibility = View.VISIBLE
+                    prev.text = above
+                }
+            }
             showMeta(script?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle)
             applyTextMetrics()
         }
-        setRemain(OverlayGeometry.remainingSec(positionMs, endMs))
+        setTime(positionMs, durationMs, endMs)
         setProgress(OverlayGeometry.lineProgress(positionMs, line.startMs, endMs))
+    }
+
+    /** 00:23 / 04:12；总时长未知时退回「还剩 N 秒」。 */
+    private fun setTime(positionMs: Long, durationMs: Long, endMs: Long?) {
+        if (durationMs > 0L) {
+            setRemainText(clock(positionMs) + " / " + clock(durationMs))
+        } else {
+            setRemainText(
+                endMs?.let {
+                    appContext.getString(
+                        R.string.lyric_remaining,
+                        OverlayGeometry.remainingSec(positionMs, it),
+                    )
+                },
+            )
+        }
+    }
+
+    private fun clock(ms: Long): String {
+        val total = (ms.coerceAtLeast(0L) / 1000L)
+        val m = total / 60
+        val sec = total % 60
+        return "%d:%02d".format(m, sec)
     }
 
     /**
@@ -588,14 +686,10 @@ class LyricOverlayController(context: Context) {
         refreshMetaVisibility()
     }
 
-    /** 剩余秒数：只在显示值变化时才改文字（每 tick 都改会白掉一帧布局）。 */
-    private fun setRemain(sec: Long?) {
+    /** 右上角的时间文本：只在显示值变化时才改（每 tick 都改会白掉一帧布局）。 */
+    private fun setRemainText(text: String?) {
         val v = textRemain ?: return
-        val want = if (sec == null) {
-            ""
-        } else {
-            appContext.getString(R.string.lyric_remaining, sec)
-        }
+        val want = text.orEmpty()
         if (v.text?.toString() != want) v.text = want
         refreshMetaVisibility()
     }
@@ -683,7 +777,7 @@ class LyricOverlayController(context: Context) {
         applyTextScale()
         // 展开后立刻重放一次文本：收起期间 update 写进的是同一个 TextView，但确保行号状态一致
         lastShownLine = -2
-        update(lastScript, lastPos, lastTitle)
+        update(lastScript, lastPos, lastTitle, lastDuration)
     }
 
     // ---------- 展开态视图 ----------
@@ -693,7 +787,7 @@ class LyricOverlayController(context: Context) {
         val ctx = appContext
         val bg = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, frameColors()).apply {
             // 16dp 圆角：和 App 内卡片同一档；没有描边（全站规则），靠渐变分层
-            cornerRadius = dp(16).toFloat()
+            cornerRadius = dp(20).toFloat()
         }
         frameBg = bg
         val eff = effectiveScale()
@@ -725,7 +819,38 @@ class LyricOverlayController(context: Context) {
         tintPrimary.add(current)
         tintSecondary.add(next)
 
-        // ---- 顶部小标：曲名（左）+ 剩余秒（右） ----
+        // 上一句：比下一句还淡一档，只做「上文」提示，不抢当前句
+        val prev = TextView(ctx).apply {
+            textSize = BASE_NEXT_SP * eff
+            setTextColor(textFaintColor())
+            letterSpacing = 0.01f
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            visibility = View.GONE
+        }
+        textPrev = prev
+        tintFaint.add(prev)
+
+        // 当前句左侧的主色竖条：高度跟着一行字走，字号变了由 applyTextScale 重算
+        val bar = View(ctx).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(2).toFloat()
+                setColor(accentColor)
+            }
+        }
+        accentBar = bar
+        val barH = (BASE_CURRENT_SP * eff * density * 1.55f).roundToInt()
+        val currentRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP
+            addView(
+                bar,
+                LinearLayout.LayoutParams(dp(3), barH).apply { rightMargin = dp(10) },
+            )
+            addView(current, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+
+        // ---- 顶部小标：曲名（左）+ 时间（右）+ 关闭（最右） ----
         val meta = TextView(ctx).apply {
             textSize = BASE_META_SP * eff.coerceAtMost(1.4f)
             setTextColor(textSecondaryColor())
@@ -742,6 +867,17 @@ class LyricOverlayController(context: Context) {
         }
         textMeta = meta
         textRemain = remain
+        // 关闭挪到卡片右上角（参考图里 × 就在这一行的末端），控制条只留「回 App / 缩为球」
+        val closeTop = ImageView(ctx).apply {
+            setImageResource(R.drawable.ic_lyric_close)
+            contentDescription = "关闭桌面歌词"
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(7), dp(7), dp(0), dp(7))
+            setColorFilter(textControlColor(), PorterDuff.Mode.SRC_IN)
+            isClickable = true
+            setOnClickListener { closeFromOverlay() }
+        }
+        tintIcons.add(closeTop)
         val metaLine = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -750,14 +886,28 @@ class LyricOverlayController(context: Context) {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ))
+            addView(closeTop, LinearLayout.LayoutParams(dp(30), dp(28)))
             visibility = View.GONE
         }
         metaRow = metaLine
 
+        // 三段式：上一句（淡） / 当前句（亮 + 主色竖条） / 下一句（次）
+        // 三行作为一个整体垂直居中；让当前句撑满会把下一句顶到卡片底边，中间空一大块。
         val texts = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            addView(current)
-            addView(next)
+            gravity = Gravity.CENTER_VERTICAL
+            addView(prev, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ))
+            addView(currentRow, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ))
+            addView(next, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ))
         }
 
         // ---- 控制条：两行，窄窗口也塞得下 ----

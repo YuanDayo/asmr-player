@@ -75,7 +75,7 @@ data class AppSettings(
     /** 台本悬浮窗宽度（dp）：桌面右下角手柄拖拽缩放后持久化。 */
     val lyricWidth: Float = 240f,
     /** 台本悬浮窗正文区高度（dp），不含展开后的控制条。 */
-    val lyricHeight: Float = 96f,
+    val lyricHeight: Float = 136f,
     /** 台本悬浮窗是否收成了桌面上的悬浮球。 */
     val lyricCollapsed: Boolean = false,
     /**
@@ -253,7 +253,7 @@ class SettingsStore(private val context: Context) {
             lyricOverlay = p[Keys.LYRIC_OVERLAY] ?: false,
             lyricScale = p[Keys.LYRIC_SCALE] ?: 1.0f,
             lyricWidth = p[Keys.LYRIC_WIDTH] ?: 240f,
-            lyricHeight = p[Keys.LYRIC_HEIGHT] ?: 96f,
+            lyricHeight = p[Keys.LYRIC_HEIGHT] ?: 136f,
             lyricCollapsed = p[Keys.LYRIC_COLLAPSED] ?: false,
             lyricPosX = p[Keys.LYRIC_POS_X] ?: -1,
             lyricPosY = p[Keys.LYRIC_POS_Y] ?: -1,

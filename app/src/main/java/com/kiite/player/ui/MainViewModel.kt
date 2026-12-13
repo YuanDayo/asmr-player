@@ -1922,7 +1922,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             combine(_settings, playback.player) { s, p -> s to p.hasMedia }
                 .collect { (s, hasMedia) ->
-                    lyricOverlay.setAppearance(isDarkTheme(s), s.skinStyle)
+                    lyricOverlay.setAppearance(isDarkTheme(s), s.skinStyle, s.accentColor)
                     lyricOverlay.setSize(s.lyricWidth, s.lyricHeight)
                     lyricOverlay.setScale(s.lyricScale)
                     lyricOverlay.setCollapsed(s.lyricCollapsed)
@@ -1968,9 +1968,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch {
-            combine(scripts.script, playback.player) { s, p -> s.parsed to p.positionMs }
-                .collect { (parsed, pos) ->
-                    lyricOverlay.update(parsed, pos, playback.currentTrack.value?.baseName)
+            // 整个 PlayerState 带进来：浮窗右上角要显示「00:23 / 04:12」，光有 position 不够
+            combine(scripts.script, playback.player) { s, p -> s.parsed to p }
+                .collect { (parsed, state) ->
+                    lyricOverlay.update(
+                        parsed,
+                        state.positionMs,
+                        playback.currentTrack.value?.baseName,
+                        state.durationMs,
+                    )
                 }
         }
         viewModelScope.launch {
