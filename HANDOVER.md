@@ -584,3 +584,13 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 - 桌面歌词：控制条回 App / 缩球 / 关闭 改 ImageView 图标（VectorDrawable ic_lyric_*），圆角 14→16，控制区 56→66dp。
 - 下载管理：状态圆点条、EmptyState 空态、保存目录可用空间（沿路径上溯找存在目录）、解压并入库升为 PrimaryAction。
 
+
+## 2.6.2-beta6：主题跟随封面 + 歌词窗口
+
+- 主题色：MainViewModel.coverAccent（currentCover 采样，IO 线程），MainActivity 透传 AsmrTheme(coverAccent)；Theme.toneForCover 夹明度/饱和度 + onPrimary 黑或白；明快皮肤走 secondaryContainer。
+- 设置项 themeFromCover（默认 true），外观页「主题色跟随封面」。
+- 桌面歌词：三段式（prev/current+accent 竖条/next），顶行曲名 + pos/dur + ×，底色掺 accent 渐变、20dp 圆角，手柄换矢量图标。
+- 播放页：卡上沿 24dp 顶角 + 112dp 竖向渐变（PlayerDim.seamFade）替代恒定透明度矩形。
+- 弹层：contentWindowInsets=0 + 内容 navigationBarsPadding；标题 top/bottom 12dp、左右 24dp、SemiBold。
+- 教训：PowerShell -replace 写文件会把整份 Kotlin 合成一行（-NoNewline + 数组），改代码只用 Edit 工具。
+
