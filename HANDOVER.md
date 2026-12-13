@@ -608,3 +608,9 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
   改为与卡片同色同 alpha，并按卡片顶角圆角路径裁剪，避免方角色块。
 - 教训：PowerShell `Set-Content -NoNewline` 传数组会把整份文件压成一行（Theme.kt 曾这样坏过，
   靠 `git checkout` 救回）；批量改源码一律走 Edit 或 `[System.IO.File]::WriteAllText`。
+
+## 2.6.2 正式版（2026-12-13）—— 从 beta7 收口
+
+- 桌面歌词默认态改为「只显示歌词」：`lyricLyricsOnly` 默认 true；单击在纯歌词 ⇄ 完整卡片之间两态循环。
+- 删掉桌面歌词底部进度横线（`progressTrack` 不再建、不再上屏，`setProgress()` 因引用为 null 直接返回）。
+- 正式版 CHANGELOG 按 RELEASE-SPEC 2.4 只写最终变化，不引用 beta 段落；version.json 升到 2.6.2 / 102 并回填 CI 包 sha256。

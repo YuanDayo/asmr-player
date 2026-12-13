@@ -1031,16 +1031,13 @@ class LyricOverlayController(context: Context) {
             )
         }
 
-        // ---- 底部细进度条：一句话内的进度，比「还剩几秒」更直观 ----
-        val track = FrameLayout(ctx).apply {
-            visibility = View.GONE
-            background = GradientDrawable().apply {
-                cornerRadius = dp(1).toFloat()
-                setColor(trackColor())
-            }
-        }
-        val fill = View(ctx).apply { background = barDrawable() }
-        track.addView(fill, FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT))
+        // ---- 底部细进度条：已按用户要求去掉 ----
+        //
+        // 这条线压在纯歌词/卡片下沿，和文字抢注意力；缺的进度信息已经在顶行的
+        // 「位置 / 总时长」里。保留对象的空实现没意义，这里干脆不建、不上屏，
+        // setProgress() 因 progressTrack 为 null 会直接返回。
+        val track: View? = null
+        val fill: View? = null
         progressTrack = track
         progressFill = fill
 
@@ -1061,11 +1058,6 @@ class LyricOverlayController(context: Context) {
             addView(column, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT,
-            ))
-            addView(track, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                dp(PROGRESS_DP),
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
             ))
             addView(handle, FrameLayout.LayoutParams(dp(HANDLE_DP), dp(HANDLE_DP), Gravity.BOTTOM or Gravity.END))
         }
@@ -1157,9 +1149,16 @@ class LyricOverlayController(context: Context) {
             override fun onDown(e: MotionEvent): Boolean = true
 
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                // 纯歌词模式下没有控制条，单击就是「退出纯歌词」，否则没法切回来
+                // 三态循环：纯歌词 →（点）完整卡片 + 控制条 →（点）收起控制条 →（点）回纯歌词。
+                // 纯歌词是默认态，所以「点一下」首先是「把其它东西叫出来」。
                 if (lyricsOnly) {
+                    // applyChrome 退出纯歌词时会把控制条一起亮出来
                     onLyricsOnlyToggle?.invoke(false)
+                    return true
+                }
+                // 完整态再点一下：直接回纯歌词（不再分「先收控制条」那一档，两态循环更好理解）
+                if (controlsBox?.visibility == View.VISIBLE) {
+                    onLyricsOnlyToggle?.invoke(true)
                     return true
                 }
                 toggleControls()

@@ -1,8 +1,8 @@
 {
-  "version": "2.6.1",
-  "versionCode": 94,
-  "notes": "桌面歌词浮窗可拖动贴边；收听统计分日周月总；定时停止能自己填时长；各页面按钮统一成一套。",
+  "version": "2.6.2",
+  "versionCode": 102,
+  "notes": "播放页玻璃与封面色连成一套；作品详情重做；桌面歌词可只留歌词；界面去掉描边、字号间距统一。",
   "url": "https://github.com/YuanDayo/asmr-player/releases",
-  "apkUrl": "https://github.com/YuanDayo/asmr-player/releases/download/v2.6.1/com.kiite.player-2.6.1.apk",
-  "sha256": "35e4b4096e5c1f53930ba1779b1f3098549dd8ee1f44bb91bb0e1e69ba9404bc"
+  "apkUrl": "https://github.com/YuanDayo/asmr-player/releases/download/v2.6.2/com.kiite.player-2.6.2.apk",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
 }

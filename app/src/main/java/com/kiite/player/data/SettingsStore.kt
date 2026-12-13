@@ -69,7 +69,7 @@ data class AppSettings(
     /** 主题色跟随当前播放作品的封面（播放页、控件、强调色一起变）。 */
     val themeFromCover: Boolean = true,
     /** 桌面歌词的「只显示歌词」模式：隐去曲名、时间、控制条和底板。 */
-    val lyricLyricsOnly: Boolean = false,
+    val lyricLyricsOnly: Boolean = true,
     /** 隐藏 R18（成人向）作品：从曲库列表过滤；明确筛选「成人」时仍显示。 */
     val hideR18: Boolean = true,
     /** 台本悬浮窗（桌面歌词）：播放时在桌面悬浮显示当前台本行。 */
@@ -256,7 +256,7 @@ class SettingsStore(private val context: Context) {
             reduceTransparency = p[Keys.REDUCE_TRANSPARENCY] ?: false,
             simplifiedMotion = p[Keys.SIMPLIFIED_MOTION] ?: false,
         themeFromCover = p[Keys.THEME_FROM_COVER] ?: true,
-        lyricLyricsOnly = p[Keys.LYRIC_LYRICS_ONLY] ?: false,
+        lyricLyricsOnly = p[Keys.LYRIC_LYRICS_ONLY] ?: true,
             hideR18 = p[Keys.HIDE_R18] ?: true,
             lyricOverlay = p[Keys.LYRIC_OVERLAY] ?: false,
             lyricScale = p[Keys.LYRIC_SCALE] ?: 1.0f,
