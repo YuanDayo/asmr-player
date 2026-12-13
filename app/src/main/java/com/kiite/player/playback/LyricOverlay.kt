@@ -100,6 +100,8 @@ class LyricOverlayController(context: Context) {
     private val tintFaint = ArrayList<TextView>()
     /** 控制条上的图标按钮：ImageView 不能改文字色，只能刷 colorFilter。 */
     private val tintIcons = ArrayList<ImageView>()
+    /** 用主色（不是控制色）的图标：悬浮球上的音符。 */
+    private val tintPrimaryIcons = ArrayList<ImageView>()
 
     private var darkTheme: Boolean = true
 
@@ -441,33 +443,44 @@ class LyricOverlayController(context: Context) {
 
     // ---------- 外观（深浅色） ----------
 
-    private fun bgColor(): Int = if (darkTheme) 0xD91C1C1E.toInt() else 0xF2F7F8FA.toInt()
-    private fun strokeColor(): Int = if (darkTheme) 0x33FFFFFF else 0x1F000000
-    private fun ballStrokeColor(): Int = if (darkTheme) 0x44FFFFFF else 0x29000000
     private fun textPrimaryColor(): Int = if (darkTheme) 0xFFFFFFFF.toInt() else 0xFF1B1C1E.toInt()
     private fun textSecondaryColor(): Int = if (darkTheme) 0x99FFFFFF.toInt() else 0x991B1C1E.toInt()
     private fun textControlColor(): Int = if (darkTheme) 0xCCFFFFFF.toInt() else 0xCC1B1C1E.toInt()
     private fun textFaintColor(): Int = if (darkTheme) 0x66FFFFFF else 0x661B1C1E
-    private fun trackColor(): Int = if (darkTheme) 0x26FFFFFF else 0x14000000
+    private fun trackColor(): Int = if (darkTheme) 0x1AFFFFFF else 0x0D000000
+
+    /**
+     * 底板：上下两档色做极浅的渐变、不画描边。
+     *
+     * 参考了开源悬浮歌词（tcrrry/desktop-lyrics、mx-music）的同一结论：
+     * 桌面上没有可模糊的背景源，**边框 + 纯色**只会显得像系统弹窗；
+     * 用「上亮下暗」的渐变 + 圆角，才像一块压在桌面上的玻璃。
+     */
+    private fun frameColors(): IntArray = if (darkTheme) {
+        intArrayOf(0xF01F1F24.toInt(), 0xE616161A.toInt())
+    } else {
+        intArrayOf(0xFAFFFFFF.toInt(), 0xF1EFF1F5.toInt())
+    }
+
+    private fun ballColors(): IntArray = if (darkTheme) {
+        intArrayOf(0xF02A2A30.toInt(), 0xE61C1C21.toInt())
+    } else {
+        intArrayOf(0xFAFFFFFF.toInt(), 0xF1EDEFF3.toInt())
+    }
 
     private fun barDrawable(): GradientDrawable = GradientDrawable().apply {
         cornerRadius = dp(1).toFloat()
-        setColor(if (darkTheme) 0xB3FFFFFF.toInt() else 0xB31B1C1E.toInt())
+        setColor(if (darkTheme) 0xE6FFFFFF.toInt() else 0xCC1B1C1E.toInt())
     }
 
     private fun applyAppearance() {
-        frameBg?.let {
-            it.setColor(bgColor())
-            it.setStroke(dp(1), strokeColor())
-        }
-        ballBg?.let {
-            it.setColor(bgColor())
-            it.setStroke(dp(1), ballStrokeColor())
-        }
+        frameBg?.let { it.colors = frameColors() }
+        ballBg?.let { it.colors = ballColors() }
         tintPrimary.forEach { it.setTextColor(textPrimaryColor()) }
         tintSecondary.forEach { it.setTextColor(textSecondaryColor()) }
         tintControl.forEach { it.setTextColor(textControlColor()) }
         tintIcons.forEach { it.setColorFilter(textControlColor(), PorterDuff.Mode.SRC_IN) }
+        tintPrimaryIcons.forEach { it.setColorFilter(textPrimaryColor(), PorterDuff.Mode.SRC_IN) }
         tintFaint.forEach { it.setTextColor(textFaintColor()) }
         textMeta?.setTextColor(textSecondaryColor())
         textRemain?.setTextColor(textSecondaryColor())
@@ -522,6 +535,7 @@ class LyricOverlayController(context: Context) {
         if (i != lastShownLine) {
             lastShownLine = i
             cur.text = line.text
+            animateLineChange(cur)
             val following = lines.getOrNull(i + 1)?.text
             val showNext = !following.isNullOrBlank()
             if (!showNext) {
@@ -537,8 +551,20 @@ class LyricOverlayController(context: Context) {
         setProgress(OverlayGeometry.lineProgress(positionMs, line.startMs, endMs))
     }
 
-    /** 最后一个 startMs <= positionMs 的行号（与播放页 TimedIndex 同逻辑）。 */
-    private fun indexOf(lines: List<com.kiite.player.core.TimedLine>, positionMs: Long): Int {
+    /**
+     * 换句时轻微上移淡入。
+     *
+     * 桌面上这块浮窗是唯一会自己变字的界面，硬切换时用户常常刚好没看，
+     * 一点位移（4dp / 180ms）能让余光捕捉到「换了一句」，又不至于晃眼。
+     */
+    private fun animateLineChange(v: View) {
+        v.animate().cancel()
+        v.alpha = 0.35f
+        v.translationY = dp(4).toFloat()
+        v.animate().alpha(1f).translationY(0f).setDuration(180L).start()
+    }
+
+    /** 最后一个 startMs <= positionMs 的行号（与播放页 TimedIndex 同逻辑）。 */    private fun indexOf(lines: List<com.kiite.player.core.TimedLine>, positionMs: Long): Int {
         var lo = 0
         var hi = lines.size - 1
         var ans = 0
@@ -665,26 +691,28 @@ class LyricOverlayController(context: Context) {
     @SuppressLint("ClickableViewAccessibility")
     private fun buildExpanded(): FrameLayout {
         val ctx = appContext
-        val bg = GradientDrawable().apply {
-            // 16dp 圆角：和 App 内卡片（Radius.lg）同一档，浮窗才不会像另一个软件
+        val bg = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, frameColors()).apply {
+            // 16dp 圆角：和 App 内卡片同一档；没有描边（全站规则），靠渐变分层
             cornerRadius = dp(16).toFloat()
-            setColor(bgColor())
-            setStroke(dp(1), strokeColor())
         }
         frameBg = bg
         val eff = effectiveScale()
         val current = TextView(ctx).apply {
             textSize = BASE_CURRENT_SP * eff
             setTextColor(textPrimaryColor())
+            // 主句用中等字重：桌面上字少，靠字重而不是加大字号来分层
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            letterSpacing = 0.01f
             // 不锁单行：宽度窄了就自动折行，行数上限由 applyTextMetrics 按高度算
             isSingleLine = false
             maxLines = 4
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setLineSpacing(0f, 1.15f)
+            setLineSpacing(0f, 1.2f)
         }
         val next = TextView(ctx).apply {
             textSize = BASE_NEXT_SP * eff
             setTextColor(textSecondaryColor())
+            letterSpacing = 0.01f
             isSingleLine = false
             // 下一句也允许折到两行：长句子不会被一刀切在一行里
             maxLines = 2
@@ -701,12 +729,14 @@ class LyricOverlayController(context: Context) {
         val meta = TextView(ctx).apply {
             textSize = BASE_META_SP * eff.coerceAtMost(1.4f)
             setTextColor(textSecondaryColor())
+            letterSpacing = 0.06f
             isSingleLine = true
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         val remain = TextView(ctx).apply {
             textSize = BASE_META_SP * eff.coerceAtMost(1.4f)
             setTextColor(textSecondaryColor())
+            letterSpacing = 0.06f
             isSingleLine = true
             setPadding(dp(8), 0, 0, 0)
         }
@@ -804,16 +834,16 @@ class LyricOverlayController(context: Context) {
         progressTrack = track
         progressFill = fill
 
-        // ---- 右下角缩放手柄 ----
-        val handle = TextView(ctx).apply {
-            text = "◢"
-            textSize = 11f
-            setTextColor(textFaintColor())
-            gravity = Gravity.BOTTOM or Gravity.END
-            this.setPadding(0, 0, dp(3), 0)
+        // ---- 右下角缩放手柄：图标，不用「◢」字符（字形在不同厂商字体里粗细不一）----
+        val handle = ImageView(ctx).apply {
+            setImageResource(R.drawable.ic_lyric_resize)
+            contentDescription = "拖动缩放"
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            this.setPadding(dp(4), dp(4), dp(3), dp(3))
+            setColorFilter(textFaintColor(), PorterDuff.Mode.SRC_IN)
         }
         installResizeTouch(handle)
-        tintFaint.add(handle)
+        tintIcons.add(handle)
 
         val frame = FrameLayout(ctx).apply {
             background = bg
@@ -839,20 +869,19 @@ class LyricOverlayController(context: Context) {
     @SuppressLint("ClickableViewAccessibility")
     private fun buildBall(): View {
         val ctx = appContext
-        val bg = GradientDrawable().apply {
+        val bg = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, ballColors()).apply {
             shape = GradientDrawable.OVAL
-            setColor(bgColor())
-            setStroke(dp(1), ballStrokeColor())
         }
         ballBg = bg
-        val dot = TextView(ctx).apply {
-            text = "词"
-            textSize = 15f
-            gravity = Gravity.CENTER
-            setTextColor(textPrimaryColor())
+        val dot = ImageView(ctx).apply {
+            setImageResource(R.drawable.ic_lyric_note)
+            contentDescription = "桌面歌词"
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setColorFilter(textPrimaryColor(), PorterDuff.Mode.SRC_IN)
             background = bg
         }
-        tintPrimary.add(dot)
+        tintPrimaryIcons.add(dot)
         var downX = 0f
         var downY = 0f
         var baseX = 0
