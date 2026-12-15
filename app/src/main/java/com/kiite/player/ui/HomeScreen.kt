@@ -82,6 +82,7 @@ import com.kiite.player.ui.theme.LocalTabReselect
 import com.kiite.player.ui.theme.LocalTopBarMetrics
 import com.kiite.player.ui.theme.Radius
 import com.kiite.player.ui.theme.Spacing
+import com.kiite.player.ui.theme.Stroke
 import com.kiite.player.ui.theme.pagePushIn
 import com.kiite.player.ui.theme.pagePushOut
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
@@ -111,6 +112,11 @@ fun HomeScreen(
     val history by vm.history.collectAsStateWithLifecycle()
     val restoredWorks by vm.restoredWorks.collectAsStateWithLifecycle()
     val purchases by vm.purchases.collectAsStateWithLifecycle()
+    val ignoredScripts by vm.ignoredScriptTracks.collectAsStateWithLifecycle()
+    val scriptUi by vm.script.collectAsStateWithLifecycle()
+    val currentTrack by vm.currentTrack.collectAsStateWithLifecycle()
+    var scriptWizardOpen by remember { mutableStateOf(false) }
+    var confirmExport by remember { mutableStateOf(false) }
     // 首页内的二级页（整屏盖上来，返回键回首页）：
     // 历史 / 统计 / 已购作品都属于「首页这一支」，不值得单独占一个底部标签。
     var subPage by remember { mutableStateOf<HomeSubPage?>(null) }
@@ -175,6 +181,30 @@ fun HomeScreen(
 
     BackHandler(enabled = subPage != null) { subPage = null }
 
+    if (confirmExport) {
+        BackupExportConfirmDialog(
+            onDismiss = { confirmExport = false },
+            onConfirm = {
+                confirmExport = false
+                exportLauncher.launch("kiite-backup.json")
+            },
+        )
+    }
+
+    // 状态条点进来的台本匹配向导：未匹配列表 → 候选项 → 采用 / 套用 / 忽略
+    if (scriptWizardOpen) {
+        ScriptReportDialog(
+            vm = vm,
+            projects = scan?.projects.orEmpty(),
+            tracksOf = { vm.tracksOfProject(it) },
+            onPickTrack = {
+                scriptWizardOpen = false
+                onOpenLibrary()
+            },
+            onDismiss = { scriptWizardOpen = false },
+        )
+    }
+
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -195,6 +225,63 @@ fun HomeScreen(
                 )
             }
 
+            // 扫描 / 匹配状态条：替代原来一闪而过的「扫描完成」Toast，未匹配数是可点的
+            val matchedCount = scan?.tracks?.count { it.hasScript } ?: 0
+            val unmatchedCount = scan?.tracks?.count { !it.hasScript && it.path !in ignoredScripts } ?: 0
+            if (unmatchedCount > 0) {
+                item(key = "scan-status") {
+                    TapCard(onClick = { scriptWizardOpen = true }) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.gap10),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    (scan?.tracks?.size ?: 0).toString() + " 首音频 · " +
+                                        matchedCount + " 已匹配",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "还有 " + unmatchedCount + " 首未匹配台本",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                "去匹配",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 首屏主角：继续收听那一张（封面 / 进度 / 当前台本句预览）
+            item(key = "recent") {
+                RecentCard(
+                    record = recent,
+                    available = recentAvailable,
+                    cover = recent?.let { coverOf(vm, scan, it) },
+                    // 只有最近那集正是当前载入的曲目时才有「现在的台本」
+                    sentence = recent?.let { r ->
+                        if (currentTrack?.path == r.trackPath) {
+                            com.kiite.player.domain.ScriptStatus.currentLineText(scriptUi.parsed, r.positionMs)
+                        } else {
+                            null
+                        }
+                    },
+                    onContinue = { recent?.let { vm.continueFromHistory(it) } },
+                    onMore = { subPage = HomeSubPage.HISTORY },
+                )
+            }
+
+            // 四个本地快捷入口压成一行横向胶囊，不再和主角卡抢同一档视觉权重
             item(key = "quick") {
                 QuickActions(
                     // 最近播放 = 一集一集接着听，落点是播放历史，而不是「曲库换了排序」
@@ -210,42 +297,37 @@ fun HomeScreen(
             }
 
             item(key = "sources") {
-                // 两个「去站里搜」的入口：DLsite（已购/在线）与 asmr.one（免费站）。
-                // 它们不是曲库里的分类，而是「在线内容从哪来」，所以单独占一行，
-                // 排在快捷入口之后、最近在听之前。
+                // DLsite 与 asmr.one 合并成「发现与下载」区域，降权为列表行而不是大卡
                 SourcesSection(
                     onOpenDlsite = { openLibraryWith(LibraryIntent(source = "dlsite", resetFilters = true)) },
                     onOpenAsmrOne = { openLibraryWith(LibraryIntent(source = "asmrone", resetFilters = true)) },
                 )
             }
 
-            item(key = "recent") {
-                RecentCard(
-                    record = recent,
-                    available = recentAvailable,
-                    cover = recent?.let { coverOf(vm, scan, it) },
-                    onContinue = { recent?.let { vm.continueFromHistory(it) } },
-                    onMore = { subPage = HomeSubPage.HISTORY },
-                )
-            }
-
+            // 累计收听 / 收听时长缩成一行克制统计，点击进统计页
             item(key = "stats") {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.itemGap),
-                ) {
-                    HomeStatCard(
-                        title = "累计收听",
-                        value = listenedProjects.toString() + " 部",
-                        modifier = Modifier.weight(1f),
-                        onClick = { subPage = HomeSubPage.STATS },
-                    )
-                    HomeStatCard(
-                        title = "收听时长",
-                        value = HistoryMath.formatDuration(history.totalListenedMs),
-                        modifier = Modifier.weight(1f),
-                        onClick = { subPage = HomeSubPage.STATS },
-                    )
+                TapCard(onClick = { subPage = HomeSubPage.STATS }) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.gap10),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "累计收听 " + listenedProjects + " 部 · 收听时长 " +
+                                HistoryMath.formatDuration(history.totalListenedMs) +
+                                " · 今日 " + todayMinutes + "/" + goal + " 分",
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowForward,
+                            "查看统计",
+                            Modifier.size(IconSize.sm),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 
@@ -451,7 +533,7 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { exportLauncher.launch("kiite-backup.json") }) { Text("导出") }
+                            TextButton(onClick = { confirmExport = true }) { Text("导出") }
                             TextButton(onClick = {
                                     importLauncher.launch(
                                         arrayOf("application/json", "text/plain", "application/octet-stream"),
@@ -588,35 +670,37 @@ private fun QuickActions(
     onMostPlayed: () -> Unit,
     onShuffle: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.itemGap)) {
+    // 一行四格的横向胶囊：图标 + 小字，和首屏主角卡拉开层级
+    AsmrCard {
         Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.itemGap),
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.xs, vertical = Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            QuickAction("最近播放", Icons.Default.History, Modifier.weight(1f), onRecent)
-            QuickAction("最近添加", Icons.AutoMirrored.Filled.PlaylistAdd, Modifier.weight(1f), onRecentAdded)
-        }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.itemGap),
-        ) {
-            QuickAction("最常播放", Icons.Default.TrendingUp, Modifier.weight(1f), onMostPlayed)
-            QuickAction("随机播放", Icons.Default.Shuffle, Modifier.weight(1f), onShuffle)
+            QuickPill("最近播放", Icons.Default.History, Modifier.weight(1f), onRecent)
+            QuickPill("最近添加", Icons.AutoMirrored.Filled.PlaylistAdd, Modifier.weight(1f), onRecentAdded)
+            QuickPill("最常播放", Icons.Default.TrendingUp, Modifier.weight(1f), onMostPlayed)
+            QuickPill("随机", Icons.Default.Shuffle, Modifier.weight(1f), onShuffle)
         }
     }
 }
 
 @Composable
-private fun QuickAction(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
-    TapCard(onClick = onClick, modifier = modifier) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.lg),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, null, Modifier.size(IconSize.md), tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(Spacing.sm))
-            Text(label, style = MaterialTheme.typography.titleSmall)
-        }
+private fun QuickPill(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier
+            .clip(asmrShape(Radius.pill))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = Spacing.xs),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, Modifier.size(IconSize.md), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.height(Spacing.xxs))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
     }
 }
 
@@ -629,27 +713,55 @@ private fun QuickAction(label: String, icon: ImageVector, modifier: Modifier, on
  */
 @Composable
 private fun SourcesSection(onOpenDlsite: () -> Unit, onOpenAsmrOne: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.itemGap),
-    ) {
-        SourceCard("DLsite", "已购 · 在线", Icons.Default.ShoppingBag, Modifier.weight(1f), onOpenDlsite)
-        SourceCard("asmr.one", "免费资源站", Icons.Default.CloudDownload, Modifier.weight(1f), onOpenAsmrOne)
+    AsmrCard {
+        Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.sm)) {
+            Row(
+                Modifier.padding(horizontal = Spacing.xs, vertical = Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Default.CloudDownload,
+                    null,
+                    Modifier.size(IconSize.sm),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(Spacing.xs))
+                Text(
+                    "发现与下载",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            SourceRow(
+                title = "DLsite",
+                subtitle = "已购作品 · 在线搜索",
+                icon = Icons.Default.ShoppingBag,
+                onClick = onOpenDlsite,
+            )
+            SourceRow(
+                title = "asmr.one",
+                subtitle = "免费资源站 · 在线搜索",
+                icon = Icons.Default.CloudDownload,
+                onClick = onOpenAsmrOne,
+            )
+        }
     }
 }
 
 @Composable
-private fun SourceCard(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    modifier: Modifier,
-    onClick: () -> Unit,
-) {
-    TapCard(onClick = onClick, modifier = modifier) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.lg)) {
-            Icon(icon, null, Modifier.size(IconSize.md), tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(Spacing.sm))
+private fun SourceRow(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(asmrShape(Radius.md))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = Spacing.xs, vertical = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(IconSize.md), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(Spacing.sm))
+        Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
             Text(
                 subtitle,
@@ -659,15 +771,22 @@ private fun SourceCard(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        Icon(
+            Icons.AutoMirrored.Filled.ArrowForward,
+            null,
+            Modifier.size(IconSize.sm),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
-/** 「最近在听」：点整块接着上次的位置继续听，右上「全部」进播放历史。 */
+/** 「继续收听」大卡：封面、进度、当前台本句预览；点整块接着上次的位置继续听。 */
 @Composable
 private fun RecentCard(
     record: HistoryRecord?,
     available: Boolean,
     cover: String?,
+    sentence: String?,
     onContinue: () -> Unit,
     onMore: () -> Unit,
 ) {
@@ -675,8 +794,7 @@ private fun RecentCard(
         Column(Modifier.fillMaxWidth().padding(Spacing.lg)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "最近在听",
-                    // 全项目「小标题」只有一个档：labelLarge / SemiBold / onSurfaceVariant。
+                    "继续收听",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -686,7 +804,7 @@ private fun RecentCard(
                     TextButton(onClick = onMore) { Text("全部") }
                 }
             }
-            Spacer(Modifier.height(Spacing.md))
+            Spacer(Modifier.height(Spacing.sm))
             if (record == null) {
                 Text(
                     "还没有播放记录，去曲库挑一部开始吧。",
@@ -702,13 +820,13 @@ private fun RecentCard(
                         .padding(vertical = Spacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HomeCover(cover, HomeDim.recentCover)
+                    HomeCover(cover, HomeDim.heroCover, Radius.lg)
                     Spacer(Modifier.width(Spacing.md))
                     Column(Modifier.weight(1f)) {
                         Text(
                             record.projectName.ifBlank { record.trackName },
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -719,30 +837,67 @@ private fun RecentCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.height(Spacing.xs))
-                        Text(
-                            if (available) {
+                        Spacer(Modifier.height(Spacing.sm))
+                        if (available) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(Stroke.thin)
+                                    .clip(asmrShape(Radius.pill))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth(record.progress.coerceIn(0f, 1f))
+                                        .height(Stroke.thin)
+                                        .clip(asmrShape(Radius.pill))
+                                        .background(MaterialTheme.colorScheme.primary),
+                                )
+                            }
+                            Spacer(Modifier.height(Spacing.xs))
+                            Text(
                                 (record.progress * 100f).toInt().toString() + "% · " +
-                                    HistoryMath.relativeTime(System.currentTimeMillis(), record.lastPlayedAtMs)
-                            } else {
-                                "文件已失效，去曲库重新扫描"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (available) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.error
-                            },
-                        )
+                                    HistoryMath.relativeTime(System.currentTimeMillis(), record.lastPlayedAtMs),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                            )
+                        } else {
+                            Text(
+                                "文件已失效，去曲库重新扫描",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 1,
+                            )
+                        }
                     }
                     if (available) {
-                        Icon(
-                            Icons.Default.PlayArrow,
-                            "继续播放",
-                            Modifier.size(IconSize.lg),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
+                        Spacer(Modifier.width(Spacing.sm))
+                        Box(
+                            Modifier
+                                .size(HomeDim.playButton)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Default.PlayArrow,
+                                "继续播放",
+                                Modifier.size(IconSize.lg),
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
                     }
+                }
+                if (available && !sentence.isNullOrBlank()) {
+                    Spacer(Modifier.height(Spacing.sm))
+                    Text(
+                        "“" + sentence + "”",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -1418,6 +1573,8 @@ private object HomeDim {
     val logo = 28.dp
     val avatar = 34.dp
     val recentCover = 64.dp
+    val heroCover = 92.dp
+    val playButton = 44.dp
     val stripCover = 72.dp
     val goalRing = 88.dp
     val ringStroke = 8.dp

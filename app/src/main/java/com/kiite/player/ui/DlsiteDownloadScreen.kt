@@ -11,6 +11,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,6 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -270,14 +272,36 @@ fun DlsiteDownloadScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(Spacing.lg))
-                if (saved.endsWith(".zip", ignoreCase = true)) {
-                    Text(
-                        "下载的是压缩包，点下面直接解压即可被曲库识别；rar/7z 请用外部解压工具。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(Spacing.sm))
-                    TextButton(onClick = { vm.extractDownloaded() }) { Text("立即解压") }
+                if (saved.endsWith(".zip", ignoreCase = true) ||
+                    saved.endsWith(".rar", ignoreCase = true) ||
+                    saved.endsWith(".7z", ignoreCase = true)
+                ) {
+                    // 下载完成后的下一步做成操作条：一句短提示 + 一个明确主操作，rar/7z 给替代动作
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(com.kiite.player.ui.asmrShape(com.kiite.player.ui.theme.Radius.md))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                            .padding(start = Spacing.md, end = Spacing.xs, top = Spacing.xs, bottom = Spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (saved.endsWith(".zip", ignoreCase = true)) {
+                                "下载的是 zip 压缩包，解压后即可被曲库识别"
+                            } else {
+                                "rar / 7z 请用外部工具解压后回曲库扫描"
+                            },
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (saved.endsWith(".zip", ignoreCase = true)) {
+                            com.kiite.player.ui.components.PrimaryAction(
+                                text = "立即解压",
+                                onClick = { vm.extractDownloaded() },
+                            )
+                        }
+                    }
                 } else {
                     Text(
                         "不是压缩包，已放到 曲库根目录/DLsite 下，回曲库刷新即可。",

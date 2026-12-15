@@ -1,5 +1,6 @@
 package com.kiite.player.ui.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -135,6 +137,8 @@ fun AsmrSlider(
     liquid: Boolean = false,
     /** 封面主色：填充与滑块的色相来源，`null` 时用皮肤主色。 */
     tint: Color? = null,
+    /** 轨道上的刻度（0–1）：播放页用它标出这一集的全部书签位置。 */
+    marks: List<Float> = emptyList(),
 ) {
     val span = (valueRange.endInclusive - valueRange.start).takeIf { it > 0f } ?: 1f
     val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
@@ -218,6 +222,17 @@ fun AsmrSlider(
                             },
                         ),
                 )
+                if (marks.isNotEmpty()) {
+                    Canvas(Modifier.matchParentSize()) {
+                        val cy = size.height / 2f
+                        marks.forEach { f ->
+                            val x = f.coerceIn(0f, 1f) * size.width
+                            // 白圈 + 主色芯：压在填充条上、未播放轨道上都看得清
+                            drawCircle(Color.White.copy(alpha = 0.92f), 1.8.dp.toPx(), Offset(x, cy))
+                            drawCircle(accent, 0.9.dp.toPx(), Offset(x, cy))
+                        }
+                    }
+                }
             }
         },
     )

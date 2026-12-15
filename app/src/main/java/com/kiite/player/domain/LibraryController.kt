@@ -68,6 +68,10 @@ class LibraryController(
     private val _hidden = MutableStateFlow<Set<String>>(emptySet())
     val hidden: StateFlow<Set<String>> = _hidden.asStateFlow()
 
+    /** 匹配报告里被忽略（标记「无台本」）的曲目路径：只影响报告，不改曲库。 */
+    private val _ignoredScriptTracks = MutableStateFlow<Set<String>>(emptySet())
+    val ignoredScriptTracks: StateFlow<Set<String>> = _ignoredScriptTracks.asStateFlow()
+
     private var scanJob: Job? = null
 
     // ---------- 根目录 / 扫描 ----------
@@ -130,7 +134,7 @@ class LibraryController(
                         "扫描完成：项目 " + merged.projectCount + "，音频 " + merged.trackCount +
                             "，已配台本 " + merged.withScriptCount + "，压缩包 " + merged.archiveCount,
                     )
-                    notify("扫描完成：${merged.trackCount} 首音频，${merged.withScriptCount} 首匹配到台本")
+                    // 扫描完成的提示改由 AppRoot 的「可操作状态条」承担（可点进匹配向导），不再弹一条会消失的 toast
                     onScanReady(merged)
                 }
                 .onFailure {
@@ -165,6 +169,19 @@ class LibraryController(
         scope.launch {
             _hidden.value = repo.loadHiddenProjects()
             reapply()
+        }
+    }
+
+    fun loadIgnoredScriptTracks() {
+        scope.launch { _ignoredScriptTracks.value = repo.loadIgnoredScriptTracks() }
+    }
+
+    /** 标记 / 取消「这首无台本」：只写忽略清单，不修改音频与台本文件。 */
+    fun setIgnoredScriptTrack(trackPath: String, ignored: Boolean) {
+        scope.launch {
+            val next = if (ignored) _ignoredScriptTracks.value + trackPath else _ignoredScriptTracks.value - trackPath
+            repo.saveIgnoredScriptTracks(next)
+            _ignoredScriptTracks.value = next
         }
     }
 
@@ -298,6 +315,20 @@ class LibraryController(
         scope.launch {
             repo.saveManualLink(trackPath, scriptPath)
             _manualLinks.value = _manualLinks.value + (trackPath to scriptPath)
+            reapply()
+            onApplied()
+        }
+    }
+
+    /**
+     * 一次写入多条手动指定（匹配向导的「本作品剩余音频套用同规则」）。
+     * 顺序落盘后只重算一次曲库，避免逐条 reapply 产生 N 次全库重建。
+     */
+    fun setManualLinks(links: Map<String, String>, onApplied: () -> Unit = {}) {
+        if (links.isEmpty()) return
+        scope.launch {
+            links.forEach { (trackPath, scriptPath) -> repo.saveManualLink(trackPath, scriptPath) }
+            _manualLinks.value = _manualLinks.value + links
             reapply()
             onApplied()
         }

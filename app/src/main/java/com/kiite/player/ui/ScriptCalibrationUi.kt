@@ -1,6 +1,12 @@
 package com.kiite.player.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -10,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -52,21 +59,17 @@ import com.kiite.player.ui.theme.Spacing
  */
 private object CalibrationDim {
     val width28 = 28.dp
+    val icon14 = 14.dp
+    val labelWidth = 72.dp
 }
 
 
 /**
- * 台本状态 + 时间轴校准条，**放在播放页上方卡片里**。
+ * 台本状态胶囊 + 可展开详情（放在播放页上方曲目卡底部）。
  *
- * 早期版本把它挂在台本内容区顶部（状态条 + 底部展开的偏移面板），
- * 结果是两块都从台本的显示面积里扣：状态条常驻吃掉约 30dp，
- * 偏移面板展开后还要再吃掉近 100dp，一集长台本剩不下几行。
- *
- * 现在整条搬到上方卡片、压成横向紧凑条：默认只有一行（匹配状态 + 偏移摘要 + 校准按钮），
- * 点开后在同一行下面追加步进按钮，台本区始终是满满一整块。
- *
- * 计划书要求「显示台本匹配状态，避免把不确定匹配误认为准确结果」，
- * 所以低置信度会变色，其余保持灰色——每份台本都喊「请核对」，用户很快就当成装饰。
+ * 主卡片上只保留一句人话状态：已同步台本 / 纯文本台本 / 未匹配；
+ * 点胶囊展开后才显示匹配来源、格式、可靠度、校准与更换台本入口——
+ * 「WebVTT · 同编号 · 精确匹配」这类工程日志不再常驻。
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -76,129 +79,192 @@ fun ScriptCalibrationStrip(
     expanded: Boolean,
     onToggle: () -> Unit,
     onOpenBatch: () -> Unit = {},
+    onPickScript: () -> Unit = {},
 ) {
     val cal = ui.calibration
+    val status = com.kiite.player.domain.ScriptStatus.of(ui)
     val warn = ui.confidence == MatchConfidence.LOOSE
+    val scheme = MaterialTheme.colorScheme
+    val pillBg = when (status.kind) {
+        com.kiite.player.domain.ScriptSyncKind.SYNCED -> scheme.primary.copy(alpha = 0.12f)
+        com.kiite.player.domain.ScriptSyncKind.PLAIN -> scheme.secondary.copy(alpha = 0.14f)
+        com.kiite.player.domain.ScriptSyncKind.UNMATCHED -> scheme.surfaceVariant
+    }
+    val pillFg = when {
+        warn -> scheme.tertiary
+        status.kind == com.kiite.player.domain.ScriptSyncKind.SYNCED -> scheme.primary
+        status.kind == com.kiite.player.domain.ScriptSyncKind.PLAIN -> scheme.secondary
+        else -> scheme.onSurfaceVariant
+    }
     Column(Modifier.fillMaxWidth().padding(top = Spacing.xxs)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                statusLabel(ui),
-                style = MaterialTheme.typography.labelSmall,
-                color = when {
-                    warn -> MaterialTheme.colorScheme.tertiary
-                    ui.confidence == MatchConfidence.MANUAL -> MaterialTheme.colorScheme.secondary
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+            Row(
+                Modifier
+                    .clip(asmrShape(Radius.pill))
+                    .background(pillBg)
+                    .clickable { onToggle() }
+                    .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    when (status.kind) {
+                        com.kiite.player.domain.ScriptSyncKind.SYNCED -> Icons.Default.CheckCircle
+                        com.kiite.player.domain.ScriptSyncKind.PLAIN -> Icons.Default.Description
+                        com.kiite.player.domain.ScriptSyncKind.UNMATCHED -> Icons.Default.Info
+                    },
+                    null,
+                    Modifier.size(CalibrationDim.icon14),
+                    tint = pillFg,
+                )
+                Spacer(Modifier.width(Spacing.xs))
+                Text(
+                    status.kind.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = pillFg,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(Spacing.xxs))
+                Icon(
+                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    if (expanded) "收起台本详情" else "展开台本详情",
+                    Modifier.size(CalibrationDim.icon14),
+                    tint = pillFg,
+                )
+            }
             if (!cal.isEmpty) {
+                Spacer(Modifier.width(Spacing.sm))
                 Text(
                     CalibrationMath.describe(cal),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.secondary,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (ui.calibratable) {
-                TextButton(
-                    onClick = onToggle,
-                    contentPadding = PaddingValues(horizontal = Spacing.sm),
-                ) {
+        }
+
+        if (expanded) {
+            Spacer(Modifier.height(Spacing.sm))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(asmrShape(Radius.sm))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    .padding(Spacing.sm),
+            ) {
+                DetailRow("匹配来源", status.source)
+                DetailRow("台本格式", status.format)
+                DetailRow("匹配可靠度", status.confidenceText)
+                if (cal.isEmpty) {
+                    DetailRow("时间轴", if (ui.calibratable) "未校准" else "无可校准时间轴")
+                } else {
+                    DetailRow("时间轴", CalibrationMath.describe(cal))
+                }
+                status.hint?.let {
                     Text(
-                        if (expanded) "收起" else "校准",
+                        it,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (expanded || !cal.isEmpty) {
-                            MaterialTheme.colorScheme.secondary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = Spacing.xxs),
                     )
                 }
-            }
-        }
-
-        // 两行提示只在真有话要说时才占高度
-        ui.confidenceHint?.takeIf { !expanded }?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (ui.staleLines) {
-            Text(
-                "台本行数已变化，单句微调已失效（全局偏移仍生效）",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        if (expanded && ui.calibratable) {
-            // 六个步长按钮在窄屏一行放不下（每个约 56dp，屏宽减去卡片内边距不够），
-            // 用 FlowRow 自动换行；归零 / 清除放到下一行，避免把芯片挤扁
-            androidx.compose.foundation.layout.FlowRow(
-                Modifier.fillMaxWidth().padding(top = Spacing.xxs),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xxs),
-            ) {
-                CalibrationMath.OFFSET_STEPS.forEach { step ->
-                    CalibrationChip(stepLabel(step)) { vm.nudgeScriptOffset(step) }
+                if (ui.staleLines) {
+                    Text(
+                        "台本行数已变化，单句微调已失效（全局偏移仍生效）",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                // 批量入口和步长放在同一行末尾：它属于「整份台本」这一档操作，
-                // 塞进下面那行「归零 / 清除 / 重置」里会被当成清理类按钮
-                CalibrationChip("批量…") { onOpenBatch() }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (cal.adjustedLineCount > 0) {
-                        "长按任一句单独校准 · 已微调 " + cal.adjustedLineCount + " 句"
-                    } else {
-                        "长按任一句可单独校准"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    onClick = { vm.resetScriptOffset() },
-                    enabled = cal.offsetMs != 0L,
-                    contentPadding = PaddingValues(horizontal = Spacing.sm),
-                ) { Text("归零", style = MaterialTheme.typography.labelSmall) }
-                if (cal.adjustedLineCount > 0) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     TextButton(
-                        onClick = { vm.resetScriptLines() },
+                        onClick = onPickScript,
                         contentPadding = PaddingValues(horizontal = Spacing.sm),
-                    ) { Text("清除单句", style = MaterialTheme.typography.labelSmall) }
+                    ) { Text("更换台本", style = MaterialTheme.typography.labelMedium) }
+                    Spacer(Modifier.weight(1f))
+                    if (ui.calibratable) {
+                        TextButton(
+                            onClick = onOpenBatch,
+                            contentPadding = PaddingValues(horizontal = Spacing.sm),
+                        ) { Text("批量校准…", style = MaterialTheme.typography.labelMedium) }
+                    }
                 }
-                TextButton(
-                    onClick = { vm.resetScriptCalibration() },
-                    enabled = !cal.isEmpty,
-                    contentPadding = PaddingValues(horizontal = Spacing.sm),
-                ) { Text("全部重置", style = MaterialTheme.typography.labelSmall) }
+
+                if (ui.calibratable) {
+                    Text(
+                        "整份偏移",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(top = Spacing.xxs),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.xxs),
+                    ) {
+                        CalibrationMath.OFFSET_STEPS.forEach { step ->
+                            CalibrationChip(stepLabel(step)) { vm.nudgeScriptOffset(step) }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (cal.adjustedLineCount > 0) {
+                                "长按任一句可单独校准 · 已微调 " + cal.adjustedLineCount + " 句"
+                            } else {
+                                "长按任一句可单独校准"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = { vm.resetScriptOffset() },
+                            enabled = cal.offsetMs != 0L,
+                            contentPadding = PaddingValues(horizontal = Spacing.sm),
+                        ) { Text("归零", style = MaterialTheme.typography.labelSmall) }
+                        if (cal.adjustedLineCount > 0) {
+                            TextButton(
+                                onClick = { vm.resetScriptLines() },
+                                contentPadding = PaddingValues(horizontal = Spacing.sm),
+                            ) { Text("清除单句", style = MaterialTheme.typography.labelSmall) }
+                        }
+                        TextButton(
+                            onClick = { vm.resetScriptCalibration() },
+                            enabled = !cal.isEmpty,
+                            contentPadding = PaddingValues(horizontal = Spacing.sm),
+                        ) { Text("全部重置", style = MaterialTheme.typography.labelSmall) }
+                    }
+                }
             }
         }
     }
 }
 
-private fun statusLabel(ui: ScriptUi): String {
-    val parts = ArrayList<String>(3)
-    if (ui.fromEmbedded) {
-        parts.add("内嵌歌词")
-    } else {
-        ui.attachment?.let { att ->
-            parts.add(att.format.label)
-            if (att.reason.isNotBlank()) parts.add(att.reason)
-        }
+/** 展开详情里的一行「标签 / 值」。 */
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = Spacing.xxs),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            label,
+            Modifier.width(CalibrationDim.labelWidth),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            value,
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
-    parts.add(ui.confidence.label)
-    return parts.joinToString(" · ")
 }
 
 /**

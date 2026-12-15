@@ -136,6 +136,9 @@ private object SettingsDim {
     /** 下载任务那根细进度条的高度。 */
     val thinBar = 4.dp
 
+    /** 下载管理吸底主按钮给滚动区多留出的高度：按钮 48 + 上下呼吸。 */
+    val downloadBarClearance = 72.dp
+
     /** 分区标题左侧竖条高度：和 `labelLarge` 的行高对齐，短了像噪点、长了像分隔线。 */
     val sectionBar = 13.dp
 
@@ -462,6 +465,7 @@ private fun SettingsHome(vm: MainViewModel, settings: AppSettings, onOpen: (Sett
 
     if (showScriptReport) {
         ScriptReportDialog(
+            vm = vm,
             projects = scan?.projects ?: emptyList(),
             tracksOf = { vm.tracksOfProject(it) },
             onPickTrack = { track ->
@@ -606,9 +610,15 @@ private fun SettingsSubPage(
 
     val pageScroll = rememberScrollState()
     TrackScroll(pageScroll)
+    val isDownloads = page == SettingsPage.DOWNLOADS
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier.fillMaxSize().verticalScroll(pageScroll).padding(Spacing.md)
-            .padding(top = LocalTopBarMetrics.current.total, bottom = LocalBottomBarInset.current),
+            .padding(
+                top = LocalTopBarMetrics.current.total,
+                // 下载管理底部有吸底主按钮：滚动区多让出一条按钮 + 呼吸的高度，最后一项不被压住
+                bottom = LocalBottomBarInset.current + if (isDownloads) SettingsDim.downloadBarClearance else SettingsDim.none,
+            ),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "返回设置") }
@@ -637,6 +647,28 @@ private fun SettingsSubPage(
             SettingsPage.DISCLAIMER -> LegalPageWithStatus(settings, com.kiite.player.R.string.disclaimer)
         }
         Spacer(Modifier.height(Spacing.xl))
+    }
+    if (isDownloads) {
+        // 主按钮吸底但停在迷你播放器 / 胶囊底栏 / 系统手势区之上
+        val extract by vm.extractState.collectAsStateWithLifecycle()
+        val target = downloadsTarget(settings)
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(horizontal = Spacing.md, vertical = Spacing.sm)
+                .padding(bottom = LocalBottomBarInset.current),
+        ) {
+            PrimaryAction(
+                text = if (extract.running) "正在解压…" else "解压并入库",
+                onClick = { vm.extractDownloaded() },
+                enabled = !extract.running && target != null,
+                icon = Icons.Default.Unarchive,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
     }
 }
 
@@ -936,20 +968,27 @@ private fun DownloadsPage(vm: MainViewModel, settings: AppSettings) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Text(
-            "下载完的压缩包可以在这里直接解压成曲库里的独立作品文件夹；rar/7z 需要外部解压工具。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(Spacing.sm))
-        // 完成下载后「解压并入库」是这件事的最后一步，给成主按钮；平时它只是个可选的整理动作
-        PrimaryAction(
-            text = if (extract.running) "正在解压…" else "解压并入库",
-            onClick = { vm.extractDownloaded() },
-            enabled = !extract.running && target != null,
-            icon = Icons.Default.Unarchive,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        // rar / 7z 的外部解压提示做成可关闭的操作条，不再是一段常驻正文
+        var hintDismissed by remember { mutableStateOf(false) }
+        if (!hintDismissed) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = Spacing.sm)
+                    .clip(asmrShape(Radius.md))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                    .padding(start = Spacing.md),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "rar / 7z 需先用外部工具解压，zip 可直接解压入库",
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(onClick = { hintDismissed = true }) { Text("知道了") }
+            }
+        }
     }
 
     if (running) {
@@ -977,6 +1016,7 @@ private fun BackupRestorePage(vm: MainViewModel, settings: AppSettings) {
     val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importBackup(uri)
     }
+    var confirmExport by remember { mutableStateOf(false) }
 
     SectionCard("导出") {
         Text(
@@ -988,7 +1028,16 @@ private fun BackupRestorePage(vm: MainViewModel, settings: AppSettings) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
         )
-        TextButton(onClick = { createLauncher.launch("kiite-backup.json") }) { Text("导出备份文件") }
+        TextButton(onClick = { confirmExport = true }) { Text("导出备份文件") }
+    }
+    if (confirmExport) {
+        BackupExportConfirmDialog(
+            onDismiss = { confirmExport = false },
+            onConfirm = {
+                confirmExport = false
+                createLauncher.launch("kiite-backup.json")
+            },
+        )
     }
 
     SectionCard("导入") {
@@ -1282,6 +1331,7 @@ private fun AppearancePage(
 
 @Composable
 private fun LibraryPage(vm: MainViewModel, settings: AppSettings, onPickFolder: () -> Unit) {
+    var r18Help by remember { mutableStateOf(false) }
     SectionCard("根目录") {
         Text(
             settings.rootPath ?: "未设置",
@@ -1297,21 +1347,60 @@ private fun LibraryPage(vm: MainViewModel, settings: AppSettings, onPickFolder: 
         SwitchRow("启动时自动扫描", settings.scanOnStart, vm::setScanOnStart)
     }
     SectionCard("支持的台本格式") {
+        // 格式徽章：一行扫过去就知道吃什么，不再是一段带括号的说明文
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            listOf("TXT", "MD", "LRC", "SRT", "VTT", "ASS", "DOCX", "PDF").forEach { fmt ->
+                Box(
+                    Modifier
+                        .clip(asmrShape(Radius.pill))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(horizontal = Spacing.sm, vertical = Spacing.xxs),
+                ) {
+                    Text(
+                        fmt,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(Spacing.sm))
         Text(
-            "文本：.txt / .md（可含 LRC 时间轴）\n" +
-                "时间轴：.lrc / .srt / .vtt / .ass（逐句高亮同步）\n" +
-                "文档：.docx / .pdf（自动抽取文字）",
+            "带时间轴的格式（LRC / SRT / VTT / ASS）支持逐句高亮跟随；" +
+                "TXT / MD / DOCX / PDF 会抽取纯文本，可手动校准。",
             style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
     SectionCard("内容显示") {
         SwitchRow("隐藏 R18（成人向）作品", settings.hideR18, vm::setHideR18)
-        Text(
-            "按 DLsite 识别结果与手动分级判断；隐藏后从曲库、首页建议、随机播放、热门社团与声优各处过滤，" +
-                "主动筛选「成人」时仍会显示。未分类的作品不受影响。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(
+            Modifier.fillMaxWidth().padding(top = Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "隐藏规则",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = { r18Help = !r18Help },
+                contentPadding = PaddingValues(horizontal = Spacing.sm),
+            ) { Text(if (r18Help) "收起说明" else "？", style = MaterialTheme.typography.labelMedium) }
+        }
+        if (r18Help) {
+            Text(
+                "按 DLsite 识别结果与手动分级判断；隐藏后从曲库、首页建议、随机播放、热门社团与声优各处过滤，" +
+                    "主动筛选「成人」时仍会显示。未分类的作品不受影响。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
     SectionCard("压缩包") {
         Text(

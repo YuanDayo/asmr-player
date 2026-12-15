@@ -63,6 +63,11 @@ data class Bookmark(
     val lineText: String = "",
     /** 加书签时台本的指纹，用来判断行号是否还指着同一句。 */
     val scriptFingerprint: String = "",
+    /** 当前句的前一句 / 后一句原文：句子快照，单看一条书签也能想起上下文。 */
+    val prevLineText: String = "",
+    val nextLineText: String = "",
+    /** 轻量标签（耳语 / 剧情 / 入睡点 …），空串 = 无标签。 */
+    val tag: String = "",
 ) {
     val isLine: Boolean get() = lineIndex >= 0
 }
@@ -310,6 +315,22 @@ object BookmarkMath {
     /** 书签总数上限，防止误触刷出一堆。 */
     const val MAX_TOTAL = 500
 
+    /** 轻量标签：只做句子快照的粗分类，不强制选。 */
+    val TAGS = listOf("耳语", "剧情", "入睡点")
+
+    /**
+     * 当前播放位置落在第几句：最后一个不晚于 [positionMs] 的起点。
+     * 位置在第一句之前时归到第一句；没有时间轴（空表）返回 null。
+     */
+    fun lineIndexAt(startsMs: List<Long>, positionMs: Long): Int? {
+        if (startsMs.isEmpty()) return null
+        var hit = 0
+        for (i in startsMs.indices) {
+            if (startsMs[i] <= positionMs) hit = i else break
+        }
+        return hit
+    }
+
     /**
      * 加一条书签。
      *
@@ -337,6 +358,9 @@ object BookmarkMath {
                 lineIndex = if (bookmark.isLine) bookmark.lineIndex else near.lineIndex,
                 lineText = bookmark.lineText.ifBlank { near.lineText },
                 scriptFingerprint = bookmark.scriptFingerprint.ifBlank { near.scriptFingerprint },
+                prevLineText = bookmark.prevLineText.ifBlank { near.prevLineText },
+                nextLineText = bookmark.nextLineText.ifBlank { near.nextLineText },
+                tag = bookmark.tag.ifBlank { near.tag },
             )
             return BookmarkAddOutcome(list.map { if (it.id == near.id) merged else it }, merged = true)
         }
@@ -394,6 +418,12 @@ object BookmarkMath {
 
     fun updateNote(list: List<Bookmark>, id: String, note: String): List<Bookmark> =
         list.map { if (it.id == id) it.copy(note = note.trim()) else it }
+
+    /** 设置书签的轻量标签；传空串 = 去掉标签。只认 [TAGS] 里的值，避免存进手滑文本。 */
+    fun setTag(list: List<Bookmark>, id: String, tag: String): List<Bookmark> {
+        val clean = tag.trim().takeIf { it in TAGS }.orEmpty()
+        return list.map { if (it.id == id) it.copy(tag = clean) else it }
+    }
 
     fun remove(list: List<Bookmark>, id: String): List<Bookmark> = list.filterNot { it.id == id }
 

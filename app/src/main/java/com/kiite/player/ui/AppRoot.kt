@@ -584,8 +584,10 @@ private fun MainScaffold(vm: MainViewModel) {
     //
     // 这个值只在 `miniBarShown` 翻转时变一次，不跟动画走（见上面的注释）。
     val navBarsInset = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+    // 内容滚动区的最小底部留白 = 迷你条 + 导航胶囊 + 系统手势条 + 24dp 呼吸；
+    // 最后一项（主按钮 / 列表末尾）要能完整滚出悬浮栏，而不是贴着栏沿。
     val bottomBarInset = if (showFloatingBar) {
-        with(density) { barHeightPx.toDp() } + navBarsInset + Spacing.md
+        with(density) { barHeightPx.toDp() } + navBarsInset + Spacing.xl
     } else {
         0.dp
     }

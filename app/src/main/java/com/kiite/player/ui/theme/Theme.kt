@@ -171,7 +171,7 @@ enum class AccentColor(
 ) {
     DEFAULT("default", "跟随皮肤", Color.Unspecified, Color.Unspecified, Color.Unspecified, Color.Unspecified),
     // 看板娘采样色（灰紫 #9C9CB4 / #849CB4 / #6C849C）；压深到 #565C9E 才够对比度
-    KIITE("kiite", "看板娘", Color(0xFF565C9E), Color(0xFFA9AEE0), Color.White, Color(0xFF12121A)),
+    KIITE("kiite", "看板娘", Color(0xFF705A8F), Color(0xFFB9A7DA), Color.White, Color(0xFF251B37)),
     AMBER("amber", "琥珀黄", Color(0xFFF5D90A), Color(0xFFF5D90A), Color(0xFF111111), Color(0xFF111111)),
     OCEAN("ocean", "海蓝", Color(0xFF2F6F8F), Color(0xFF7FC8E8), Color.White, Color(0xFF00323F)),
     MINT("mint", "薄荷绿", Color(0xFF1F7A6B), Color(0xFF7FD8C4), Color.White, Color(0xFF00312A)),
@@ -186,16 +186,16 @@ enum class AccentColor(
 }
 
 private fun lightScheme(style: SkinStyle): ColorScheme = when (style) {
-    // 默认皮肤：iOS 浅色 —— 分组灰底 #F2F2F7 + 纯白卡片 + 系统蓝 #007AFF
+    // 默认皮肤：iOS 玻璃浅色 —— 极浅紫灰底 + 纯白卡片 + 低饱和梅子紫（不再用系统蓝）
     SkinStyle.EDITORIAL -> lightColorScheme(
-        primary = Color(0xFF007AFF), onPrimary = Color(0xFFFFFFFF),
-        secondary = Color(0xFF5856D6), onSecondary = Color(0xFFFFFFFF),
-        secondaryContainer = Color(0xFFDCE9FF), onSecondaryContainer = Color(0xFF00469E),
-        tertiary = Color(0xFF34C759), onTertiary = Color(0xFFFFFFFF),
-        background = Color(0xFFF2F2F7), onBackground = Color(0xFF1C1C1E),
-        surface = Color(0xFFFFFFFF), onSurface = Color(0xFF1C1C1E),
-        surfaceVariant = Color(0xFFE5E5EA), onSurfaceVariant = Color(0xFF8E8E93),
-        outline = Color(0x4A3C3C43), outlineVariant = Color(0x243C3C43),
+        primary = Color(0xFF6D5A8C), onPrimary = Color(0xFFFFFFFF),
+        secondary = Color(0xFF8A7BA6), onSecondary = Color(0xFFFFFFFF),
+        secondaryContainer = Color(0xFFEAE4F2), onSecondaryContainer = Color(0xFF34294B),
+        tertiary = Color(0xFFA28BAE), onTertiary = Color(0xFFFFFFFF),
+        background = Color(0xFFF2F0F6), onBackground = Color(0xFF1D1A24),
+        surface = Color(0xFFFFFFFF), onSurface = Color(0xFF1D1A24),
+        surfaceVariant = Color(0xFFE7E3EE), onSurfaceVariant = Color(0xFF7C7688),
+        outline = Color(0x4A4A3F5C), outlineVariant = Color(0x244A3F5C),
         error = Color(0xFFFF3B30), onError = Color(0xFFFFFFFF),
     )
     // 经典（旧版 iOS 风格）：看板娘冷灰 + 耳机青
@@ -237,17 +237,17 @@ private fun lightScheme(style: SkinStyle): ColorScheme = when (style) {
 }
 
 private fun darkScheme(style: SkinStyle): ColorScheme = when (style) {
-    // 默认皮肤：iOS 深色 —— 纯黑底 + #1C1C1E 卡片 + 系统蓝 #0A84FF
+    // 默认皮肤：iOS 玻璃深色 —— 墨紫黑底 + 深紫灰卡片 + 柔梅子紫
     SkinStyle.EDITORIAL -> darkColorScheme(
-        primary = Color(0xFF0A84FF), onPrimary = Color(0xFFFFFFFF),
-        secondary = Color(0xFF7D7AFF), onSecondary = Color(0xFF101028),
-        secondaryContainer = Color(0xFF22335C), onSecondaryContainer = Color(0xFFA9CCFF),
-        tertiary = Color(0xFF30D158), onTertiary = Color(0xFF00380A),
-        background = Color(0xFF000000), onBackground = Color(0xFFF2F2F7),
-        surface = Color(0xFF1C1C1E), onSurface = Color(0xFFF2F2F7),
-        surfaceVariant = Color(0xFF2C2C2E), onSurfaceVariant = Color(0xFF98989F),
-        outline = Color(0x99EBEBF5), outlineVariant = Color(0x2EEBEBF5),
-        error = Color(0xFFFF453A), onError = Color(0xFF3A0000),
+        primary = Color(0xFFB6A5D8), onPrimary = Color(0xFF251B37),
+        secondary = Color(0xFF9C8FBA), onSecondary = Color(0xFF1B1428),
+        secondaryContainer = Color(0xFF322A47), onSecondaryContainer = Color(0xFFD9CEEB),
+        tertiary = Color(0xFFC2A8CC), onTertiary = Color(0xFF2E1B33),
+        background = Color(0xFF100E15), onBackground = Color(0xFFF1EEF6),
+        surface = Color(0xFF1B1822), onSurface = Color(0xFFF1EEF6),
+        surfaceVariant = Color(0xFF2A2635), onSurfaceVariant = Color(0xFF9D97AA),
+        outline = Color(0x99D9CEEB), outlineVariant = Color(0x2ED9CEEB),
+        error = Color(0xFFFF6B6B), onError = Color(0xFF3A0A0A),
     )
     // 经典（旧版）深色
     SkinStyle.CLASSIC -> darkColorScheme(
@@ -495,6 +495,17 @@ fun AsmrTheme(
                     Box(Modifier.fillMaxSize().background(schemeAnim.background))
                     val imageFile = backgroundImage?.let(::File)?.takeIf { it.isFile }
                     val brush = presetBrush(backgroundPreset, dark)
+                    // iOS 玻璃浅色：极浅紫灰渐变把白卡片从底色里托起来（略降亮度，不刺眼）。
+                    // 有自定义背景图或预设背景时让位，不叠脏。
+                    if (brush == null && imageFile == null && editorial && !dark) {
+                        Box(
+                            Modifier.fillMaxSize().background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0xFFECE8F3), Color(0xFFF6F4FA)),
+                                ),
+                            ),
+                        )
+                    }
                     when {
                         imageFile != null -> {
                             AsyncImage(

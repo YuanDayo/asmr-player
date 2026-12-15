@@ -65,6 +65,11 @@ import androidx.compose.ui.zIndex
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Check
@@ -120,6 +125,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -571,6 +577,11 @@ fun PlayerScreen(
     // 「更多」里的两个信息类弹层：作品详细、音效
     var showWorkInfo by remember { mutableStateOf(false) }
     var showAudioFx by remember { mutableStateOf(false) }
+    var confirmEmbed by remember { mutableStateOf(false) }
+    var sleepSheet by remember { mutableStateOf(false) }
+    var abSheet by remember { mutableStateOf(false) }
+    // 播放页形态：伴睡 / 完整管理（台本阅读沿用 readMode，底部收成细条）
+    var sleepMode by remember { mutableStateOf(false) }
     val audioFx by vm.audioFx.collectAsStateWithLifecycle()
     var batchCalibration by remember { mutableStateOf(false) }
     var calibrateLine by remember { mutableStateOf<Int?>(null) }
@@ -714,6 +725,30 @@ fun PlayerScreen(
         return
     }
 
+    // 伴睡形态：整屏封面 + 当前台本句 + 极简播放键 + 定时。系统栏 / 顶栏全部让位。
+    androidx.compose.runtime.LaunchedEffect(sleepMode) {
+        if (sleepMode) vm.setChromeHidden(true) else vm.setChromeHidden(false)
+    }
+    androidx.activity.compose.BackHandler(enabled = sleepMode) { sleepMode = false }
+    if (sleepMode) {
+        SleepModeView(
+            vm = vm,
+            track = current,
+            cover = cover,
+            coverTint = coverTint,
+            parsed = script.parsed,
+            positionMs = ui.positionMs,
+            durationMs = ui.durationMs,
+            playing = ui.isPlaying,
+            sleepState = sleepState,
+            onToggle = { vm.playPause() },
+            onPrev = { vm.previous() },
+            onNext = { vm.next() },
+            onExitManage = { sleepMode = false },
+        )
+        return
+    }
+
     val queueVersion by vm.queueVersion.collectAsStateWithLifecycle()
     // 队列增删后 queueVersion 变化 → 重新读真实队列
     val playlist: List<TrackEntry> = remember(scan, queueVersion) {
@@ -799,25 +834,9 @@ fun PlayerScreen(
         // 抽屉里排成 4 列图标砖，下拉里排成带图标的行。加一项只改这里。
         // 播放倍数不在这张表里：它要一条可加减的滑杆，单独渲染（见 SpeedStepper）。
         val moreGroups: List<Pair<String, List<MoreItem>>> = run {
-            val groups = mutableListOf<Pair<String, List<MoreItem>>>()
-            groups += "播放" to listOf(
-                MoreItem(Icons.Default.Replay10, "后退 10 秒", onClick = { vm.seekBy(-10_000) }),
-                MoreItem(Icons.Default.Forward10, "前进 10 秒", onClick = { vm.seekBy(10_000) }),
-            )
             val variants = vm.variantsOfCurrent()
-            if (variants.size > 1) {
-                groups += "格式（同一音频的不同版本）" to vm.variantLabels().map { pair ->
-                    MoreItem(
-                        Icons.Default.GraphicEq,
-                        pair.second,
-                        selected = pair.first == (activePath ?: variants.first()),
-                        onClick = { vm.switchVariant(pair.first) },
-                    )
-                }
-            }
-            groups += "台本" to buildList {
+            val common = buildList {
                 add(MoreItem(Icons.Default.Description, "选择台本", onClick = { showScriptPicker = true }))
-                add(MoreItem(Icons.Default.Save, "写入标签", onClick = { vm.embedCurrent() }))
                 if (!wide && readableScript) {
                     add(
                         MoreItem(Icons.Default.MenuBook, "台本全屏阅读", onClick = {
@@ -827,13 +846,27 @@ fun PlayerScreen(
                         }),
                     )
                 }
+                add(MoreItem(Icons.Default.Subtitles, "桌面歌词", selected = settings.lyricOverlay, onClick = toggleLyricOverlay))
+                add(
+                    MoreItem(
+                        Icons.Default.Brightness6,
+                        if (settings.immersive) "退出沉浸模式" else "沉浸模式",
+                        selected = settings.immersive,
+                        onClick = { vm.setImmersive(!settings.immersive) },
+                    ),
+                )
+                add(MoreItem(Icons.Default.Equalizer, "音效", selected = audioFx.enabled, onClick = { showAudioFx = true }))
+                add(
+                    MoreItem(
+                        Icons.Default.Timer,
+                        "定时停止",
+                        selected = sleepState.active,
+                        onClick = { sleepSheet = true },
+                    ),
+                )
             }
-            groups += "显示" to buildList {
-                // 封面既能单独放大看，也能换成自己选的图——播放页里就地解决，
-                // 不用退回曲库点开作品详情
-                if (cover != null) {
-                    add(MoreItem(Icons.Default.Fullscreen, "全屏看封面", onClick = { coverViewer = true }))
-                }
+            val advanced = buildList {
+                add(MoreItem(Icons.Default.Save, "写入标签", onClick = { confirmEmbed = true }))
                 if (workProject != null) {
                     add(
                         MoreItem(
@@ -853,28 +886,49 @@ fun PlayerScreen(
                         ),
                     )
                 }
+                add(MoreItem(Icons.Default.Info, "作品详细", onClick = { showWorkInfo = true }))
+                add(
+                    MoreItem(
+                        Icons.Default.Repeat,
+                        "A-B 复读",
+                        selected = abState.active,
+                        onClick = { abSheet = true },
+                    ),
+                )
+                add(
+                    MoreItem(
+                        Icons.Default.Tune,
+                        "校准",
+                        selected = showCalibration,
+                        onClick = {
+                            vm.setPlayerExpanded(true)
+                            showCalibration = true
+                        },
+                    ),
+                )
+                if (cover != null) {
+                    add(MoreItem(Icons.Default.Fullscreen, "全屏看封面", onClick = { coverViewer = true }))
+                }
                 if (vm.currentIsVideo()) {
                     add(MoreItem(Icons.Default.OpenInFull, "视频全屏", onClick = { vm.setVideoFullscreen(true) }))
                 }
-                add(
-                    MoreItem(
-                        Icons.Default.Brightness6,
-                        if (settings.immersive) "退出沉浸模式" else "沉浸模式",
-                        selected = settings.immersive,
-                        onClick = { vm.setImmersive(!settings.immersive) },
-                    ),
-                )
+                if (variants.size > 1) {
+                    vm.variantLabels().forEach { pair ->
+                        add(
+                            MoreItem(
+                                Icons.Default.GraphicEq,
+                                "格式 · " + pair.second,
+                                selected = pair.first == (activePath ?: variants.first()),
+                                onClick = { vm.switchVariant(pair.first) },
+                            ),
+                        )
+                    }
+                }
             }
-            groups += "信息与音效" to listOf(
-                MoreItem(Icons.Default.Info, "作品详细", onClick = { showWorkInfo = true }),
-                MoreItem(
-                    Icons.Default.Equalizer,
-                    "音效",
-                    selected = audioFx.enabled,
-                    onClick = { showAudioFx = true },
-                ),
+            listOf(
+                "常用" to common,
+                "高级与作品管理" to advanced,
             )
-            groups
         }
 
         // 曲目卡「⋯」那份下拉：一行一项，带图标
@@ -946,19 +1000,16 @@ fun PlayerScreen(
                         vm.say("这一集没有归属作品，无法打开详情")
                     }
                 },
-                // 台本匹配状态与时间轴校准贴在曲目卡底部，不占用台词区
-                calibration = if (script.parsed == null) {
-                    null
-                } else {
-                    {
-                        ScriptCalibrationStrip(
-                            ui = script,
-                            vm = vm,
-                            expanded = showCalibration,
-                            onToggle = { showCalibration = !showCalibration },
-                            onOpenBatch = { batchCalibration = true },
-                        )
-                    }
+                // 台本状态胶囊贴在曲目卡底部：只说人话状态，点开才是来源/格式/校准/更换台本
+                calibration = {
+                    ScriptCalibrationStrip(
+                        ui = script,
+                        vm = vm,
+                        expanded = showCalibration,
+                        onToggle = { showCalibration = !showCalibration },
+                        onOpenBatch = { batchCalibration = true },
+                        onPickScript = { showScriptPicker = true },
+                    )
                 },
             )
         }
@@ -966,13 +1017,43 @@ fun PlayerScreen(
         // 「更多」：底部抽屉（分组），曲目卡「⋯」与四格「更多」都开这一个
         if (moreSheet) {
             PlayerMoreSheet(onDismiss = { moreSheet = false }) {
+                // 伴睡形态放在抽屉最上面：低频但和「睡前」这件事直接相关
+                PrimaryAction(
+                    text = "进入伴睡模式",
+                    icon = Icons.Default.Bedtime,
+                    onClick = {
+                        moreSheet = false
+                        showCalibration = false
+                        sleepMode = true
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
+                )
+                Spacer(Modifier.height(Spacing.xs))
                 MoreIconGrid(
                     groups = moreGroups,
                     onDone = { moreSheet = false },
-                    // 播放倍数紧跟在「播放」后面，单独占一行（减 / 当前倍率 / 加）
+                    collapsibleTitles = setOf("高级与作品管理"),
                     inlineBlocks = mapOf<String, @Composable () -> Unit>(
-                        "播放" to {
-                            MenuLabel("播放倍数")
+                        "常用" to {
+                            MenuLabel("后退 / 前进 10 秒")
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                            ) {
+                                com.kiite.player.ui.components.SecondaryAction(
+                                    text = "−10 秒",
+                                    icon = Icons.Default.Replay10,
+                                    onClick = { vm.seekBy(-10_000) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                com.kiite.player.ui.components.SecondaryAction(
+                                    text = "+10 秒",
+                                    icon = Icons.Default.Forward10,
+                                    onClick = { vm.seekBy(10_000) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            MenuLabel("播放速度")
                             SpeedStepper(
                                 speed = ui.speed,
                                 onStep = { dir ->
@@ -986,6 +1067,25 @@ fun PlayerScreen(
                     ),
                 )
             }
+        }
+        if (confirmEmbed) {
+            com.kiite.player.ui.components.ConfirmDialog(
+                title = "写入标签到音频文件？",
+                text = "会把当前台本写进这首音频的内嵌标签（支持 mp3 / flac / m4a）。" +
+                    "这会修改原音频文件；首次写入前应用会自动备份原文件，可在「设置 → 台本与标签」里恢复。",
+                confirmLabel = "写入",
+                onConfirm = {
+                    confirmEmbed = false
+                    vm.embedCurrent()
+                },
+                onDismiss = { confirmEmbed = false },
+            )
+        }
+        if (sleepSheet) {
+            SleepTimerSheet(vm = vm, onDismiss = { sleepSheet = false })
+        }
+        if (abSheet) {
+            AbLoopSheet(vm = vm, abState = abState, onDismiss = { abSheet = false })
         }
 
         // 作品详细：DLsite 抓到的元信息 + 这条音频自己的实情（文件/体积/时长/台本）
@@ -1141,16 +1241,13 @@ fun PlayerScreen(
                     val i = opts.indexOf(vm.sleepFadeMs).let { if (it < 0) 0 else it }
                     vm.setSleepFade(opts[(i + 1) % opts.size])
                 },
-                abState = abState,
-                onAbSetStart = { vm.abSetStart() },
-                onAbSetEnd = { vm.abSetEnd() },
-                onAbNudgeStart = { vm.abNudgeStart(it) },
-                onAbNudgeEnd = { vm.abNudgeEnd(it) },
-                onAbToggle = { vm.abToggle() },
-                onAbClear = { vm.abClear() },
                 playMode = playMode,
                 onCyclePlayMode = { vm.cyclePlayMode() },
                 bookmarkCount = com.kiite.player.core.BookmarkMath.ofTrack(bookmarks, current.path).size,
+                bookmarkMarks = com.kiite.player.core.BookmarkMath.ofTrack(bookmarks, current.path)
+                    .map {
+                        if (ui.durationMs > 0) (it.positionMs.toFloat() / ui.durationMs).coerceIn(0f, 1f) else 0f
+                    },
                 onOpenBookmarks = { showBookmarks = true },
             )
         }
@@ -1224,6 +1321,20 @@ fun PlayerScreen(
                 title = contentTitle,
                 inset = inset,
                 corner = corner,
+                footer = if (reading) {
+                    {
+                        ReadThinBar(
+                            positionMs = ui.positionMs,
+                            durationMs = ui.durationMs,
+                            playing = ui.isPlaying,
+                            onToggle = { vm.playPause() },
+                            onPrev = { vm.previous() },
+                            onNext = { vm.next() },
+                        )
+                    }
+                } else {
+                    null
+                },
                 header = if (reading) {
                     {
                         ReadModeBar(
@@ -1261,14 +1372,9 @@ fun PlayerScreen(
                     }
                     !showImages && script.parsed != null -> {
                         {
-                            // 台本放大就放在台本卡自己头上：功能长在它作用的那块内容旁边
+                            // 台本放大就放在台本卡自己头上：功能长在它作用的那块内容旁边。
+                            // 匹配日志不再挂在这里，统一收进曲目卡底部的状态胶囊。
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    script.confidence.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
                                 if (!wide && layout != "big" && readableScript) {
                                     IconButton(
                                         onClick = { readMode = true },
@@ -2233,6 +2339,217 @@ private fun ReadModeBar(
     }
 }
 
+/**
+ * 阅读模式底部细条：逐句高亮滚动时，播放卡片缩成贴底的一条。
+ * 进度线 + 时间 + 上一首 / 播放暂停 / 下一首，全部塞进 40dp 的一行里。
+ */
+@Composable
+private fun ReadThinBar(
+    positionMs: Long,
+    durationMs: Long,
+    playing: Boolean,
+    onToggle: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+) {
+    val frac = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    Column(Modifier.fillMaxWidth().background(asmrRowColor())) {
+        Box(Modifier.fillMaxWidth().height(Stroke.thin).background(MaterialTheme.colorScheme.surfaceVariant)) {
+            Box(
+                Modifier
+                    .fillMaxWidth(frac)
+                    .height(Stroke.thin)
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.md, vertical = Spacing.xxs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                formatTime(positionMs) + " / " + formatTime(durationMs),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = onPrev, modifier = Modifier.size(ControlSize.bar)) {
+                Icon(Icons.Default.SkipPrevious, "上一首", Modifier.size(IconSize.md))
+            }
+            IconButton(onClick = onToggle, modifier = Modifier.size(ControlSize.bar)) {
+                PlayPauseIcon(playing, IconSize.lg)
+            }
+            IconButton(onClick = onNext, modifier = Modifier.size(ControlSize.bar)) {
+                Icon(Icons.Default.SkipNext, "下一首", Modifier.size(IconSize.md))
+            }
+        }
+    }
+}
+
+/**
+ * 伴睡形态（形态 A）：整屏封面 + 当前台本单句 + 极简播放键 + 定时。
+ *
+ * 轻点空白淡出全部控件，只留那一句台词；长按任意处回到完整管理形态。
+ * 控件显隐用 AnimatedVisibility 而不是 alpha 淡出：隐藏时整块移出组合，
+ * 不会出现「看不见的按钮还在吃点击」。
+ */
+@Composable
+private fun SleepModeView(
+    vm: MainViewModel,
+    track: TrackEntry,
+    cover: String?,
+    coverTint: Color?,
+    parsed: ParsedScript?,
+    positionMs: Long,
+    durationMs: Long,
+    playing: Boolean,
+    sleepState: com.kiite.player.playback.SleepState,
+    onToggle: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onExitManage: () -> Unit,
+) {
+    var controlsVisible by remember { mutableStateOf(true) }
+    var timerSheet by remember { mutableStateOf(false) }
+    val sentence = com.kiite.player.domain.ScriptStatus.currentLineText(parsed, positionMs)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .combinedClickable(
+                onClick = { controlsVisible = !controlsVisible },
+                onLongClick = onExitManage,
+            ),
+    ) {
+        PlayerArtwork(
+            cover = cover,
+            progress = { if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f },
+            tint = coverTint,
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.Black.copy(alpha = 0.52f),
+                            Color.Transparent,
+                            Color.Black.copy(alpha = 0.72f),
+                        ),
+                    ),
+                ),
+        )
+        Column(
+            Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.xl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                sentence ?: "这一集还没有可显示的台本句",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Medium,
+                color = Color.White.copy(alpha = if (sentence != null) 0.96f else 0.6f),
+                textAlign = TextAlign.Center,
+                maxLines = 6,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(Spacing.md))
+            Text(
+                track.baseName,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.55f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        AnimatedVisibility(
+            visible = controlsVisible,
+            enter = fadeIn(Motion.enter(Motion.SHORT)),
+            exit = fadeOut(Motion.exit(Motion.SHORT)),
+            modifier = Modifier.align(Alignment.TopStart),
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "伴睡模式",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.75f),
+                )
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onExitManage) {
+                    Icon(Icons.Default.Tune, "回到完整管理", tint = Color.White)
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = controlsVisible,
+            enter = fadeIn(Motion.enter(Motion.SHORT)),
+            exit = fadeOut(Motion.exit(Motion.SHORT)),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = Spacing.xl, vertical = Spacing.xl),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                TextButton(onClick = { timerSheet = true }) {
+                    Text(
+                        if (sleepState.active) {
+                            com.kiite.player.playback.SleepMath.buttonLabel(sleepState)
+                        } else {
+                            "定时停止"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                    )
+                }
+                Spacer(Modifier.height(Spacing.sm))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xl),
+                ) {
+                    IconButton(onClick = onPrev, modifier = Modifier.size(ControlSize.transport)) {
+                        Icon(Icons.Default.SkipPrevious, "上一首", Modifier.size(PlayerDim.icon27), tint = Color.White)
+                    }
+                    FilledIconButton(
+                        onClick = onToggle,
+                        modifier = Modifier.size(PlayerDim.box72),
+                        colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
+                            containerColor = Color.White.copy(alpha = 0.16f),
+                            contentColor = Color.White,
+                        ),
+                    ) {
+                        PlayPauseIcon(playing, PlayerDim.box30)
+                    }
+                    IconButton(onClick = onNext, modifier = Modifier.size(ControlSize.transport)) {
+                        Icon(Icons.Default.SkipNext, "下一首", Modifier.size(PlayerDim.icon27), tint = Color.White)
+                    }
+                }
+                Spacer(Modifier.height(Spacing.lg))
+                Text(
+                    "轻点空白隐藏控件 · 长按回到完整管理",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.55f),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+    if (timerSheet) {
+        SleepTimerSheet(vm = vm, onDismiss = { timerSheet = false })
+    }
+}
+
 /** 播放页头部：新版 = 大封面居中；经典 = 紧凑一行，可随时切换。 */
 /** 倍数显示：0.5 / 0.75 / 1.0 / 1.25 … */
 private fun formatSpeed(v: Float): String = when (v) {
@@ -2468,6 +2785,8 @@ private fun ScriptCard(
     inset: androidx.compose.ui.unit.Dp = Spacing.lg,
     corner: androidx.compose.ui.unit.Dp = Radius.xl,
     header: (@Composable () -> Unit)? = null,
+    /** 阅读模式的底部细条：台本逐句滚动时，播放控件缩成贴底的一条。 */
+    footer: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     Column(
@@ -2504,6 +2823,9 @@ private fun ScriptCard(
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             content()
+        }
+        if (footer != null) {
+            footer()
         }
     }
 }
@@ -2814,6 +3136,155 @@ private fun AudioFxSheet(
     }
 }
 
+/** 定时停止弹层：从「更多 → 定时停止」与底部走带第 5 格共用同一组动作。 */
+@Composable
+private fun SleepTimerSheet(vm: MainViewModel, onDismiss: () -> Unit) {
+    val sleepState by vm.sleepState.collectAsStateWithLifecycle()
+    val fadeMs = vm.sleepFadeMs
+    var customOpen by remember { mutableStateOf(false) }
+    val activeMinutes = if (
+        sleepState.mode == com.kiite.player.playback.SleepStopMode.DURATION
+    ) {
+        (sleepState.totalMs / 60_000L).toInt()
+    } else {
+        null
+    }
+    com.kiite.player.ui.components.AppBottomSheet(
+        onDismissRequest = onDismiss,
+        title = "定时停止",
+        maxContentHeight = PlayerDim.box600,
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            com.kiite.player.ui.components.SheetSectionLabel("按曲目边界停止")
+            com.kiite.player.ui.components.SheetAction(
+                label = "关闭定时",
+                icon = Icons.Default.Close,
+                enabled = sleepState.active,
+                onClick = { vm.clearSleepTimer(); onDismiss() },
+            )
+            com.kiite.player.ui.components.SheetAction(
+                label = "播完本章后停止",
+                icon = if (sleepState.mode == com.kiite.player.playback.SleepStopMode.END_OF_TRACK) Icons.Default.Check else Icons.Default.MusicNote,
+                onClick = { vm.setSleepStopAtTrackEnd(); onDismiss() },
+            )
+            com.kiite.player.ui.components.SheetAction(
+                label = "播完本作品后停止",
+                icon = if (sleepState.mode == com.kiite.player.playback.SleepStopMode.END_OF_WORK) Icons.Default.Check else Icons.Default.LibraryMusic,
+                onClick = { vm.setSleepStopAtWorkEnd(); onDismiss() },
+            )
+            com.kiite.player.ui.components.SheetSectionLabel("倒计时停止")
+            FlowRow(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.xl),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                com.kiite.player.playback.SleepMath.MINUTE_OPTIONS.forEach { m ->
+                    AsmrFilterChip(
+                        selected = activeMinutes == m,
+                        onClick = { vm.setSleepDuration(m * 60_000L); onDismiss() },
+                        label = { Text("$m 分", style = MaterialTheme.typography.labelMedium) },
+                    )
+                }
+                AsmrFilterChip(
+                    selected = activeMinutes != null &&
+                        activeMinutes !in com.kiite.player.playback.SleepMath.MINUTE_OPTIONS,
+                    onClick = { customOpen = true },
+                    label = {
+                        Text(
+                            if (activeMinutes != null &&
+                                activeMinutes !in com.kiite.player.playback.SleepMath.MINUTE_OPTIONS
+                            ) {
+                                com.kiite.player.playback.SleepMath.formatRemaining(sleepState.remainingMs)
+                            } else {
+                                "自定义…"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    },
+                )
+            }
+            com.kiite.player.ui.components.SheetSectionLabel("倒计时结束前的渐停")
+            com.kiite.player.ui.components.SheetAction(
+                label = com.kiite.player.playback.SleepMath.fadeLabel(fadeMs) + "（点按切换）",
+                icon = Icons.Default.GraphicEq,
+                onClick = {
+                    val opts = com.kiite.player.playback.SleepMath.FADE_OPTIONS_MS
+                    val i = opts.indexOf(fadeMs).let { if (it < 0) 0 else it }
+                    vm.setSleepFade(opts[(i + 1) % opts.size])
+                },
+            )
+        }
+    }
+    if (customOpen) {
+        SleepCustomDialog(
+            initialMinutes = activeMinutes ?: 0,
+            onDismiss = { customOpen = false },
+            onConfirm = { minutes ->
+                vm.setSleepDuration(minutes * 60_000L)
+                customOpen = false
+                onDismiss()
+            },
+        )
+    }
+}
+
+/** A-B 复读弹层：从「更多 → 高级与作品管理 → A-B 复读」进入，走带第 5 格让给睡眠定时。 */
+@Composable
+private fun AbLoopSheet(
+    vm: MainViewModel,
+    abState: com.kiite.player.playback.AbState,
+    onDismiss: () -> Unit,
+) {
+    com.kiite.player.ui.components.AppBottomSheet(
+        onDismissRequest = onDismiss,
+        title = "A-B 复读",
+        maxContentHeight = PlayerDim.box600,
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            com.kiite.player.ui.components.SheetSectionLabel(
+                com.kiite.player.playback.AbLoopMath.statusLabel(abState),
+            )
+            com.kiite.player.ui.components.SheetAction(
+                label = "把 A 点设到当前位置",
+                icon = Icons.Default.PlayArrow,
+                onClick = { vm.abSetStart() },
+            )
+            abState.startMs?.let { start ->
+                AbNudgeRow(
+                    value = com.kiite.player.playback.AbLoopMath.formatClock(start),
+                    onNudge = { vm.abNudgeStart(it) },
+                )
+            }
+            com.kiite.player.ui.components.SheetAction(
+                label = "把 B 点设到当前位置",
+                icon = Icons.Default.PlayArrow,
+                onClick = { vm.abSetEnd() },
+            )
+            abState.endMs?.let { end ->
+                AbNudgeRow(
+                    value = com.kiite.player.playback.AbLoopMath.formatClock(end),
+                    onNudge = { vm.abNudgeEnd(it) },
+                )
+            }
+            com.kiite.player.ui.components.SheetAction(
+                label = if (abState.active) "暂停循环" else "启用循环",
+                icon = if (abState.active) Icons.Default.Pause else Icons.Default.Repeat,
+                enabled = abState.complete,
+                onClick = { vm.abToggle() },
+            )
+            com.kiite.player.ui.components.SheetAction(
+                label = "清除 A-B 区间",
+                icon = Icons.Default.Close,
+                enabled = abState.startMs != null,
+                destructive = true,
+                onClick = { vm.abClear(); onDismiss() },
+            )
+        }
+    }
+}
+
 @Composable
 private fun MenuLabel(text: String) {    Text(
         text,
@@ -2841,31 +3312,71 @@ private fun MoreIconGrid(
     onDone: () -> Unit,
     /** 某些分组后面要插整行控件（倍速滑杆），按分组名挂上去。 */
     inlineBlocks: Map<String, @Composable () -> Unit> = emptyMap(),
+    /** 这些分组默认折叠成一行入口，点开才展示图标砖（低频 / 高风险操作收纳）。 */
+    collapsibleTitles: Set<String> = emptySet(),
 ) {
     groups.forEach { (title, items) ->
-        MenuLabel(title)
-        items.chunked(4).forEach { row ->
+        if (title in collapsibleTitles) {
+            var expanded by remember(title) { mutableStateOf(false) }
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = Spacing.sm),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = Spacing.lg, vertical = Spacing.itemGap),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                row.forEach { item ->
-                    MoreTile(
-                        item = item,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        onDone()
-                        item.onClick()
-                    }
-                }
-                // 补齐空位：不满一行时也让上一项的宽度与满行一致，
-                // 否则「显示」分组最后一行会比上面几行宽一圈
-                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                Text(
+                    title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    if (expanded) "收起" else items.size.toString() + " 项",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(Spacing.xxs))
+                Icon(
+                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    if (expanded) "收起" else "展开",
+                    Modifier.size(IconSize.sm),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
+            if (expanded) {
+                MoreTiles(items = items, onDone = onDone)
+                inlineBlocks[title]?.invoke()
+            }
+        } else {
+            MenuLabel(title)
+            MoreTiles(items = items, onDone = onDone)
+            inlineBlocks[title]?.invoke()
         }
-        inlineBlocks[title]?.invoke()
+    }
+}
+
+/** 一行固定 4 列的图标砖网格；不满一行时用空位补齐，保持列宽一致。 */
+@Composable
+private fun MoreTiles(items: List<MoreItem>, onDone: () -> Unit) {
+    items.chunked(4).forEach { row ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            row.forEach { item ->
+                MoreTile(
+                    item = item,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    onDone()
+                    item.onClick()
+                }
+            }
+            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+        }
     }
 }
 
@@ -4177,22 +4688,16 @@ private fun PlayerControls(
     onStopAfterWork: () -> Unit,
     onClearSleep: () -> Unit,
     onCycleFade: () -> Unit,
-    abState: com.kiite.player.playback.AbState,
-    onAbSetStart: () -> Unit,
-    onAbSetEnd: () -> Unit,
-    onAbNudgeStart: (Long) -> Unit,
-    onAbNudgeEnd: (Long) -> Unit,
-    onAbToggle: () -> Unit,
-    onAbClear: () -> Unit,
     playMode: String,
     onCyclePlayMode: () -> Unit,
     bookmarkCount: Int,
+    /** 当前这一集的书签在走带上的位置（0–1）：进度条上的刻度点。 */
+    bookmarkMarks: List<Float> = emptyList(),
     onOpenBookmarks: () -> Unit,
 ) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     var timerMenu by remember { mutableStateOf(false) }
     var customOpen by remember { mutableStateOf(false) }
-    var abMenu by remember { mutableStateOf(false) }
     // 走带上三颗钮的按压来源：液态玻璃下按下会缩一点（见 liquidPress）
     val modeSource = remember { MutableInteractionSource() }
     val prevSource = remember { MutableInteractionSource() }
@@ -4220,6 +4725,7 @@ private fun PlayerControls(
             // 液态玻璃档：轨道内凹 + 主色渐变填充 + 白色滑块光点；其它皮肤保持原样
             liquid = LocalLiquidGlass.current.enabled,
             tint = tint,
+            marks = bookmarkMarks,
         )
         Row(
             Modifier.fillMaxWidth(),
@@ -4231,138 +4737,20 @@ private fun PlayerControls(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // 睡眠定时：不是每次都用，所以只在有定时时才上色
-                Box {
-                    TextButton(
-                        onClick = { timerMenu = true },
-                        modifier = Modifier.height(ControlSize.inline),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.sm),
-                    ) {
-                        Text(
-                            com.kiite.player.playback.SleepMath.buttonLabel(sleepState),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = when {
-                                sleepState.fading -> MaterialTheme.colorScheme.tertiary
-                                sleepState.active -> MaterialTheme.colorScheme.secondary
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = timerMenu,
-                        onDismissRequest = { timerMenu = false },
-                        tonalElevation = 0.dp,
-                        shadowElevation = 0.dp,
-                        shape = asmrShape(Radius.lg),
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        border = asmrMenuBorder(),
-                        // chips 行由内容撑宽，显式给区间：太窄一行放不下两档，太宽在平板上
-                        // 会变成一条横贯屏幕的「菜单」，和手机上不是同一个东西
-                        modifier = Modifier.widthIn(min = Containers.menuMinWidth, max = Containers.menuMaxWidth),
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("关闭定时") },
-                            enabled = sleepState.active,
-                            onClick = { onClearSleep(); timerMenu = false },
-                        )
-                        MenuLabel("按曲目边界停止")
-                        SleepStopItem(
-                            text = "播完本章后停止",
-                            checked = sleepState.mode == com.kiite.player.playback.SleepStopMode.END_OF_TRACK,
-                            onClick = { onStopAfterTrack(); timerMenu = false },
-                        )
-                        SleepStopItem(
-                            text = "播完本作品后停止",
-                            checked = sleepState.mode == com.kiite.player.playback.SleepStopMode.END_OF_WORK,
-                            onClick = { onStopAfterWork(); timerMenu = false },
-                        )
-                        MenuLabel("倒计时停止")
-                        // 快捷档位 + 自定义：档位是「睡前顺手点一下」的主路径，保留；
-                        // 自定义给「今晚想听 37 分钟」这种需求，不再受 7 个固定档位限制。
-                        FlowRow(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = Spacing.md),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                            verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
-                        ) {
-                            val activeMinutes = if (
-                                sleepState.mode == com.kiite.player.playback.SleepStopMode.DURATION
-                            ) {
-                                (sleepState.totalMs / 60_000L).toInt()
-                            } else {
-                                null
-                            }
-                            com.kiite.player.playback.SleepMath.MINUTE_OPTIONS.forEach { m ->
-                                AsmrFilterChip(
-                                    selected = activeMinutes == m,
-                                    onClick = { onSetSleep(m * 60L); timerMenu = false },
-                                    label = { Text("$m 分", style = MaterialTheme.typography.labelMedium) },
-                                )
-                            }
-                            AsmrFilterChip(
-                                // 自定义档被选中时，chip 直接把当前时长写出来，省得再去按钮上看
-                                selected = activeMinutes != null && activeMinutes !in
-                                    com.kiite.player.playback.SleepMath.MINUTE_OPTIONS,
-                                onClick = { timerMenu = false; customOpen = true },
-                                label = {
-                                    Text(
-                                        text = if (
-                                            activeMinutes != null &&
-                                            activeMinutes !in com.kiite.player.playback.SleepMath.MINUTE_OPTIONS
-                                        ) {
-                                            com.kiite.player.playback.SleepMath.formatRemaining(sleepState.remainingMs)
-                                        } else {
-                                            "自定义…"
-                                        },
-                                        style = MaterialTheme.typography.labelMedium,
-                                    )
-                                },
-                            )
-                        }
-                        Spacer(Modifier.height(Spacing.xs))
-                        MenuLabel("倒计时结束前的渐停")
-                        DropdownMenuItem(
-                            text = { Text(com.kiite.player.playback.SleepMath.fadeLabel(fadeMs) + "（点按切换）") },
-                            onClick = { onCycleFade() },
-                        )
-                    }
-                    // 自定义时长的输入框放独立对话框，不塞进下拉菜单：
-                    // 菜单里加两个 TextField 会让「菜单」和「表单」两种东西挤在一个浮层里，
-                    // 键盘弹起后菜单还会被顶到屏幕外。
-                    if (customOpen) {
-                        SleepCustomDialog(
-                            initialMinutes = if (
-                                sleepState.mode == com.kiite.player.playback.SleepStopMode.DURATION
-                            ) {
-                                (sleepState.totalMs / 60_000L).toInt()
-                            } else {
-                                0
-                            },
-                            onDismiss = { customOpen = false },
-                            onConfirm = { minutes ->
-                                onSetSleep(minutes * 60L)
-                                customOpen = false
-                            },
-                        )
-                    }
-                }
-                TextButton(
-                    onClick = onOpenBookmarks,
-                    modifier = Modifier.height(ControlSize.inline),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.sm),
-                ) {
-                    Text(
-                        if (bookmarkCount > 0) "书签 " + bookmarkCount else "书签",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (bookmarkCount > 0) {
-                            MaterialTheme.colorScheme.secondary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
+            TextButton(
+                onClick = onOpenBookmarks,
+                modifier = Modifier.height(ControlSize.inline),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.sm),
+            ) {
+                Text(
+                    if (bookmarkCount > 0) "书签 " + bookmarkCount else "书签",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (bookmarkCount > 0) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
             }
             Text(
                 formatTime(if (durationMs > 0) durationMs else 0L),
@@ -4428,70 +4816,117 @@ private fun PlayerControls(
                 }
             }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                // A-B 用文字而不是图标：Material 没有「区间循环」的现成图标，
-                // 用一个含义模糊的箭头图标反而不如两个字母说得清楚
+                // 第 5 格让给「睡眠定时」：睡前最常用；A-B 复读移到「更多 → 高级与作品管理」
                 Box {
-                    TextButton(
-                        onClick = { abMenu = true },
-                        modifier = Modifier.height(ControlSize.inline),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.sm),
+                    IconButton(
+                        onClick = { timerMenu = true },
+                        modifier = Modifier.size(ControlSize.bar),
                     ) {
-                        Text(
-                            com.kiite.player.playback.AbLoopMath.buttonLabel(abState),
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            color = when {
-                                abState.active -> MaterialTheme.colorScheme.secondary
-                                abState.startMs != null -> MaterialTheme.colorScheme.tertiary
+                        Icon(
+                            if (sleepState.active) Icons.Default.Bedtime else Icons.Default.Timer,
+                            com.kiite.player.playback.SleepMath.buttonLabel(sleepState),
+                            Modifier.size(PlayerDim.box21),
+                            tint = when {
+                                sleepState.fading -> MaterialTheme.colorScheme.tertiary
+                                sleepState.active -> MaterialTheme.colorScheme.secondary
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             },
                         )
                     }
-                DropdownMenu(
-                    expanded = abMenu,
-                    onDismissRequest = { abMenu = false },
-                    tonalElevation = 0.dp,
-                    shadowElevation = 0.dp,
-                    shape = asmrShape(Radius.lg),
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    border = asmrMenuBorder(),
-                ) {
-                    MenuLabel(com.kiite.player.playback.AbLoopMath.statusLabel(abState))
-                    DropdownMenuItem(
-                        text = { Text("把 A 点设到当前位置") },
-                        onClick = { onAbSetStart() },
-                    )
-                    if (abState.startMs != null) {
-                        AbNudgeRow(
-                            value = com.kiite.player.playback.AbLoopMath.formatClock(abState.startMs!!),
-                            onNudge = onAbNudgeStart,
+                    DropdownMenu(
+                        expanded = timerMenu,
+                        onDismissRequest = { timerMenu = false },
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
+                        shape = asmrShape(Radius.lg),
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        border = asmrMenuBorder(),
+                        modifier = Modifier.widthIn(min = Containers.menuMinWidth, max = Containers.menuMaxWidth),
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("关闭定时") },
+                            enabled = sleepState.active,
+                            onClick = { onClearSleep(); timerMenu = false },
+                        )
+                        MenuLabel("按曲目边界停止")
+                        SleepStopItem(
+                            text = "播完本章后停止",
+                            checked = sleepState.mode == com.kiite.player.playback.SleepStopMode.END_OF_TRACK,
+                            onClick = { onStopAfterTrack(); timerMenu = false },
+                        )
+                        SleepStopItem(
+                            text = "播完本作品后停止",
+                            checked = sleepState.mode == com.kiite.player.playback.SleepStopMode.END_OF_WORK,
+                            onClick = { onStopAfterWork(); timerMenu = false },
+                        )
+                        MenuLabel("倒计时停止")
+                        FlowRow(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Spacing.md),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+                        ) {
+                            val activeMinutes = if (
+                                sleepState.mode == com.kiite.player.playback.SleepStopMode.DURATION
+                            ) {
+                                (sleepState.totalMs / 60_000L).toInt()
+                            } else {
+                                null
+                            }
+                            com.kiite.player.playback.SleepMath.MINUTE_OPTIONS.forEach { m ->
+                                AsmrFilterChip(
+                                    selected = activeMinutes == m,
+                                    onClick = { onSetSleep(m * 60L); timerMenu = false },
+                                    label = { Text("$m 分", style = MaterialTheme.typography.labelMedium) },
+                                )
+                            }
+                            AsmrFilterChip(
+                                selected = activeMinutes != null && activeMinutes !in
+                                    com.kiite.player.playback.SleepMath.MINUTE_OPTIONS,
+                                onClick = { timerMenu = false; customOpen = true },
+                                label = {
+                                    Text(
+                                        text = if (
+                                            activeMinutes != null &&
+                                            activeMinutes !in com.kiite.player.playback.SleepMath.MINUTE_OPTIONS
+                                        ) {
+                                            com.kiite.player.playback.SleepMath.formatRemaining(sleepState.remainingMs)
+                                        } else {
+                                            "自定义…"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                },
+                            )
+                        }
+                        Spacer(Modifier.height(Spacing.xs))
+                        MenuLabel("倒计时结束前的渐停")
+                        DropdownMenuItem(
+                            text = { Text(com.kiite.player.playback.SleepMath.fadeLabel(fadeMs) + "（点按切换）") },
+                            onClick = { onCycleFade() },
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text("把 B 点设到当前位置") },
-                        onClick = { onAbSetEnd() },
-                    )
-                    if (abState.endMs != null) {
-                        AbNudgeRow(
-                            value = com.kiite.player.playback.AbLoopMath.formatClock(abState.endMs!!),
-                            onNudge = onAbNudgeEnd,
+                    if (customOpen) {
+                        SleepCustomDialog(
+                            initialMinutes = if (
+                                sleepState.mode == com.kiite.player.playback.SleepStopMode.DURATION
+                            ) {
+                                (sleepState.totalMs / 60_000L).toInt()
+                            } else {
+                                0
+                            },
+                            onDismiss = { customOpen = false },
+                            onConfirm = { minutes ->
+                                onSetSleep(minutes * 60L)
+                                customOpen = false
+                            },
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text(if (abState.active) "暂停循环" else "启用循环") },
-                        enabled = abState.complete,
-                        onClick = { onAbToggle(); abMenu = false },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("清除 A-B 区间") },
-                        enabled = abState.startMs != null,
-                        onClick = { onAbClear(); abMenu = false },
-                    )
                 }
             }
             }
         }
-    }
     }
 }
 

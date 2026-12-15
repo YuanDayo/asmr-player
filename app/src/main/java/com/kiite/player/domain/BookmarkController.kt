@@ -32,6 +32,11 @@ class BookmarkController(
     private val lineText: (Int) -> String? = { null },
     /** 当前台本指纹，用来判断行号是否还有效。 */
     private val scriptFingerprint: () -> String = { "" },
+    /** 全部句子的起点（与 [lineStartMs] 同一份时间轴）：加时间点书签时定位当前句。 */
+    private val lineStarts: () -> List<Long> = { emptyList() },
+    /** 第几句的前一句 / 后一句原文：句子快照的上下文。 */
+    private val linePrevText: (Int) -> String? = { null },
+    private val lineNextText: (Int) -> String? = { null },
 ) {
     private val _bookmarks = MutableStateFlow<List<Bookmark>>(emptyList())
     val bookmarks: StateFlow<List<Bookmark>> = _bookmarks.asStateFlow()
@@ -55,6 +60,10 @@ class BookmarkController(
         val track = currentTrack() ?: run { notify("先放一首再加书签"); return null }
         val pos = playbackPosition() ?: run { notify("播放服务还没起来，稍后再试"); return null }
         val (pp, pn) = projectOfTrack(track)
+        // 句子快照：记下当前位置的台本句 + 前后句，之后光看列表也能想起这是哪一段
+        val lineIdx = BookmarkMath.lineIndexAt(lineStarts(), pos)
+        val snapText = lineIdx?.let { lineText(it) }.orEmpty().trim()
+        val hasSnap = lineIdx != null && snapText.isNotEmpty()
         val bm = Bookmark(
             id = java.util.UUID.randomUUID().toString(),
             trackPath = track.path,
@@ -64,6 +73,11 @@ class BookmarkController(
             positionMs = pos,
             note = note.trim(),
             createdAtMs = System.currentTimeMillis(),
+            lineIndex = if (hasSnap) lineIdx!! else -1,
+            lineText = if (hasSnap) snapText else "",
+            scriptFingerprint = if (hasSnap) scriptFingerprint() else "",
+            prevLineText = if (hasSnap) linePrevText(lineIdx!!).orEmpty().trim() else "",
+            nextLineText = if (hasSnap) lineNextText(lineIdx!!).orEmpty().trim() else "",
         )
         val outcome = BookmarkMath.add(_bookmarks.value, bm)
         _bookmarks.value = outcome.bookmarks
@@ -112,6 +126,8 @@ class BookmarkController(
             lineIndex = index,
             lineText = lineText(index).orEmpty(),
             scriptFingerprint = scriptFingerprint(),
+            prevLineText = linePrevText(index).orEmpty().trim(),
+            nextLineText = lineNextText(index).orEmpty().trim(),
         )
         val outcome = BookmarkMath.toggleLine(_bookmarks.value, bm)
         _bookmarks.value = outcome.bookmarks
@@ -124,6 +140,12 @@ class BookmarkController(
 
     fun updateNote(id: String, note: String) {
         _bookmarks.value = BookmarkMath.updateNote(_bookmarks.value, id, note)
+        save()
+    }
+
+    /** 设置 / 清除书签的轻量标签（耳语 / 剧情 / 入睡点）。 */
+    fun setTag(id: String, tag: String) {
+        _bookmarks.value = BookmarkMath.setTag(_bookmarks.value, id, tag)
         save()
     }
 

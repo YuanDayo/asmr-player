@@ -99,3 +99,31 @@ object AudioFx {
         return if (parts.size != BAND_COUNT) AudioFxSettings.DEFAULT_GAINS else parts
     }
 }
+
+/**
+ * 音效面板里那块 2D 调音垫的纯映射：横轴 = 环绕宽度，纵轴 = 低频量。
+ *
+ * 界面只负责把触点换算成 0–1 的归一化坐标；这里换成 AudioFx 的量纲，
+ * 两个轴共用 STRENGTH_MAX，所以单测能直接验证边界与往返一致。
+ */
+object AudioFxPad {
+    fun virtualizerOf(xFraction: Float): Int =
+        (xFraction.coerceIn(0f, 1f) * AudioFx.STRENGTH_MAX).toInt().coerceIn(0, AudioFx.STRENGTH_MAX)
+
+    /** y 从控件顶边往下数：上方 = 更多低频。 */
+    fun bassOf(yFraction: Float): Int =
+        ((1f - yFraction.coerceIn(0f, 1f)) * AudioFx.STRENGTH_MAX).toInt().coerceIn(0, AudioFx.STRENGTH_MAX)
+
+    /** 当前设置反算成归一化坐标 (x, y)。 */
+    fun pointOf(fx: AudioFxSettings): Pair<Float, Float> {
+        val x = fx.virtualizer.toFloat() / AudioFx.STRENGTH_MAX
+        val y = 1f - fx.bassBoost.toFloat() / AudioFx.STRENGTH_MAX
+        return x.coerceIn(0f, 1f) to y.coerceIn(0f, 1f)
+    }
+
+    fun apply(fx: AudioFxSettings, xFraction: Float, yFraction: Float): AudioFxSettings =
+        fx.copy(
+            virtualizer = virtualizerOf(xFraction),
+            bassBoost = bassOf(yFraction),
+        )
+}

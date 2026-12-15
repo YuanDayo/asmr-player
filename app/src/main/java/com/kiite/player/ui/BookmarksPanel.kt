@@ -1,16 +1,19 @@
 package com.kiite.player.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -49,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -94,7 +98,8 @@ fun BookmarksPanel(vm: MainViewModel, onDismiss: () -> Unit) {
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .statusBarsPadding()
-                .navigationBarsPadding(),
+                .navigationBarsPadding()
+                .imePadding(),
         ) {
         // 顶部与其它二级页同一套：← + 大标题 + 英文小标（下载管理 / 外观与皮肤都是这个头）
         Row(
@@ -145,6 +150,8 @@ fun BookmarksPanel(vm: MainViewModel, onDismiss: () -> Unit) {
                     currentPath = current?.path,
                     // 只有当前在播那一集才有「现在的台本」，别的集无从判断行号是否还对得上
                     currentFingerprint = vm.scriptFingerprint(),
+                    // 进度刻度用历史里记过的时长；没有就退化成按书签最远位置画
+                    durationOf = { path -> history.records.firstOrNull { it.trackPath == path }?.durationMs ?: 0L },
                     onEdit = { editing = it },
                 )
             } else {
@@ -163,8 +170,9 @@ fun BookmarksPanel(vm: MainViewModel, onDismiss: () -> Unit) {
         NoteDialog(
             bookmark = bm,
             onDismiss = { editing = null },
-            onConfirm = { note ->
+            onConfirm = { note, tag ->
                 vm.updateBookmarkNote(bm.id, note)
+                vm.updateBookmarkTag(bm.id, tag)
                 editing = null
             },
         )
@@ -179,6 +187,7 @@ private fun BookmarkList(
     bookmarks: List<Bookmark>,
     currentPath: String?,
     currentFingerprint: String,
+    durationOf: (String) -> Long,
     onEdit: (Bookmark) -> Unit,
 ) {
     val grouped = remember(bookmarks) { BookmarkMath.grouped(bookmarks) }
@@ -193,7 +202,11 @@ private fun BookmarkList(
             )
             return@Column
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            // 二级页 / 全屏面板的最后一条也要能滚出系统手势条再留一格呼吸
+            contentPadding = PaddingValues(bottom = Spacing.xl),
+        ) {
             grouped.forEach { (trackPath, list) ->
                 val head = list.first()
                 item(key = "head-" + trackPath) {
@@ -225,6 +238,12 @@ private fun BookmarkList(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                        )
+                        // 书签刻度：作品这一集里标过的位置在进度条上一眼可见
+                        BookmarkTicks(
+                            bookmarks = list,
+                            durationMs = durationOf(trackPath),
+                            modifier = Modifier.padding(top = Spacing.xs),
                         )
                     }
                 }
@@ -302,6 +321,21 @@ private fun BookmarkRow(
         }
         Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f)) {
+            if (bookmark.tag.isNotBlank()) {
+                Box(
+                    Modifier
+                        .padding(bottom = Spacing.xxs)
+                        .clip(asmrShape(Radius.pill))
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .padding(horizontal = Spacing.sm, vertical = Spacing.xxs),
+                ) {
+                    Text(
+                        bookmark.tag,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
             Text(
                 // 备注优先，其次当初那一句的原文——按行书签至少还能看出标的是哪句
                 bookmark.note.ifBlank { bookmark.lineText }
@@ -317,13 +351,34 @@ private fun BookmarkRow(
             )
             if (bookmark.isLine) {
                 Text(
-                    if (stale) "第 ${bookmark.lineIndex + 1} 句 · 台本已变更" else "第 ${bookmark.lineIndex + 1} 句",
+                    when {
+                        stale -> "第 ${bookmark.lineIndex + 1} 句 · 台本已变更"
+                        // 写了备注时，把当初那句原文也带上，句子快照才完整
+                        bookmark.note.isNotBlank() && bookmark.lineText.isNotBlank() ->
+                            "第 ${bookmark.lineIndex + 1} 句 · " + bookmark.lineText
+                        else -> "第 ${bookmark.lineIndex + 1} 句"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = if (stale) {
                         MaterialTheme.colorScheme.error
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            val context = buildList {
+                bookmark.prevLineText.takeIf { it.isNotBlank() }?.let { add("前：" + it) }
+                bookmark.nextLineText.takeIf { it.isNotBlank() }?.let { add("后：" + it) }
+            }.joinToString("　")
+            if (context.isNotEmpty()) {
+                Text(
+                    context,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -336,32 +391,118 @@ private fun BookmarkRow(
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun NoteDialog(bookmark: Bookmark, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+private fun NoteDialog(
+    bookmark: Bookmark,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String) -> Unit,
+) {
     // 按 id 建 key：连续编辑两条不同书签时，输入框要跟着换成那一条的备注
     var text by remember(bookmark.id) { mutableStateOf(bookmark.note) }
+    var tag by remember(bookmark.id) { mutableStateOf(bookmark.tag) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         shape = asmrShape(Radius.xl),
-        title = { Text("书签备注 · " + clockOf(bookmark.positionMs)) },
+        title = { Text("书签 · " + clockOf(bookmark.positionMs)) },
         text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                label = { Text("备注（可留空）") },
-                singleLine = false,
-                maxLines = 3,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Column {
+                // 句子快照：编辑时也能看到当初标的是哪一句 / 前后句
+                if (bookmark.lineText.isNotBlank()) {
+                    Text(
+                        "第 " + (bookmark.lineIndex + 1) + " 句 · " + bookmark.lineText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(Spacing.sm))
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text("备注（可留空）") },
+                    singleLine = false,
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(Spacing.md))
+                Text(
+                    "标签",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                androidx.compose.foundation.layout.FlowRow(
+                    Modifier.fillMaxWidth().padding(top = Spacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    AsmrFilterChip(
+                        selected = tag.isBlank(),
+                        onClick = { tag = "" },
+                        label = { Text("无", style = MaterialTheme.typography.labelMedium) },
+                    )
+                    BookmarkMath.TAGS.forEach { t ->
+                        AsmrFilterChip(
+                            selected = tag == t,
+                            onClick = { tag = t },
+                            label = { Text(t, style = MaterialTheme.typography.labelMedium) },
+                        )
+                    }
+                }
+            }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(text) }) { Text("保存") }
+            TextButton(onClick = { onConfirm(text, tag) }) { Text("保存") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("取消") }
         },
     )
+}
+
+/**
+ * 书签刻度条：轨道上把每条书签的位置标成一个小点。
+ *
+ * 时长未知（没听过 / 旧数据）时用最远书签位置当满格，至少能看出书签之间的相对分布。
+ */
+@Composable
+private fun BookmarkTicks(
+    bookmarks: List<Bookmark>,
+    durationMs: Long,
+    modifier: Modifier = Modifier,
+) {
+    if (bookmarks.isEmpty()) return
+    val total = durationMs.takeIf { it > 0L }
+        ?: (bookmarks.maxOfOrNull { it.positionMs } ?: 0L).takeIf { it > 0L }
+        ?: return
+    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    val fill = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+    val tick = MaterialTheme.colorScheme.surface
+    val accent = MaterialTheme.colorScheme.primary
+    Canvas(modifier.fillMaxWidth().height(BookmarkDim.tickBarHeight)) {
+        val cy = size.height / 2f
+        val h = BookmarkDim.trackThickness.toPx()
+        drawRoundRect(
+            color = track,
+            topLeft = Offset(0f, cy - h / 2),
+            size = androidx.compose.ui.geometry.Size(size.width, h),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2),
+        )
+        val maxFrac = bookmarks.maxOf { (it.positionMs.toFloat() / total).coerceIn(0f, 1f) }
+        drawRoundRect(
+            color = fill,
+            topLeft = Offset(0f, cy - h / 2),
+            size = androidx.compose.ui.geometry.Size(size.width * maxFrac, h),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2),
+        )
+        bookmarks.forEach { bm ->
+            val x = (bm.positionMs.toFloat() / total).coerceIn(0f, 1f) * size.width
+            drawCircle(color = tick, radius = BookmarkDim.tickRadius.toPx(), center = Offset(x, cy))
+            drawCircle(color = accent, radius = BookmarkDim.tickCoreRadius.toPx(), center = Offset(x, cy))
+        }
+    }
 }
 
 // ---------- 历史 ----------
@@ -409,7 +550,7 @@ internal fun HistoryList(
         }
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = bottomPadding),
+            contentPadding = PaddingValues(bottom = bottomPadding + Spacing.xl),
         ) {
             items(records, key = { it.trackPath }) { record ->
                 HistoryRow(
@@ -509,6 +650,14 @@ private fun HistoryRow(
             }
         }
     }
+}
+
+/** 书签刻度条的本页尺寸。 */
+private object BookmarkDim {
+    val tickBarHeight = 6.dp
+    val trackThickness = 2.dp
+    val tickRadius = 1.5.dp
+    val tickCoreRadius = 0.9.dp
 }
 
 /** 12:34（书签与历史都用整秒，不显示十分位——这里不需要那么精确）。 */

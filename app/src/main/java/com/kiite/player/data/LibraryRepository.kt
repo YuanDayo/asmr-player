@@ -50,6 +50,11 @@ interface LibraryDataSource {
 
     suspend fun saveHiddenProjects(paths: Set<String>) = Unit
 
+    /** 台本匹配报告里被标记为「无台本 / 忽略」的音频路径（不再重复提醒）。 */
+    suspend fun loadIgnoredScriptTracks(): Set<String> = emptySet()
+
+    suspend fun saveIgnoredScriptTracks(paths: Set<String>) = Unit
+
     /** 真正删除本地目录；返回是否有文件被删掉。 */
     suspend fun deleteProjectFiles(path: String): Boolean = false
 }
@@ -103,6 +108,24 @@ class LibraryRepository(private val context: Context) : LibraryDataSource {
     override suspend fun saveHiddenProjects(paths: Set<String>) = withContext(Dispatchers.IO) {
         runCatching {
             hiddenFile.writeText(json.encodeToString(ListSerializer(String.serializer()), paths.toList()))
+        }
+        Unit
+    }
+
+    private val ignoredScriptFile: File get() = File(context.filesDir, "ignored-script-tracks.json")
+
+    override suspend fun loadIgnoredScriptTracks(): Set<String> = withContext(Dispatchers.IO) {
+        if (!ignoredScriptFile.isFile) return@withContext emptySet()
+        runCatching {
+            json.decodeFromString(ListSerializer(String.serializer()), ignoredScriptFile.readText()).toSet()
+        }.getOrDefault(emptySet())
+    }
+
+    override suspend fun saveIgnoredScriptTracks(paths: Set<String>) = withContext(Dispatchers.IO) {
+        runCatching {
+            ignoredScriptFile.writeText(
+                json.encodeToString(ListSerializer(String.serializer()), paths.toList()),
+            )
         }
         Unit
     }

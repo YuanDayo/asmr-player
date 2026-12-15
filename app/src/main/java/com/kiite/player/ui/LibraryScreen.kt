@@ -1634,6 +1634,7 @@ private fun ProjectList(
     // 台本匹配报告：作品 → 缺台本的曲目 → 直达手动指定
     if (reportOpen) {
         ScriptReportDialog(
+            vm = vm,
             projects = all,
             tracksOf = { vm.tracksOfProject(it) },
             onPickTrack = { track ->

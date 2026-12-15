@@ -128,6 +128,21 @@ class ScriptMatcher(
         return result to orphans
     }
 
+    /** 曲目卡片 / 匹配向导复用同一套打分：同目录、同编号、相似名称的优先级全部一致。 */
+    fun scoreFor(track: TrackEntry, script: ScriptRef, rootPath: String): Int =
+        score(
+            DiscoveredTrack(
+                path = track.path,
+                name = track.name,
+                folderPath = track.folderPath,
+                folderName = track.folderName,
+                sizeBytes = track.sizeBytes,
+                modifiedMs = track.modifiedMs,
+            ),
+            script,
+            rootPath,
+        )
+
     private fun isUnder(root: String, folder: String): Boolean {
         val sep = File.separator
         return folder == root || folder.startsWith(root + sep)

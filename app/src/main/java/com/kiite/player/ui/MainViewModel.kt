@@ -91,6 +91,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val selectedProject: StateFlow<String?> = library.selectedProject
     val manualLinks: StateFlow<Map<String, String>> = library.manualLinks
 
+    /** 匹配向导里被标记为「无台本」的曲目路径：只影响报告，不改任何文件。 */
+    val ignoredScriptTracks: StateFlow<Set<String>> = library.ignoredScriptTracks
+
     /** 已从曲库移除但本地文件仍在的作品（设置里的「恢复」列表用）。 */
     val hiddenProjects: StateFlow<Set<String>> = library.hidden
 
@@ -1495,6 +1498,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         lineStartMs = { idx -> scripts.lineStartMs(idx) },
         lineText = { idx -> scripts.lineText(idx) },
         scriptFingerprint = { scripts.fingerprint() },
+        lineStarts = { scripts.lineStarts() },
+        linePrevText = { idx -> scripts.linePrevText(idx) },
+        lineNextText = { idx -> scripts.lineNextText(idx) },
     )
 
     val bookmarks: StateFlow<List<Bookmark>> = marks.bookmarks
@@ -1554,6 +1560,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun addBookmarkNow(note: String = ""): Bookmark? = marks.addNow(note)
 
     fun updateBookmarkNote(id: String, note: String) = marks.updateNote(id, note)
+
+    /** 设置 / 清除书签的轻量标签（耳语 / 剧情 / 入睡点）。 */
+    fun updateBookmarkTag(id: String, tag: String) = marks.setTag(id, tag)
 
     fun deleteBookmark(id: String) = marks.delete(id)
 
@@ -1639,6 +1648,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun clearScript(trackPath: String) {
         library.clearManualLink(trackPath) { refreshCurrentTrackScript(trackPath) }
     }
+
+    /** 匹配向导：本作品其余音频按同一套规则一次性套用候选（只重算一次曲库）。 */
+    fun assignScripts(links: Map<String, String>) {
+        if (links.isEmpty()) return
+        val current = playback.currentTrack.value?.path
+        library.setManualLinks(links) {
+            if (current != null && current in links) refreshCurrentTrackScript(current)
+        }
+    }
+
+    /** 匹配向导：把某条音频标记为「无台本」，报告里不再重复列出（不修改音频 / 台本文件）。 */
+    fun setScriptIgnored(trackPath: String, ignored: Boolean) {
+        library.setIgnoredScriptTrack(trackPath, ignored)
+    }
+
+    /** 匹配向导的候选首句预览：读台本首句（IO 线程），读不到返回 null。 */
+    suspend fun previewScriptLine(scriptPath: String): String? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                com.kiite.player.core.ScriptWizard.firstLine(repo.parseScript(scriptPath))
+            }.getOrNull()
+        }
 
     /**
      * 手动指定/取消之后，如果改的正是当前在播的那一集，要把播放器里那份曲目对象也换掉
@@ -2005,6 +2036,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             library.loadManualLinks()
             library.loadHiddenProjects()
+            library.loadIgnoredScriptTracks()
         }
         // 主题色跟随封面：有在播作品（含暂停）时用封面主色，没播就回默认主题色。
         // 采样放在 IO 线程，颜色算完才发出去，避免在组合里同步解码 bitmap。

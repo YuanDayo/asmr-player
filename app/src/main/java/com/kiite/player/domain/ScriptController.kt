@@ -56,6 +56,17 @@ class ScriptController(
     /** 第 [index] 句的原文。 */
     fun lineText(index: Int): String? = _script.value.parsed?.timedLines?.getOrNull(index)?.text
 
+    /** 全部句子的起点：给「加书签时定位当前句」用（与 [lineStartMs] 同一份时间轴）。 */
+    fun lineStarts(): List<Long> =
+        _script.value.parsed?.timedLines?.map { it.startMs }.orEmpty()
+
+    /** 第 [index] 句的前一句 / 后一句原文：句子的上下文快照。 */
+    fun linePrevText(index: Int): String? =
+        _script.value.parsed?.timedLines?.getOrNull(index - 1)?.text
+
+    fun lineNextText(index: Int): String? =
+        _script.value.parsed?.timedLines?.getOrNull(index + 1)?.text
+
     /**
      * 当前台本的指纹。台本换了（行数/内容变了）时行号就不可信，
      * 书签靠它判断「这一行还是当初那一句吗」。
