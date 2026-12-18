@@ -985,8 +985,10 @@ private fun MainScaffold(vm: MainViewModel) {
             kotlinx.coroutines.delay((Motion.ms(Motion.LONG) * 0.78f * stretch).toLong())
             exitReady = true
         }
+        // 伴睡形态 / 全屏阅读等会把 chromeHidden 置真：全局出口 ⌄ 必须一起让位，
+        // 否则会和页面自己的左上角标签（「伴睡模式」文字）叠在一起。
         AnimatedVisibility(
-            visible = exitReady && !readerMode,
+            visible = exitReady && !readerMode && !chromeHidden,
             enter = fadeIn(Motion.enter(Motion.SHORT)),
             exit = fadeOut(Motion.exit(Motion.SHORT)),
             modifier = Modifier

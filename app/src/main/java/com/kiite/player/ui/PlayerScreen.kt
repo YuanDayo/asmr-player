@@ -726,8 +726,10 @@ fun PlayerScreen(
     }
 
     // 伴睡形态：整屏封面 + 当前台本句 + 极简播放键 + 定时。系统栏 / 顶栏全部让位。
+    // 退出时不要在这里直接 setChromeHidden(false)：半屏卡片/阅读模式本来就该收起 chrome，
+    // 交回下面页面外壳的 LaunchedEffect 按当前档位重新判定（退出后页面会重新组合，它会重跑）。
     androidx.compose.runtime.LaunchedEffect(sleepMode) {
-        if (sleepMode) vm.setChromeHidden(true) else vm.setChromeHidden(false)
+        if (sleepMode) vm.setChromeHidden(true)
     }
     androidx.activity.compose.BackHandler(enabled = sleepMode) { sleepMode = false }
     if (sleepMode) {
@@ -1923,7 +1925,7 @@ fun PlayerScreen(
                             //
                             // 三个要点（前两版就是栽在细节上）：
                             // ① 渐变末端必须和卡片**同色同 alpha**，乘了多余的系数就变成另一条边；
-                            // ② 渐变按卡片顶角圆角裁剪，否则圆角外侧会露出方角色块；
+                            // ② 过渡带要一直接到卡片顶角圆角的底部（top + r），不能只铺到 top；
                             // ③ 过渡带要够长，短了就是一条「贴上去的带子」。
                             if (p > 0f) {
                                 val band = androidx.compose.ui.graphics.lerp(
@@ -1934,30 +1936,20 @@ fun PlayerScreen(
                                 val fadeH = (topPx * 0.55f)
                                     .coerceAtLeast(PlayerDim.seamFade.toPx().coerceAtMost(topPx))
                                     .coerceAtMost(topPx)
-                                // 裁剪形状 = 「上方矩形」∪「卡片顶部圆角」。
+                                // 整条过渡带 = 从 top - fadeH 到卡片顶角圆角底（top + r）的整幅矩形。
                                 //
-                                // 只给矩形加圆角是错的：圆角会被加到矩形**上边**（也就是
-                                // top - fadeH 那一头），底部仍是方角 —— 于是卡片顶角外侧
-                                // 露出两个小三角，就是用户圈出来的「左右两边的小角」。
+                                // 之前裁成「上方矩形 ∪ 卡片顶部圆角」，圆角外侧的两个小三角
+                                // 不染色 —— 露出来的封面比染过色的区域亮，就是用户截图里「卡片
+                                // 上面两个角的小角很突兀」。现在这两个小角也被同一层同色同 alpha
+                                // 盖上：渐变的末段在 y = top 之后保持终值（与卡片底色一致），
+                                // 于是小角、上方过渡带与卡片三者连成一片，看不出角。
                                 val fadePath = androidx.compose.ui.graphics.Path().apply {
                                     addRect(
                                         androidx.compose.ui.geometry.Rect(
                                             inset,
                                             top - fadeH,
                                             size.width - inset,
-                                            top,
-                                        ),
-                                    )
-                                    addRoundRect(
-                                        androidx.compose.ui.geometry.RoundRect(
-                                            rect = androidx.compose.ui.geometry.Rect(
-                                                inset,
-                                                top,
-                                                size.width - inset,
-                                                top + r,
-                                            ),
-                                            topLeft = androidx.compose.ui.geometry.CornerRadius(r, r),
-                                            topRight = androidx.compose.ui.geometry.CornerRadius(r, r),
+                                            top + r,
                                         ),
                                     )
                                 }
@@ -1973,7 +1965,7 @@ fun PlayerScreen(
                                         topLeft = androidx.compose.ui.geometry.Offset(inset, top - fadeH),
                                         size = androidx.compose.ui.geometry.Size(
                                             (size.width - inset * 2f).coerceAtLeast(0f),
-                                            fadeH,
+                                            fadeH + r,
                                         ),
                                     )
                                 }
