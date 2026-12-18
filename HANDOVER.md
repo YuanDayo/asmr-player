@@ -617,7 +617,7 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 
 ## 2026-12-18 一键换机 + 播放页顶角 / 伴睡修复 + 本地云端边界
 
-### 一键换机（旧手机 → 新手机，版本号未动：2.6.3-beta1）
+### 一键换机（旧手机 → 新手机，随 2.6.3-beta2 发布）
 
 - 新增 `app/src/main/java/com/kiite/player/transfer/`：`TransferProtocol`（帧协议 / 发现报文 / 路径校验）、
   `TransferEngine`（收集曲库文件与内部数据白名单、网卡地址、UDP 发现、TCP serve / receive）、`TransferUiState`。
