@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -156,6 +157,7 @@ internal enum class SettingsPage(val label: String, val mono: String, val icon: 
     PLAYBACK("播放与列表", "PLAYBACK", Icons.Default.PlayCircle),
     DOWNLOADS("下载管理", "DOWNLOADS", Icons.Default.Download),
     BACKUP("备份与恢复", "BACKUP", Icons.Default.Save),
+    TRANSFER("一键换机", "TRANSFER", Icons.Default.SwapHoriz),
     DEBUG("调试日志", "DEBUG LOG", Icons.Default.BugReport),
     ABOUT("关于", "ABOUT", Icons.Default.Info),
 
@@ -367,6 +369,12 @@ private fun SettingsHome(vm: MainViewModel, settings: AppSettings, onOpen: (Sett
                 title = SettingsPage.BACKUP.label,
                 summary = "导出/导入设置、登录状态与作品清单",
             ) { onOpen(SettingsPage.BACKUP) }
+            MiuixDivider()
+            MiuixSettingsRow(
+                icon = Icons.Default.SwapHoriz,
+                title = SettingsPage.TRANSFER.label,
+                summary = "旧手机传给新手机：设置、书签进度与本地曲库文件",
+            ) { onOpen(SettingsPage.TRANSFER) }
             MiuixDivider()
             MiuixSettingsRow(
                 icon = Icons.Default.Bookmark,
@@ -641,6 +649,7 @@ private fun SettingsSubPage(
             SettingsPage.PLAYBACK -> PlaybackPage(vm, settings)
             SettingsPage.DOWNLOADS -> DownloadsPage(vm, settings)
             SettingsPage.BACKUP -> BackupRestorePage(vm, settings)
+            SettingsPage.TRANSFER -> TransferPage(vm, settings)
             SettingsPage.DEBUG -> DebugPage(vm)
             SettingsPage.ABOUT -> AboutPage(vm)
             SettingsPage.TERMS -> LegalPageWithStatus(settings, com.kiite.player.R.string.terms_of_use)

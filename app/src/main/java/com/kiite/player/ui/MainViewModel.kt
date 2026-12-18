@@ -39,8 +39,15 @@ import com.kiite.player.data.LibraryRepository
 import com.kiite.player.data.ProgressStore
 import com.kiite.player.data.SettingsStore
 import com.kiite.player.playback.PlayerConnection
+import com.kiite.player.transfer.TransferEngine
+import com.kiite.player.transfer.TransferPayload
+import com.kiite.player.transfer.TransferProgress
+import com.kiite.player.transfer.TransferProtocol
+import com.kiite.player.transfer.TransferUiState
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -601,40 +608,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun exportBackup(uri: Uri) {
         viewModelScope.launch {
-            val backup = withContext(Dispatchers.IO) {
-                runCatching {
-                    val projects = library.scan.value?.projects.orEmpty()
-                    val localCodes = projects.mapNotNull { dlsiteCodeOf(it)?.uppercase() }.toSet()
-                    val owned = dlsiteBox.purchases.value.map { it.code.uppercase() }.toSet()
-                    val downloaded = dlsiteBox.downloadedCodes().map { it.uppercase() }.toSet()
-                    val map = LinkedHashMap<String, com.kiite.player.data.BackupWork>()
-                    (owned + downloaded).forEach { c ->
-                        val title = dlsite.value[c]?.title
-                            ?: dlsiteBox.purchases.value.firstOrNull { it.code.equals(c, true) }?.title
-                            ?: ""
-                        map[c] = com.kiite.player.data.BackupWork("dlsite", c, title)
-                    }
-                    (localCodes - owned - downloaded).forEach { c ->
-                        val title = projects.firstOrNull { dlsiteCodeOf(it)?.equals(c, true) == true }?.name ?: ""
-                        map[c] = com.kiite.player.data.BackupWork("asmr.one", c, title)
-                    }
-                    val avatarBase64 = _settings.value.avatarPath?.let { p ->
-                        runCatching {
-                            val f = File(p)
-                            if (f.isFile) Base64.encodeToString(f.readBytes(), Base64.NO_WRAP) else null
-                        }.getOrNull()
-                    }
-                    com.kiite.player.data.BackupFile(
-                        exportedAt = System.currentTimeMillis(),
-                        appVersion = AppInfo.VERSION_NAME,
-                        settings = _settings.value,
-                        avatarBase64 = avatarBase64,
-                        dlsiteCookies = com.kiite.player.data.dlsiteCookiesSnapshot(),
-                        dlsitePurchases = dlsiteBox.purchases.value,
-                        works = map.values.toList(),
-                    )
-                }.getOrThrow()
-            }
+            val backup = withContext(Dispatchers.IO) { runCatching { buildBackupFile() }.getOrThrow() }
             withContext(Dispatchers.IO) {
                 val text = com.kiite.player.data.BackupStore.encode(backup)
                 val out = getApplication<Application>().contentResolver.openOutputStream(uri)
@@ -643,6 +617,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             say("备份已导出（设置、登录状态、" + backup.works.size + " 部作品清单）")
         }
+    }
+
+    /**
+     * 收集整份备份：设置 + 头像（base64）+ DLsite 登录 Cookie + 已购清单 + 作品清单。
+     * 导出备份与「一键换机」共用同一份口径，避免两边字段慢慢跑偏。
+     */
+    private suspend fun buildBackupFile(): com.kiite.player.data.BackupFile = withContext(Dispatchers.IO) {
+        runCatching {
+            val projects = library.scan.value?.projects.orEmpty()
+            val localCodes = projects.mapNotNull { dlsiteCodeOf(it)?.uppercase() }.toSet()
+            val owned = dlsiteBox.purchases.value.map { it.code.uppercase() }.toSet()
+            val downloaded = dlsiteBox.downloadedCodes().map { it.uppercase() }.toSet()
+            val map = LinkedHashMap<String, com.kiite.player.data.BackupWork>()
+            (owned + downloaded).forEach { c ->
+                val title = dlsite.value[c]?.title
+                    ?: dlsiteBox.purchases.value.firstOrNull { it.code.equals(c, true) }?.title
+                    ?: ""
+                map[c] = com.kiite.player.data.BackupWork("dlsite", c, title)
+            }
+            (localCodes - owned - downloaded).forEach { c ->
+                val title = projects.firstOrNull { dlsiteCodeOf(it)?.equals(c, true) == true }?.name ?: ""
+                map[c] = com.kiite.player.data.BackupWork("asmr.one", c, title)
+            }
+            val avatarBase64 = _settings.value.avatarPath?.let { p ->
+                runCatching {
+                    val f = File(p)
+                    if (f.isFile) Base64.encodeToString(f.readBytes(), Base64.NO_WRAP) else null
+                }.getOrNull()
+            }
+            com.kiite.player.data.BackupFile(
+                exportedAt = System.currentTimeMillis(),
+                appVersion = AppInfo.VERSION_NAME,
+                settings = _settings.value,
+                avatarBase64 = avatarBase64,
+                dlsiteCookies = com.kiite.player.data.dlsiteCookiesSnapshot(),
+                dlsitePurchases = dlsiteBox.purchases.value,
+                works = map.values.toList(),
+            )
+        }.getOrThrow()
     }
 
     /**
@@ -676,6 +689,221 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _restoredWorks.value = backup.works
             say("已恢复设置、登录状态与 " + backup.works.size + " 部作品清单")
         }
+    }
+
+    // ---------- 一键换机（旧手机 → 新手机） ----------
+
+    private val _transfer = MutableStateFlow<TransferUiState>(TransferUiState.Idle)
+    val transfer: StateFlow<TransferUiState> = _transfer.asStateFlow()
+
+    /** 新手机接收时曲库文件的落盘目录（未选时沿用当前曲库根目录）。 */
+    private val _transferTarget = MutableStateFlow<String?>(null)
+    val transferTarget: StateFlow<String?> = _transferTarget.asStateFlow()
+
+    private var transferJob: Job? = null
+
+    fun setTransferTarget(path: String) {
+        _transferTarget.value = path
+    }
+
+    /**
+     * 旧手机：整理「应用设置 + 内部数据 + 本地曲库文件」，显示配对码等新手机来连。
+     *
+     * 整个等待/发送都在 [transferJob] 里跑，离开换机页不会中断（可以返回桌面等新手机来连）。
+     */
+    fun startTransferSend(includeFiles: Boolean) {
+        if (transferJob?.isActive == true) return
+        val root = _settings.value.rootPath?.let { File(it) }?.takeIf { it.isDirectory }
+        if (includeFiles && root == null) {
+            say("还没有可用的曲库根目录，先在「曲库与扫描」里选好再换机")
+            return
+        }
+        val app = getApplication<Application>()
+        transferJob = viewModelScope.launch {
+            // code 为空表示还在整理文件（界面显示「正在整理…」）
+            _transfer.value = TransferUiState.SendingReady(
+                deviceName = TransferEngine.deviceName(),
+                includeFiles = includeFiles,
+            )
+            try {
+                val payload = withContext(Dispatchers.IO) {
+                    val backup = buildBackupFile()
+                    val files = if (includeFiles) TransferEngine.collectLibraryFiles(root) else emptyList()
+                    val appData = TransferEngine.collectAppData(app)
+                    val manifest = TransferEngine.buildManifest(
+                        backupJson = com.kiite.player.data.BackupStore.encode(backup),
+                        deviceName = TransferEngine.deviceName(),
+                        appVersion = AppInfo.VERSION_NAME,
+                        libraryRoot = root,
+                        includeFiles = includeFiles,
+                        libraryFiles = files,
+                        appData = appData,
+                        context = app,
+                    )
+                    TransferPayload(manifest, files, appData)
+                }
+                val code = TransferProtocol.randomCode()
+                val totalFiles = payload.manifest.files.size + payload.manifest.appData.size
+                _transfer.value = TransferUiState.SendingReady(
+                    code = code,
+                    addresses = TransferEngine.addresses(),
+                    deviceName = payload.manifest.deviceName,
+                    fileCount = payload.manifest.files.size,
+                    bytesTotal = payload.manifest.totalBytes,
+                    includeFiles = includeFiles,
+                )
+                val peer = TransferEngine.serve(
+                    payload = payload,
+                    code = code,
+                    onWaiting = { addrs ->
+                        val cur = _transfer.value
+                        if (cur is TransferUiState.SendingReady) _transfer.value = cur.copy(addresses = addrs)
+                    },
+                    onConnected = { name ->
+                        _transfer.value = TransferUiState.Running(
+                            sending = true,
+                            peerName = name,
+                            progress = TransferProgress(0L, payload.manifest.totalBytes, 0, totalFiles, ""),
+                        )
+                    },
+                    onProgress = { p ->
+                        val cur = _transfer.value
+                        if (cur is TransferUiState.Running && cur.sending) _transfer.value = cur.copy(progress = p)
+                    },
+                )
+                _transfer.value = TransferUiState.Sent(peer, totalFiles, payload.manifest.totalBytes)
+            } catch (e: CancellationException) {
+                _transfer.value = TransferUiState.Idle
+                throw e
+            } catch (e: Exception) {
+                _transfer.value = TransferUiState.Failed(true, e.message ?: "发送失败")
+            }
+        }
+    }
+
+    /** 新手机：在局域网里查找正在等待发送的旧手机（同一 Wi-Fi / 热点 / USB 网络共享均可发现）。 */
+    fun startTransferDiscovery() {
+        transferJob?.cancel()
+        _transfer.value = TransferUiState.Discovering()
+        transferJob = viewModelScope.launch {
+            try {
+                TransferEngine.discover(onFound = { list ->
+                    _transfer.value = TransferUiState.Discovering(list, scanning = true)
+                })
+                val cur = _transfer.value
+                if (cur is TransferUiState.Discovering) _transfer.value = cur.copy(scanning = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _transfer.value = TransferUiState.Failed(false, e.message ?: "查找设备失败，可以直接输入地址连接")
+            }
+        }
+    }
+
+    /** 新手机：连接旧手机并接收整包，完成后恢复设置 / 登录态 / 已购 / 作品清单。 */
+    fun startTransferReceive(host: String, port: Int, code: String, peerName: String = "旧手机") {
+        if (transferJob?.isActive == true) return
+        val targetPath = _transferTarget.value ?: _settings.value.rootPath
+        val target = targetPath?.takeIf { it.isNotBlank() }?.let { File(it) }
+        if (target == null) {
+            say("请先选好新手机上保存曲库文件的目录")
+            return
+        }
+        val trimmedCode = code.trim()
+        if (trimmedCode.isEmpty()) {
+            say("请输入旧手机屏幕上显示的 6 位配对码")
+            return
+        }
+        if (host.isBlank()) {
+            say("请输入旧手机的地址")
+            return
+        }
+        val app = getApplication<Application>()
+        transferJob = viewModelScope.launch {
+            _transfer.value = TransferUiState.Running(
+                sending = false,
+                peerName = peerName,
+                progress = TransferProgress(0L, 0L, 0, 0, "正在连接…"),
+            )
+            try {
+                val result = TransferEngine.receive(
+                    host = host.trim(),
+                    port = port,
+                    code = trimmedCode,
+                    deviceName = TransferEngine.deviceName(),
+                    libraryRoot = target,
+                    filesDir = app.filesDir,
+                    onProgress = { p ->
+                        val cur = _transfer.value
+                        if (cur is TransferUiState.Running && !cur.sending) _transfer.value = cur.copy(progress = p)
+                    },
+                )
+                val backup = withContext(Dispatchers.IO) {
+                    runCatching { com.kiite.player.data.BackupStore.decode(result.manifest.backupJson) }.getOrNull()
+                }
+                if (backup != null) {
+                    // 旧机的 rootPath / 头像路径是旧机上的绝对路径：在新机上换成新选的目录。
+                    val patched = backup.settings.copy(rootPath = target.absolutePath)
+                    settingsStore.overwriteAll(patched)
+                    var restored = patched
+                    backup.avatarBase64?.let { b64 ->
+                        runCatching {
+                            val dest = File(app.filesDir, "avatar.jpg")
+                            dest.writeBytes(Base64.decode(b64, Base64.DEFAULT))
+                            settingsStore.setAvatarPath(dest.absolutePath)
+                            restored = restored.copy(avatarPath = dest.absolutePath)
+                        }
+                    }
+                    _settings.value = restored
+                    com.kiite.player.data.restoreDlsiteCookies(backup.dlsiteCookies)
+                    dlsiteBox.importPurchases(backup.dlsitePurchases)
+                    _restoredWorks.value = backup.works
+                } else {
+                    // 老版本旧机没带备份 JSON：至少把曲库根目录指到新选的位置
+                    settingsStore.setRootPath(target.absolutePath)
+                    _settings.value = _settings.value.copy(rootPath = target.absolutePath)
+                }
+                _transfer.value = TransferUiState.Received(
+                    peerName = result.manifest.deviceName.ifBlank { peerName },
+                    filesWritten = result.filesWritten,
+                    skipped = result.skippedFiles,
+                    bytes = result.bytesWritten,
+                    works = backup?.works?.size ?: 0,
+                    targetRoot = target.absolutePath,
+                )
+            } catch (e: CancellationException) {
+                _transfer.value = TransferUiState.Idle
+                throw e
+            } catch (e: Exception) {
+                _transfer.value = TransferUiState.Failed(false, e.message ?: "接收失败")
+            }
+        }
+    }
+
+    /** 停止等待 / 停止查找 / 结束一次换机回到空闲。 */
+    fun cancelTransfer() {
+        transferJob?.cancel()
+        transferJob = null
+        _transfer.value = TransferUiState.Idle
+    }
+
+    /**
+     * 接收完成后的「重启应用」：内部数据文件（书签/进度/历史/标签等）已经换成旧机的了，
+     * 但内存里还是旧值，必须重启才会重新加载。先用 AlarmManager 排好启动 Intent 再杀进程。
+     */
+    fun restartApp() {
+        val ctx = getApplication<Application>()
+        val intent = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: return
+        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        val pi = android.app.PendingIntent.getActivity(
+            ctx,
+            20261218,
+            intent,
+            android.app.PendingIntent.FLAG_CANCEL_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
+        )
+        val am = ctx.getSystemService(android.content.Context.ALARM_SERVICE) as android.app.AlarmManager
+        am.set(android.app.AlarmManager.ELAPSED_REALTIME, android.os.SystemClock.elapsedRealtime() + 700L, pi)
+        android.os.Process.killProcess(android.os.Process.myPid())
     }
 
     /** 按导入的作品清单逐个补下（已在本机曲库里的跳过）。 */
