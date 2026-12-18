@@ -71,6 +71,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.kiite.player.ui.components.AsmrFilterChip
+import com.kiite.player.ui.components.EmptyState
+import com.kiite.player.ui.components.PrimaryAction
 import com.kiite.player.core.HistoryMath
 import com.kiite.player.core.HistoryRecord
 import com.kiite.player.core.ScanResult
@@ -106,6 +108,7 @@ fun HomeScreen(
     onOpenSettings: () -> Unit = {},
     onOpenLibrary: () -> Unit = {},
     onOpenProfile: () -> Unit = onOpenSettings,
+    onOpenDlsiteLogin: () -> Unit = onOpenSettings,
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val scan by vm.scan.collectAsStateWithLifecycle()
@@ -572,7 +575,7 @@ fun HomeScreen(
                 when (page) {
                     HomeSubPage.HISTORY -> HomeHistoryPage(vm) { subPage = null }
                     HomeSubPage.STATS -> HomeStatsPage(vm) { subPage = null }
-                    HomeSubPage.PURCHASES -> PurchasesPage(vm) { subPage = null }
+                    HomeSubPage.PURCHASES -> PurchasesPage(vm, onBack = { subPage = null }, onOpenDlsiteLogin = onOpenDlsiteLogin)
                     null -> Unit
                 }
             }
@@ -1458,10 +1461,11 @@ private fun StatsBarChart(
 
 /** 首页「已购作品」入口打开的全屏列表：封面 / 标题 / 编号 / 下载 / 同步。 */
 @Composable
-private fun PurchasesPage(vm: MainViewModel, onBack: () -> Unit) {
+private fun PurchasesPage(vm: MainViewModel, onBack: () -> Unit, onOpenDlsiteLogin: () -> Unit = {}) {
     val purchases by vm.purchases.collectAsStateWithLifecycle()
     val loginState by vm.dlsiteLoginState.collectAsStateWithLifecycle()
     val missing = remember(purchases) { vm.missingPurchases().map { it.code.uppercase() }.toSet() }
+    val loggedIn = loginState == com.kiite.player.core.DlsiteLoginState.LOGGED_IN
 
     Column(
         Modifier
@@ -1497,26 +1501,31 @@ private fun PurchasesPage(vm: MainViewModel, onBack: () -> Unit) {
         }
 
         if (purchases.isEmpty()) {
-            Column(
-                Modifier.fillMaxSize().padding(Spacing.xl),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    if (loginState == com.kiite.player.core.DlsiteLoginState.LOGGED_IN)
-                        "没有已购作品，点右上角同步试试" else "还没有同步已购作品",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (loginState != com.kiite.player.core.DlsiteLoginState.LOGGED_IN) {
-                    Spacer(Modifier.height(Spacing.md))
-                    Text(
-                        "登录入口在「设置 · DLsite」，登录后回到这里点右上角同步。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            // 空态走全局 EmptyState：图标 + 为什么空 + 下一步主按钮，不再只是两行灰字
+            EmptyState(
+                title = if (loggedIn) "没有已购作品" else "还没有同步已购作品",
+                description = if (loggedIn) {
+                    "已登录 DLsite，但还没读到已购清单。点下面的按钮重新同步试试。"
+                } else {
+                    "登录 DLsite 并同步后，购买记录会自动和本机曲库比对，没下载的作品会列在这里。"
+                },
+                icon = Icons.Default.ShoppingBag,
+                action = {
+                    if (loggedIn) {
+                        PrimaryAction(
+                            text = "同步已购作品",
+                            onClick = { vm.syncPurchases() },
+                            icon = Icons.Default.Refresh,
+                        )
+                    } else {
+                        PrimaryAction(
+                            text = "去登录 DLsite",
+                            onClick = onOpenDlsiteLogin,
+                            icon = Icons.Default.Settings,
+                        )
+                    }
+                },
+            )
         } else {
             LazyColumn(
                 Modifier.fillMaxSize(),

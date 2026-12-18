@@ -1554,82 +1554,72 @@ private fun ProjectList(
             confirmButton = { TextButton(onClick = { smartManageSheet = false }) { Text("关闭") } },
         )
     }
-    // 二级「排序与批量」弹窗：排序方式/方向 + 批量分类按键，保证永远点得到
+    // 排序改底部弹层：和「更多」「筛选」同一套形态，单手够得到；选中立即生效，下滑收起
     if (sortSheet) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { sortSheet = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = asmrShape(Radius.xl),
-            title = { Text("排序") },
-            text = {
-                Column {
-                    Text("排序方式", style = MaterialTheme.typography.labelMedium)
-                    Spacer(Modifier.height(Spacing.xs))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        listOf("name" to "名称", "code" to "编号", "tracks" to "曲目", "release" to "发售日", "recent" to "添加日期", "played" to "最近播放", "plays" to "最常播放")
-                            .forEach { (id, label) ->
-                                AsmrFilterChip(
-                                    selected = settings.sortMode == id,
-                                    onClick = { vm.setSortMode(id) },
-                                    label = { Text(label) },
-                                )
-                            }
-                    }
-                    Spacer(Modifier.height(Spacing.gap10))
-                    Text("排序方向", style = MaterialTheme.typography.labelMedium)
-                    Spacer(Modifier.height(Spacing.xs))
-                    Row {
-                        AsmrFilterChip(
-                            selected = settings.sortAsc,
-                            onClick = { vm.setSortAsc(true) },
-                            label = { Text("升序") },
-                        )
-                        Spacer(Modifier.width(Spacing.sm))
-                        AsmrFilterChip(
-                            selected = !settings.sortAsc,
-                            onClick = { vm.setSortAsc(false) },
-                            label = { Text("降序") },
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { sortSheet = false }) { Text("关闭") }
-            },
-        )
-    }
-    // 二级「台本」：只看有/无台本
-    if (scriptSheet) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { scriptSheet = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = asmrShape(Radius.xl),
-            title = { Text("台本") },
-            text = {
-                Column {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        listOf("全部", "有台本", "无台本").forEachIndexed { i, label ->
+        AppBottomSheet(onDismissRequest = { sortSheet = false }, title = "排序") {
+            Column(Modifier.fillMaxWidth()) {
+                SheetSectionLabel("排序方式")
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.xl),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    listOf("name" to "名称", "code" to "编号", "tracks" to "曲目", "release" to "发售日", "recent" to "添加日期", "played" to "最近播放", "plays" to "最常播放")
+                        .forEach { (id, label) ->
                             AsmrFilterChip(
-                                selected = scriptFilter == i,
-                                onClick = { scriptFilter = i },
+                                selected = settings.sortMode == id,
+                                onClick = { vm.setSortMode(id) },
                                 label = { Text(label) },
                             )
                         }
-                    }
-                    // 台本匹配报告：一眼找到所有没台本的作品并修复（含部分匹配）
-                    val unmatchedProjects = all.count { p -> vm.tracksOfProject(p.path).any { !it.hasScript } }
-                    if (unmatchedProjects > 0) {
-                        Spacer(Modifier.height(Spacing.gap10))
-                        Text(
-                            "有 " + unmatchedProjects + " 部作品还没匹配到台本",
-                            style = MaterialTheme.typography.labelMedium,
+                }
+                Spacer(Modifier.height(Spacing.md))
+                SheetSectionLabel("排序方向")
+                Row(Modifier.padding(horizontal = Spacing.xl)) {
+                    AsmrFilterChip(
+                        selected = settings.sortAsc,
+                        onClick = { vm.setSortAsc(true) },
+                        label = { Text("升序") },
+                    )
+                    Spacer(Modifier.width(Spacing.sm))
+                    AsmrFilterChip(
+                        selected = !settings.sortAsc,
+                        onClick = { vm.setSortAsc(false) },
+                        label = { Text("降序") },
+                    )
+                }
+            }
+        }
+    }
+    // 「台本」筛选改底部弹层：状态 chip 一行 + 缺台本时直接给「查看匹配报告」入口
+    if (scriptSheet) {
+        AppBottomSheet(onDismissRequest = { scriptSheet = false }, title = "台本") {
+            Column(Modifier.fillMaxWidth()) {
+                SheetSectionLabel("匹配状态")
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.xl),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    listOf("全部", "有台本", "无台本").forEachIndexed { i, label ->
+                        AsmrFilterChip(
+                            selected = scriptFilter == i,
+                            onClick = { scriptFilter = i },
+                            label = { Text(label) },
                         )
-                        TextButton(onClick = { scriptSheet = false; onReportChange(true) }) { Text("查看台本匹配报告") }
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { scriptSheet = false }) { Text("关闭") } },
-        )
+                // 台本匹配报告：一眼找到所有没台本的作品并修复（含部分匹配）
+                val unmatchedProjects = all.count { p -> vm.tracksOfProject(p.path).any { !it.hasScript } }
+                if (unmatchedProjects > 0) {
+                    Spacer(Modifier.height(Spacing.sm))
+                    SheetAction(
+                        label = "查看台本匹配报告（" + unmatchedProjects + " 部作品缺台本）",
+                        icon = Icons.Default.Description,
+                        onClick = { scriptSheet = false; onReportChange(true) },
+                    )
+                }
+            }
+        }
     }
     // 台本匹配报告：作品 → 缺台本的曲目 → 直达手动指定
     if (reportOpen) {
@@ -1644,65 +1634,63 @@ private fun ProjectList(
             onDismiss = { onReportChange(false) },
         )
     }
-    // 二级「年龄限制」：成人/全年龄筛选 + 批量分类（标为成人 / 标为全年龄）
+    // 二级「年龄限制」：筛选 + 批量分类改底部弹层，和「排序」「台本」同一形态
     if (ratingSheet) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { ratingSheet = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = asmrShape(Radius.xl),
-            title = { Text("年龄限制") },
-            text = {
-                Column {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        listOf("全部", "成人", "全年龄").forEachIndexed { i, label ->
-                            AsmrFilterChip(
-                                selected = ratingFilter == i,
-                                onClick = { ratingFilter = i },
-                                label = { Text(label) },
-                            )
-                        }
+        AppBottomSheet(onDismissRequest = { ratingSheet = false }, title = "年龄限制") {
+            Column(Modifier.fillMaxWidth()) {
+                SheetSectionLabel("筛选")
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.xl),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    listOf("全部", "成人", "全年龄").forEachIndexed { i, label ->
+                        AsmrFilterChip(
+                            selected = ratingFilter == i,
+                            onClick = { ratingFilter = i },
+                            label = { Text(label) },
+                        )
                     }
-                    HorizontalDivider(Modifier.padding(vertical = Spacing.md))
-                    Text(
-                        "批量分类（已选 " + selected.size + " 个项目）",
-                        style = MaterialTheme.typography.labelMedium,
+                }
+                Spacer(Modifier.height(Spacing.md))
+                SheetSectionLabel("批量分类（已选 " + selected.size + " 个项目）")
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.xl),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    AsmrFilterChip(
+                        selected = batch,
+                        onClick = {
+                            batch = !batch
+                            if (!batch) selected = emptySet()
+                        },
+                        label = { Text(if (batch) "退出批量" else "进入批量") },
                     )
-                    Spacer(Modifier.height(Spacing.xs))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        AsmrFilterChip(
-                            selected = batch,
-                            onClick = {
-                                batch = !batch
-                                if (!batch) selected = emptySet()
-                            },
-                            label = { Text(if (batch) "退出批量" else "进入批量") },
-                        )
-                        AsmrFilterChip(
-                            selected = false,
-                            onClick = { markSelected(com.kiite.player.core.WorkRating.R18) },
-                            label = { Text("标为成人") },
-                        )
-                        AsmrFilterChip(
-                            selected = false,
-                            onClick = { markSelected(com.kiite.player.core.WorkRating.ALL) },
-                            label = { Text("标为全年龄") },
-                        )
-                        AsmrFilterChip(
-                            selected = false,
-                            onClick = { addSelectedToQueue() },
-                            label = { Text("加入播放列表") },
-                        )
-                    }
-                    Spacer(Modifier.height(Spacing.itemGap))
-                    Text(
-                        "进入批量后，在列表里点作品即可勾选，再回来点「标为成人 / 标为全年龄」。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    AsmrFilterChip(
+                        selected = false,
+                        onClick = { markSelected(com.kiite.player.core.WorkRating.R18) },
+                        label = { Text("标为成人") },
+                    )
+                    AsmrFilterChip(
+                        selected = false,
+                        onClick = { markSelected(com.kiite.player.core.WorkRating.ALL) },
+                        label = { Text("标为全年龄") },
+                    )
+                    AsmrFilterChip(
+                        selected = false,
+                        onClick = { addSelectedToQueue() },
+                        label = { Text("加入播放列表") },
                     )
                 }
-            },
-            confirmButton = { TextButton(onClick = { ratingSheet = false }) { Text("关闭") } },
-        )
+                Spacer(Modifier.height(Spacing.md))
+                Text(
+                    "进入批量后，在列表里点作品即可勾选，再回来点「标为成人 / 标为全年龄」。",
+                    Modifier.padding(horizontal = Spacing.xl),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
     // 搜索时把命中的单曲也列出来，可以直接选具体音频（不必进作品再找）
     // 记住过滤结果：查询没变就不重复全库过滤，滚动更顺滑

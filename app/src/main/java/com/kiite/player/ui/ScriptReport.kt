@@ -2,20 +2,16 @@ package com.kiite.player.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -31,8 +27,9 @@ import com.kiite.player.core.ScriptRef
 import com.kiite.player.core.ScriptWizard
 import com.kiite.player.core.TrackEntry
 import com.kiite.player.domain.ScriptStatus
+import com.kiite.player.ui.components.AppBottomSheet
+import com.kiite.player.ui.components.PrimaryAction
 import com.kiite.player.ui.components.TextAction
-import com.kiite.player.ui.theme.Containers
 import com.kiite.player.ui.theme.Radius
 import com.kiite.player.ui.theme.Spacing
 
@@ -68,71 +65,74 @@ fun ScriptReportDialog(
     val pendingCount = pendingByProject.sumOf { it.second.size }
     val allScripts = rememberScripts(allTracks, scan?.orphanScripts.orEmpty())
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = asmrShape(Radius.xl),
-        title = { Text("台本匹配向导") },
-        text = {
-            Column(
-                Modifier
-                    .heightIn(max = Containers.scrollMaxHeight)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                if (pendingCount == 0) {
-                    Text(
-                        if (ignored.isEmpty()) {
-                            "全部音频都匹配到了台本，无需处理。"
-                        } else {
-                            "全部音频都已匹配或标记为无台本。"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                } else {
-                    Text(
-                        "还有 " + pendingCount + " 首音频没匹配到台本。下面是按同目录 / 同编号 / 相似名称" +
-                            "排出的候选，点「采用」立即生效：",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    pendingByProject.forEach { (project, missing) ->
-                        missing.forEach { track ->
-                            key(track.path) {
-                                WizardTrackCard(
-                                    vm = vm,
-                                    projectName = project.name,
-                                    track = track,
-                                    projectPending = missing,
-                                    allScripts = allScripts,
-                                    rootPath = rootPath,
-                                    onPickScript = { onPickTrack(track) },
-                                )
-                            }
+    // 整屏向导改底部弹层：候选多时自然滚动，不再挤在居中小对话框里
+    AppBottomSheet(onDismissRequest = onDismiss, title = "台本匹配向导") {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = Spacing.xl),
+        ) {
+            if (pendingCount == 0) {
+                Text(
+                    if (ignored.isEmpty()) {
+                        "全部音频都匹配到了台本，无需处理。"
+                    } else {
+                        "全部音频都已匹配或标记为无台本。"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Text(
+                    "还有 " + pendingCount + " 首音频没匹配到台本。下面是按同目录 / 同编号 / 相似名称" +
+                        "排出的候选，点「采用」立即生效：",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                pendingByProject.forEach { (project, missing) ->
+                    missing.forEach { track ->
+                        key(track.path) {
+                            WizardTrackCard(
+                                vm = vm,
+                                projectName = project.name,
+                                track = track,
+                                projectPending = missing,
+                                allScripts = allScripts,
+                                rootPath = rootPath,
+                                onPickScript = { onPickTrack(track) },
+                            )
                         }
                     }
                 }
-                if (ignored.isNotEmpty()) {
-                    Spacer(Modifier.height(Spacing.sm))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "已标记「无台本」" + ignored.size + " 首",
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        TextButton(
-                            onClick = { ignored.forEach { vm.setScriptIgnored(it, false) } },
-                            contentPadding = PaddingValues(horizontal = Spacing.sm),
-                        ) { Text("恢复", style = MaterialTheme.typography.labelMedium) }
-                    }
+            }
+            if (ignored.isNotEmpty()) {
+                Spacer(Modifier.height(Spacing.sm))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "已标记「无台本」" + ignored.size + " 首",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextAction(
+                        text = "恢复",
+                        onClick = { ignored.forEach { vm.setScriptIgnored(it, false) } },
+                    )
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
-    )
+            Spacer(Modifier.height(Spacing.md))
+            PrimaryAction(
+                text = "完成",
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(Spacing.sm))
+        }
+    }
 }
 
 /**
@@ -210,21 +210,13 @@ private fun WizardTrackCard(
             Modifier.fillMaxWidth().padding(top = Spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
-                onClick = onPickScript,
-                contentPadding = PaddingValues(horizontal = Spacing.sm),
-            ) { Text("手动选择…", style = MaterialTheme.typography.labelMedium) }
+            TextAction(text = "手动选择…", onClick = onPickScript)
             Spacer(Modifier.weight(1f))
-            TextButton(
+            TextAction(
+                text = "标记无台本",
                 onClick = { vm.setScriptIgnored(track.path, true) },
-                contentPadding = PaddingValues(horizontal = Spacing.sm),
-            ) {
-                Text(
-                    "标记无台本",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         if (batch.isNotEmpty()) {
             Row(
@@ -237,10 +229,7 @@ private fun WizardTrackCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                TextButton(
-                    onClick = { vm.assignScripts(batch) },
-                    contentPadding = PaddingValues(horizontal = Spacing.sm),
-                ) { Text("套用", style = MaterialTheme.typography.labelMedium) }
+                TextAction(text = "套用", onClick = { vm.assignScripts(batch) })
             }
         }
     }

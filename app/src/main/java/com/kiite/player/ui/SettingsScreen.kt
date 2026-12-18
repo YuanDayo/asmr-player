@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Policy
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.FilterChip
@@ -84,6 +85,8 @@ import com.kiite.player.ui.components.AudioFxControls
 import com.kiite.player.ui.components.AsmrSwitch
 import com.kiite.player.ui.components.EmptyState
 import com.kiite.player.ui.components.PrimaryAction
+import com.kiite.player.ui.components.SecondaryAction
+import com.kiite.player.ui.components.TextAction
 import com.kiite.player.ui.components.TintedIconTile
 import com.kiite.player.ui.components.ThemeGlyph
 import com.kiite.player.ui.theme.AccentColor
@@ -126,6 +129,9 @@ import java.io.File
 private object SettingsDim {
     val box42 = 42.dp
     val height104 = 104.dp
+
+    /** 关于页的看板娘头像：白底方图裁成圆角图标块，不再通铺整张卡。 */
+    val brandIcon = 88.dp
 
     /** 个人资料页头像预览与占位图标。 */
     val avatarPreview = 96.dp
@@ -186,6 +192,9 @@ fun SettingsScreen(
      */
     requestProfile: Boolean = false,
     onProfileHandled: () -> Unit = {},
+    /** 首页「已购作品」空态点「去登录 DLsite」：直接拉起登录页，不落在设置主页。 */
+    requestLogin: Boolean = false,
+    onLoginHandled: () -> Unit = {},
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var page by remember { mutableStateOf<SettingsPage?>(null) }
@@ -194,6 +203,13 @@ fun SettingsScreen(
         if (requestProfile) {
             page = SettingsPage.PROFILE
             onProfileHandled()
+        }
+    }
+    LaunchedEffect(requestLogin) {
+        if (requestLogin) {
+            page = null
+            showLogin = true
+            onLoginHandled()
         }
     }
     // 登录页开着时把整层 chrome 交出去（顶栏、导航胶囊、左右切页都让位），
@@ -759,14 +775,20 @@ private fun ProfilePage(vm: MainViewModel, settings: AppSettings, onLogin: () ->
         }
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = { avatarLauncher.launch(arrayOf("image/*")) }) {
-                Icon(Icons.Default.PhotoLibrary, null, Modifier.size(IconSize.md))
-                Text("更换头像")
-            }
+            SecondaryAction(
+                text = "更换头像",
+                onClick = { avatarLauncher.launch(arrayOf("image/*")) },
+                icon = Icons.Default.PhotoLibrary,
+            )
             if (settings.avatarPath != null) {
-                TextButton(onClick = { vm.clearAvatar() }) { Text("移除") }
+                TextAction(
+                    text = "移除",
+                    onClick = { vm.clearAvatar() },
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         }
         androidx.compose.material3.OutlinedTextField(
@@ -781,10 +803,14 @@ private fun ProfilePage(vm: MainViewModel, settings: AppSettings, onLogin: () ->
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        TextButton(onClick = {
-            vm.setNickname(nickname)
-            vm.say("昵称已保存")
-        }) { Text("保存昵称") }
+        PrimaryAction(
+            text = "保存昵称",
+            onClick = {
+                vm.setNickname(nickname)
+                vm.say("昵称已保存")
+            },
+            icon = Icons.Default.Save,
+        )
 
         // DLsite 是账号相关能力，挪进个人资料：设置主页不再单独占一行。
         MiuixDivider()
@@ -1037,7 +1063,13 @@ private fun BackupRestorePage(vm: MainViewModel, settings: AppSettings) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
         )
-        TextButton(onClick = { confirmExport = true }) { Text("导出备份文件") }
+        Spacer(Modifier.height(Spacing.sm))
+        PrimaryAction(
+            text = "导出备份文件",
+            onClick = { confirmExport = true },
+            modifier = Modifier.fillMaxWidth(),
+            icon = Icons.Default.Save,
+        )
     }
     if (confirmExport) {
         BackupExportConfirmDialog(
@@ -1054,9 +1086,15 @@ private fun BackupRestorePage(vm: MainViewModel, settings: AppSettings) {
             "选一个之前导出的备份文件，恢复设置、登录状态与作品清单。",
             style = MaterialTheme.typography.bodyMedium,
         )
-        TextButton(onClick = {
-            openLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
-        }) { Text("选择备份文件导入") }
+        Spacer(Modifier.height(Spacing.sm))
+        SecondaryAction(
+            text = "选择备份文件导入",
+            onClick = {
+                openLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+            },
+            modifier = Modifier.fillMaxWidth(),
+            icon = Icons.Default.Folder,
+        )
         if (restored.isNotEmpty()) {
             Text(
                 "已恢复 " + restored.size + " 部作品清单（DLsite " +
@@ -1075,7 +1113,13 @@ private fun BackupRestorePage(vm: MainViewModel, settings: AppSettings) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            TextButton(onClick = { vm.startRecoveryDownload() }) { Text("开始批量恢复下载") }
+            Spacer(Modifier.height(Spacing.sm))
+            PrimaryAction(
+                text = "开始批量恢复下载",
+                onClick = { vm.startRecoveryDownload() },
+                modifier = Modifier.fillMaxWidth(),
+                icon = Icons.Default.Download,
+            )
         }
     }
 }
@@ -1348,10 +1392,22 @@ private fun LibraryPage(vm: MainViewModel, settings: AppSettings, onPickFolder: 
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
         )
-        Row {
-            TextButton(onClick = onPickFolder) { Text("选择目录") }
-            TextButton(onClick = { vm.rescan() }) { Text("重新扫描") }
-            TextButton(onClick = { vm.setRoot(null) }) { Text("清除") }
+        FlowRow(
+            Modifier.fillMaxWidth().padding(top = Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            PrimaryAction(
+                text = "选择目录",
+                onClick = onPickFolder,
+                icon = Icons.Default.Folder,
+            )
+            SecondaryAction(text = "重新扫描", onClick = { vm.rescan() })
+            TextAction(
+                text = "清除",
+                onClick = { vm.setRoot(null) },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         SwitchRow("启动时自动扫描", settings.scanOnStart, vm::setScanOnStart)
     }
@@ -1445,7 +1501,7 @@ private fun LibraryPage(vm: MainViewModel, settings: AppSettings, onPickFolder: 
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    TextButton(onClick = { vm.restoreProject(path) }) { Text("恢复") }
+                    TextAction(text = "恢复", onClick = { vm.restoreProject(path) })
                 }
             }
             if (hidden.size > 20) {
@@ -1735,12 +1791,22 @@ private fun DlsitePage(vm: MainViewModel, onLogin: () -> Unit) {
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(Spacing.itemGap))
-        Row {
-            TextButton(onClick = onLogin) { Text("登录 DLsite") }
-            TextButton(onClick = { vm.refreshDlsiteLogin() }) { Text("重新验证") }
+        Spacer(Modifier.height(Spacing.sm))
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            if (state != com.kiite.player.core.DlsiteLoginState.LOGGED_IN) {
+                PrimaryAction(text = "登录 DLsite", onClick = onLogin, icon = Icons.Default.Person)
+            }
+            SecondaryAction(text = "重新验证", onClick = { vm.refreshDlsiteLogin() })
             if (state == com.kiite.player.core.DlsiteLoginState.LOGGED_IN) {
-                TextButton(onClick = { vm.dlsiteLogout() }) { Text("退出登录") }
+                TextAction(
+                    text = "退出登录",
+                    onClick = { vm.dlsiteLogout() },
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         }
     }
@@ -1753,8 +1819,21 @@ private fun DlsitePage(vm: MainViewModel, onLogin: () -> Unit) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(Spacing.itemGap))
-        TextButton(onClick = { vm.syncPurchases() }) { Text("同步已购作品") }
+        Spacer(Modifier.height(Spacing.sm))
+        if (state == com.kiite.player.core.DlsiteLoginState.LOGGED_IN) {
+            PrimaryAction(
+                text = "同步已购作品",
+                onClick = { vm.syncPurchases() },
+                modifier = Modifier.fillMaxWidth(),
+                icon = Icons.Default.Refresh,
+            )
+        } else {
+            SecondaryAction(
+                text = "同步已购作品",
+                onClick = { vm.syncPurchases() },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         SwitchRow("只看音声 / ASMR 作品", settings.purchaseAsmrOnly, vm::setPurchaseAsmrOnly)
         // 下载进度就放在这一页：用户在这里点下载，不需要跳到曲库去确认
         dl?.takeIf { it.running }?.let { s ->
@@ -2004,18 +2083,22 @@ private fun AboutPage(vm: MainViewModel) {
     if (showChangelog) ChangelogDialog { showChangelog = false }
     SectionCard("kiite player") {
         androidx.compose.foundation.layout.Box(
-            Modifier.fillMaxWidth().height(SettingsDim.height104),
+            Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
             contentAlignment = Alignment.Center,
         ) {
+            // 白底方图不再通铺整行：裁成 88dp 圆角块，深色页面上是一枚克制的图标而不是白板
             androidx.compose.foundation.Image(
                 painter = androidx.compose.ui.res.painterResource(
                     id = com.kiite.player.R.drawable.kiite_mascot,
                 ),
                 contentDescription = "看板娘",
-                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier
+                    .size(SettingsDim.brandIcon)
+                    .clip(asmrShape(Radius.xl)),
             )
         }
+        Spacer(Modifier.height(Spacing.xs))
         Text("作者：" + AppInfo.AUTHOR, style = MaterialTheme.typography.bodyMedium)
         Text(
             "联系作者：" + AppInfo.EMAIL,

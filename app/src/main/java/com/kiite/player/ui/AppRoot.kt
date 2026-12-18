@@ -302,6 +302,8 @@ private fun MainScaffold(vm: MainViewModel) {
     var tabReselect by remember { mutableIntStateOf(0) }
     // 首页点头像 / 昵称 → 切到设置并直接打开「个人资料」；设置页处理完就复位
     var settingsProfileRequest by remember { mutableStateOf(false) }
+    // 首页「已购作品」空态点「去登录 DLsite」→ 切到设置并直接拉起登录页
+    var settingsLoginRequest by remember { mutableStateOf(false) }
 
     // 播放页是「盖在主页上面的一层」，不是第三个标签页：
     // 它开着的时候曲库/设置**照样在下面活着**（封面长出来的那一瞬，背后得能看见主页，
@@ -692,6 +694,10 @@ private fun MainScaffold(vm: MainViewModel) {
                                         settingsProfileRequest = true
                                         tab = TAB_SETTINGS
                                     },
+                                    onOpenDlsiteLogin = {
+                                        settingsLoginRequest = true
+                                        tab = TAB_SETTINGS
+                                    },
                                 )
                             }
                             TAB_LIBRARY -> LibraryScreen(vm, onOverlayChange = { libraryOverlay = it })
@@ -700,6 +706,8 @@ private fun MainScaffold(vm: MainViewModel) {
                                 onOverlayChange = { libraryOverlay = it },
                                 requestProfile = settingsProfileRequest,
                                 onProfileHandled = { settingsProfileRequest = false },
+                                requestLogin = settingsLoginRequest,
+                                onLoginHandled = { settingsLoginRequest = false },
                             )
                         }
                     }
