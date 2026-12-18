@@ -1291,6 +1291,8 @@ private fun HomeStatsPage(vm: MainViewModel, onBack: () -> Unit) {
                             bars = (0..23).map { h -> (h.toString() + "点") to HistoryMath.hourMs(hourly, h) },
                             labelEvery = 6,
                             highlightIndex = peakHour.takeIf { peakMs > 0L },
+                            // 提示语只留第一张图一处；这张仍有选中看数值的能力
+                            hint = false,
                         )
                     }
                 }
@@ -1376,6 +1378,8 @@ private fun StatsBarChart(
     bars: List<Pair<String, Long>>,
     labelEvery: Int = 1,
     highlightIndex: Int? = null,
+    /** 未选中时是否显示「点柱状图查看具体时长」；同屏多张图只在第一张提示一次。 */
+    hint: Boolean = true,
 ) {
     val maxMs = (bars.maxOfOrNull { it.second } ?: 0L).coerceAtLeast(1L)
     // 点柱子看具体时长：横轴标签只够写「6/12」这种短日期，具体听了多久得点一下才知道。
@@ -1388,8 +1392,10 @@ private fun StatsBarChart(
         Text(
             if (picked != null) {
                 picked.first + " · " + HistoryMath.formatDuration(picked.second)
-            } else {
+            } else if (hint) {
                 "点柱状图查看具体时长"
+            } else {
+                " "
             },
             style = MaterialTheme.typography.labelSmall,
             color = if (picked != null) {

@@ -81,6 +81,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -1000,20 +1001,39 @@ private fun MainScaffold(vm: MainViewModel) {
             enter = fadeIn(Motion.enter(Motion.SHORT)),
             exit = fadeOut(Motion.exit(Motion.SHORT)),
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .windowInsetsPadding(topBarInsets)
-                .padding(Spacing.sm),
+                .align(Alignment.TopCenter)
+                .fillMaxWidth(),
         ) {
-            IconButton(
-                onClick = { closeRequest++ },
-                modifier = Modifier.size(ControlSize.bar),
-            ) {
-                Icon(
-                    Icons.Default.KeyboardArrowDown,
-                    "回到曲库",
-                    Modifier.size(Spacing.xxl),
-                    tint = MaterialTheme.colorScheme.primary,
+            Box(Modifier.fillMaxWidth()) {
+                // 顶部渐变 scrim：亮色封面上，状态栏文字与这颗出口才有足够对比。
+                // 高度跟着出口一起量（系统顶栏 inset + 按钮 + 上下留白），不另写死数值。
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
+                                    MaterialTheme.colorScheme.scrim.copy(alpha = 0f),
+                                ),
+                            ),
+                        ),
                 )
+                IconButton(
+                    onClick = { closeRequest++ },
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .windowInsetsPadding(topBarInsets)
+                        .padding(Spacing.sm)
+                        .size(ControlSize.bar),
+                ) {
+                    Icon(
+                        Icons.Default.KeyboardArrowDown,
+                        "回到曲库",
+                        Modifier.size(Spacing.xxl),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
         }
     }

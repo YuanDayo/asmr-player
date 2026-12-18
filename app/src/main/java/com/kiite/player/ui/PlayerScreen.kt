@@ -578,7 +578,6 @@ fun PlayerScreen(
     var showWorkInfo by remember { mutableStateOf(false) }
     var showAudioFx by remember { mutableStateOf(false) }
     var confirmEmbed by remember { mutableStateOf(false) }
-    var sleepSheet by remember { mutableStateOf(false) }
     var abSheet by remember { mutableStateOf(false) }
     // 播放页形态：伴睡 / 完整管理（台本阅读沿用 readMode，底部收成细条）
     var sleepMode by remember { mutableStateOf(false) }
@@ -837,17 +836,11 @@ fun PlayerScreen(
         // 播放倍数不在这张表里：它要一条可加减的滑杆，单独渲染（见 SpeedStepper）。
         val moreGroups: List<Pair<String, List<MoreItem>>> = run {
             val variants = vm.variantsOfCurrent()
+            // 「常用」固定 4 项（正好一行 4 列，不留孤格）：
+            // - 台本全屏阅读收进「高级与作品管理」（台本卡头本身也有全屏入口）
+            // - 定时停止不再重复放这里：走带第 5 格（定时图标）就是它的常驻入口
             val common = buildList {
                 add(MoreItem(Icons.Default.Description, "选择台本", onClick = { showScriptPicker = true }))
-                if (!wide && readableScript) {
-                    add(
-                        MoreItem(Icons.Default.MenuBook, "台本全屏阅读", onClick = {
-                            showPlaylist = false
-                            showImages = false
-                            readMode = true
-                        }),
-                    )
-                }
                 add(MoreItem(Icons.Default.Subtitles, "桌面歌词", selected = settings.lyricOverlay, onClick = toggleLyricOverlay))
                 add(
                     MoreItem(
@@ -858,17 +851,19 @@ fun PlayerScreen(
                     ),
                 )
                 add(MoreItem(Icons.Default.Equalizer, "音效", selected = audioFx.enabled, onClick = { showAudioFx = true }))
-                add(
-                    MoreItem(
-                        Icons.Default.Timer,
-                        "定时停止",
-                        selected = sleepState.active,
-                        onClick = { sleepSheet = true },
-                    ),
-                )
             }
             val advanced = buildList {
                 add(MoreItem(Icons.Default.Save, "写入标签", onClick = { confirmEmbed = true }))
+                // 其它档位台本卡头本身就有全屏入口；「大封面」档没有那条头，留在这里兜底
+                if (!wide && readableScript && layout == "big") {
+                    add(
+                        MoreItem(Icons.Default.MenuBook, "台本全屏阅读", onClick = {
+                            showPlaylist = false
+                            showImages = false
+                            readMode = true
+                        }),
+                    )
+                }
                 if (workProject != null) {
                     add(
                         MoreItem(
@@ -1082,9 +1077,6 @@ fun PlayerScreen(
                 },
                 onDismiss = { confirmEmbed = false },
             )
-        }
-        if (sleepSheet) {
-            SleepTimerSheet(vm = vm, onDismiss = { sleepSheet = false })
         }
         if (abSheet) {
             AbLoopSheet(vm = vm, abState = abState, onDismiss = { abSheet = false })
@@ -2699,14 +2691,16 @@ private fun TrackCard(
     }
 }
 
-/** 「正在播放」胶囊：播放中带声波图标，暂停时换暂停图标，颜色不变（这是状态不是警告）。 */
+/** 「正在播放 / 已暂停」胶囊：播放用主色淡底，暂停退回中性灰底灰字（状态一眼可分）。 */
 @Composable
 private fun NowPlayingPill(playing: Boolean) {
+    val tint = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         Modifier
             .clip(asmrShape(Radius.xl))
             .background(
-                MaterialTheme.colorScheme.primary.copy(alpha = if (playing) 0.14f else 0.08f),
+                if (playing) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                else MaterialTheme.colorScheme.surfaceVariant,
             )
             .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
@@ -2715,13 +2709,13 @@ private fun NowPlayingPill(playing: Boolean) {
             if (playing) Icons.Default.GraphicEq else Icons.Default.Pause,
             null,
             Modifier.size(PlayerDim.box13),
-            tint = MaterialTheme.colorScheme.primary,
+            tint = tint,
         )
         Spacer(Modifier.width(Spacing.xs))
         Text(
             if (playing) "正在播放" else "已暂停",
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
+            color = tint,
             maxLines = 1,
         )
     }
@@ -4729,19 +4723,36 @@ private fun PlayerControls(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            TextButton(
-                onClick = onOpenBookmarks,
-                modifier = Modifier.height(ControlSize.inline),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.sm),
+            // 书签入口：带图标的弱胶囊，一眼看出能点（以前是夹在两个时间中间的纯文本）
+            val hasBookmarks = bookmarkCount > 0
+            val bookmarkTint = if (hasBookmarks) {
+                MaterialTheme.colorScheme.secondary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            Row(
+                Modifier
+                    .heightIn(min = ControlSize.inline)
+                    .clip(asmrShape(Radius.pill))
+                    .background(
+                        if (hasBookmarks) MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
+                        else MaterialTheme.colorScheme.surfaceVariant,
+                    )
+                    .clickable(onClick = onOpenBookmarks)
+                    .padding(horizontal = Spacing.md, vertical = Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                Icon(
+                    if (hasBookmarks) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
+                    null,
+                    Modifier.size(IconSize.xs),
+                    tint = bookmarkTint,
+                )
+                Spacer(Modifier.width(Spacing.xs))
                 Text(
-                    if (bookmarkCount > 0) "书签 " + bookmarkCount else "书签",
+                    if (hasBookmarks) "书签 " + bookmarkCount else "书签",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (bookmarkCount > 0) {
-                        MaterialTheme.colorScheme.secondary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    color = bookmarkTint,
                 )
             }
             Text(

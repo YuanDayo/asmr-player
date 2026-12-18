@@ -31,8 +31,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -41,7 +39,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -59,8 +56,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kiite.player.ui.components.AppDialog
 import com.kiite.player.ui.components.AsmrFilterChip
+import com.kiite.player.ui.components.ConfirmDialog
 import com.kiite.player.ui.components.EmptyState
+import com.kiite.player.ui.components.PrimaryAction
+import com.kiite.player.ui.components.SecondaryAction
+import com.kiite.player.ui.components.TextAction
 import com.kiite.player.core.Bookmark
 import com.kiite.player.core.BookmarkMath
 import com.kiite.player.core.HistoryMath
@@ -281,14 +283,12 @@ private fun AddBookmarkBar(vm: MainViewModel, enabled: Boolean) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        FilledTonalButton(
+        PrimaryAction(
+            text = "加书签",
             onClick = { vm.addBookmarkNow() },
             enabled = enabled,
-        ) {
-            Icon(Icons.Default.Bookmark, null, Modifier.size(IconSize.sm))
-            Spacer(Modifier.width(Spacing.itemGap))
-            Text("加书签")
-        }
+            icon = Icons.Default.Bookmark,
+        )
     }
 }
 
@@ -401,65 +401,72 @@ private fun NoteDialog(
     // 按 id 建 key：连续编辑两条不同书签时，输入框要跟着换成那一条的备注
     var text by remember(bookmark.id) { mutableStateOf(bookmark.note) }
     var tag by remember(bookmark.id) { mutableStateOf(bookmark.tag) }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = asmrShape(Radius.xl),
-        title = { Text("书签 · " + clockOf(bookmark.positionMs)) },
-        text = {
-            Column {
-                // 句子快照：编辑时也能看到当初标的是哪一句 / 前后句
-                if (bookmark.lineText.isNotBlank()) {
-                    Text(
-                        "第 " + (bookmark.lineIndex + 1) + " 句 · " + bookmark.lineText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(Spacing.sm))
-                }
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text("备注（可留空）") },
-                    singleLine = false,
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(Spacing.md))
+        title = "书签 · " + clockOf(bookmark.positionMs),
+    ) {
+        Column {
+            // 句子快照：编辑时也能看到当初标的是哪一句 / 前后句
+            if (bookmark.lineText.isNotBlank()) {
                 Text(
-                    "标签",
-                    style = MaterialTheme.typography.labelSmall,
+                    "第 " + (bookmark.lineIndex + 1) + " 句 · " + bookmark.lineText,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                androidx.compose.foundation.layout.FlowRow(
-                    Modifier.fillMaxWidth().padding(top = Spacing.xs),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-                ) {
+                Spacer(Modifier.height(Spacing.sm))
+            }
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text("备注（可留空）") },
+                singleLine = false,
+                maxLines = 3,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(Spacing.md))
+            Text(
+                "标签",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.fillMaxWidth().padding(top = Spacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                AsmrFilterChip(
+                    selected = tag.isBlank(),
+                    onClick = { tag = "" },
+                    label = { Text("无", style = MaterialTheme.typography.labelMedium) },
+                )
+                BookmarkMath.TAGS.forEach { t ->
                     AsmrFilterChip(
-                        selected = tag.isBlank(),
-                        onClick = { tag = "" },
-                        label = { Text("无", style = MaterialTheme.typography.labelMedium) },
+                        selected = tag == t,
+                        onClick = { tag = t },
+                        label = { Text(t, style = MaterialTheme.typography.labelMedium) },
                     )
-                    BookmarkMath.TAGS.forEach { t ->
-                        AsmrFilterChip(
-                            selected = tag == t,
-                            onClick = { tag = t },
-                            label = { Text(t, style = MaterialTheme.typography.labelMedium) },
-                        )
-                    }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(text, tag) }) { Text("保存") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
+        }
+        Spacer(Modifier.height(Spacing.lg))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            SecondaryAction(
+                text = "取消",
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+            )
+            PrimaryAction(
+                text = "保存",
+                onClick = { onConfirm(text, tag) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
 }
 
 /**
@@ -519,6 +526,20 @@ internal fun HistoryList(
     val now = System.currentTimeMillis()
     // 一次算完哪些记录已失效，避免每一行都去曲库里线性查找一遍
     val unavailable = vm.unavailablePaths(records.map { it.trackPath })
+    var confirmClear by remember { mutableStateOf(false) }
+    if (confirmClear) {
+        ConfirmDialog(
+            title = "清空全部播放历史？",
+            text = "清空后「继续收听」和收听统计里的记录都会消失，书签不受影响。此操作不可撤销。",
+            confirmLabel = "清空",
+            destructive = true,
+            onConfirm = {
+                confirmClear = false
+                vm.clearHistory()
+            },
+            onDismiss = { confirmClear = false },
+        )
+    }
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.gap10),
@@ -536,7 +557,12 @@ internal fun HistoryList(
                 )
             }
             if (records.isNotEmpty()) {
-                TextButton(onClick = { vm.clearHistory() }) { Text("清空") }
+                // 清空历史不可恢复：先过确认框，再真正清掉（以前这一下点了就没了）
+                TextAction(
+                    text = "清空",
+                    onClick = { confirmClear = true },
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         }
         if (records.isEmpty()) {
