@@ -15,5 +15,10 @@ keystore.properties
 .kotlin/
 __pycache__/
 *.pyc
-# ui_verify.sh 的截图输出（模拟器验证产物，不进仓库）
+# ── 本地开发专属：云端仓库不放，每台机器各自保留（详见 docs/CLOUD-LOCAL.md）──
+# UI 验证截图与模拟器抓帧（大、一次性）
 .verify/
+# 临时抓取、试验脚本与中间产物
+.tmp/
+# AI 工作日志 / 项目记忆（每台机器自己的会话记录）
+.workbuddy/

@@ -9,7 +9,19 @@
 [docs/RELEASE-SPEC.md](docs/RELEASE-SPEC.md)（版本与发布）、
 [docs/SECURITY.md](docs/SECURITY.md)（签名与密钥）、
 [docs/MACHINE-SETUP.md](docs/MACHINE-SETUP.md)（换机器 / 新电脑搭建环境）、
+[docs/CLOUD-LOCAL.md](docs/CLOUD-LOCAL.md)（本地与云端的文件边界 + 每次更新上传）、
 [docs/PLAN-next.md](docs/PLAN-next.md)（下一批开发计划 / 交接文档：当前进度 + 待办清单 + 执行顺序）。
+
+## 云端与本地（硬规则）
+
+1. **云端归云端**：源码、测试、脚本、`docs/`、`CHANGELOG.md`、`HANDOVER.md`、`version.json`、CI 配置都进 git；
+   另一台设备 `git clone` / `git pull` 就能接着开发。
+2. **本地归本地**：`.workbuddy/`（AI 工作日志）、`.verify/`（模拟器截图）、`.tmp/`、`build/`、`.gradle/`、
+   `keystore.properties`、`*.jks` / `*.keystore`、`*.apk`、`local.properties` 只留在本机，已在 `.gitignore`；
+   **禁止 `git add -f`** 把它们塞进仓库。有长期价值的结论改写进 `docs/` 或 `HANDOVER.md`。
+3. **每次更新要上传**：每完成一次更新（修 bug / 新功能 / 文档），运行
+   `./scripts/sync_cloud.sh "<type(scope): 摘要>"`（提交 → `pull --rebase` → `push origin main`）。
+   多设备协同以 `origin/main` 为准，开工前先 `git pull --rebase origin main`。边界细则见 `docs/CLOUD-LOCAL.md`。
 
 ## 版本与发布（硬规则）
 

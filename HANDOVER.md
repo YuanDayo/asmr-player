@@ -614,3 +614,64 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 - 桌面歌词默认态改为「只显示歌词」：`lyricLyricsOnly` 默认 true；单击在纯歌词 ⇄ 完整卡片之间两态循环。
 - 删掉桌面歌词底部进度横线（`progressTrack` 不再建、不再上屏，`setProgress()` 因引用为 null 直接返回）。
 - 正式版 CHANGELOG 按 RELEASE-SPEC 2.4 只写最终变化，不引用 beta 段落；version.json 升到 2.6.2 / 102 并回填 CI 包 sha256。
+
+## 2026-12-18 一键换机 + 播放页顶角 / 伴睡修复 + 本地云端边界
+
+### 一键换机（旧手机 → 新手机，版本号未动：2.6.3-beta1）
+
+- 新增 `app/src/main/java/com/kiite/player/transfer/`：`TransferProtocol`（帧协议 / 发现报文 / 路径校验）、
+  `TransferEngine`（收集曲库文件与内部数据白名单、网卡地址、UDP 发现、TCP serve / receive）、`TransferUiState`。
+- 链路：发送端 `ServerSocket(47821)` 等接入，同时每 1.2s 向 `255.255.255.255:47822` 与各网卡广播地址
+  发 `Beacon`（JSON：设备名 / 端口 / 版本）；接收端 `DatagramSocket(47822)` 监听 4.5s 列出设备。
+  **有线 / 无线只是网卡不同**：同一 Wi-Fi / 热点（无线）与 USB 网络共享 usb/rndis/ncm、以太网 eth（有线）
+  都走同一份 TCP 协议；发送端按网卡名把地址标成「有线 · USB 网络共享 / 无线 · 同一 Wi-Fi / 无线 · 本机热点」。
+  有线 = 两台手机插数据线后在旧机开「USB 网络共享」（或 USB-C 网卡），新机选标着「有线」的地址或手动填。
+- 协议：4 字节大端长度 + UTF-8 JSON 帧。`Hello(code, deviceName)` → `Reply(ok, manifest)` →
+  接收端发 `GO` → 发送端按 `manifest.files + manifest.appData` 顺序流式写原始字节 → `Done(ok)`。
+  Manifest 带 `backupJson`（复用 `buildBackupFile()`，导出备份与换机同一口径：设置 + 头像 + DLsite cookies +
+  已购 + 作品清单）。发送端配对码错只回 `ok=false` 然后继续等下一台；`serve` 只服务一台，成功后回 `Sent`。
+- 接收端：`safeRelative` 拒 `..` / 绝对路径 / 盘符 / NUL，`isInside` canonical 校验防越界；已存在同名同大小
+  文件跳过（仍消耗流），其它文件写 `<name>.kiite-tmp` 后 rename。曲库文件落到 `transferTarget`（未选时用
+  `settings.rootPath`），应用数据白名单（书签 / 历史 / 进度 / 评级 / 标签 / 作品元数据 / 校准 / 搜索历史 /
+  集合 / 手动链接 / 隐藏作品 / 忽略台本 / custom-covers / dlsite 缓存与登录 / 头像 / 自定义背景 / imported-scripts，
+  排除 DataStore、日志、library-cache、tag-backup、dlsite-covers）。接收成功后恢复 BackupFile（rootPath 换成
+  新机所选目录、头像写入 filesDir），`_restoredWorks` 填好；其它内存 store 仍旧值 → 界面提示并用
+  `restartApp()`（AlarmManager 排启动 Intent + killProcess）重启生效。
+- VM：`transfer` / `transferTarget` StateFlow、`startTransferSend(includeFiles)` / `startTransferDiscovery()` /
+  `startTransferReceive(host, port, code, peerName)` / `cancelTransfer()` / `setTransferTarget(path)` / `restartApp()`。
+  传输任务在 `viewModelScope`，离开换机页不中断；`ui/TransferScreen.kt` 的 `TransferPage` 挂在
+  设置 → 数据 → 「一键换机」（`SettingsPage.TRANSFER`，在「备份与恢复」下方）。
+- 模拟器验收：`.verify/transfer-2026-12-18/`——`p1_folded / p2_expanded`（展开态顶角过渡带，小角已与上方同色）、
+  `p3_sleep`（左上只有「伴睡模式」，无全局 ⌄）、`t1_transfer`（发送面板：曲库文件数/体量、开关、两种连法）、
+  `t2_waiting`（配对码 618491、地址 10.0.2.15:47821「有线 · USB 网络共享」、停止等待）、`r2_receive`（新手机·接收：
+  目标目录 / 更改保存目录 / 查找按钮 / 手动地址 + 配对码）、`r4_scanned`（查找结束空态 + 再找一次 / 取消）。
+- 模拟器坑：之前验证遗留了「桌面歌词」悬浮窗（`lyricOverlay`=true，重启自动恢复播放后又显示）。它是系统
+  overlay、不在 uiautomator 树里，却会吞掉 y≈560–1150 的点击（chips 怎么点都不切换）。复现/验收前先关掉：
+  单击浮窗（切到完整卡片）→ 点卡片右上角 ×（约 627,613，1080×2400）。截图里的歌词浮层不是换机页元素。
+
+### 播放页顶角「小角」与伴睡模式左上角重叠
+
+- 顶角：`PlayerScreen` 的 `drawWithContent` 里补色带从「上方矩形 ∪ 卡片顶部圆角」改为**整幅矩形
+  `[top - fadeH, top + r]`**，渐变 `endY = top` 之后保持终值（与卡片 `expandedColor` 同色同 alpha）。
+  之前圆角外侧的两个小三角不被染色，露出的封面比周围亮 → 就是用户说的「两个小角」；现在它们被同一层
+  同色同透明盖住，与上方过渡带、卡片连成一片（cost：展开态卡片顶角在带子范围内变成直的，这是用户要的
+  「小角透明度和上面一致」）。折叠态 p=0 不画补色带，不受影响。
+- 伴睡模式：`vm.setChromeHidden(true)` 只隐藏了 AppRoot 的顶栏与底栏，`if (playerOpen)` 那颗全局出口 ⌄
+  没读 `chromeHidden`，于是和 `SleepModeView` 左上角的「伴睡模式」标签叠在一起。现 `visible = exitReady &&
+  !readerMode && !chromeHidden`。同时把 `LaunchedEffect(sleepMode)` 的 else 分支删掉（不要退出时硬设
+  `chromeHidden=false`）：退出伴睡后页面外壳重新组合，由 `LaunchedEffect(open, reading, wide)` 按当前档位
+  （半屏卡片/阅读模式/宽屏）重新判定。
+- 验收：`.verify/transfer-2026-12-18/p3_sleep.png`（左上只有「伴睡模式」，UI 树无 ⌄）、`p2_expanded.png`。
+
+### 本地 / 云端文件边界与每次更新上传
+
+- `.gitignore` 增加 `.workbuddy/`、`.tmp/`（`.verify/`、build、密钥原本已在）。本地专属：`.workbuddy/`
+  工作日志、`.verify/` 截图、`.tmp/`、build 产物、keystore、APK。云端：源码 / 测试 / 脚本 / `docs/` /
+  `HANDOVER.md` / `CHANGELOG.md` / `version.json` / CI。
+- 新增 `docs/CLOUD-LOCAL.md`（边界表 + 上传流程 + 换机自检）与 `scripts/sync_cloud.sh`
+  （`scripts/sync_cloud.sh "<commit msg>" [--dry-run]`：确认 main → add -A → 本地文件守卫（.workbuddy / .verify /
+  .tmp / keystore.properties / local.properties / *.apk|aab|jks|keystore 若进暂存区立即撤回并中止）→ commit →
+  `pull --rebase --autostash origin main` → push）；`AGENTS.md` 顶部加了「云端与本地（硬规则）」，
+  `docs/MACHINE-SETUP.md` 第 1 节指向新文档。
+- 以后每次更新（修 bug / 新功能 / 文档）都跑一次 `sync_cloud.sh`，别的设备 `git pull --rebase` 即接力；
+  `git status` 里不再出现 `.workbuddy/`、`.tmp/` 等未跟踪提示。

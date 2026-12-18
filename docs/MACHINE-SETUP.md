@@ -9,6 +9,7 @@
 
 ## 1. 哪些东西在 git 里，哪些不在
 
+> 更完整的边界表与「每次更新上传」流程（`scripts/sync_cloud.sh`）见 `docs/CLOUD-LOCAL.md`。
 | 内容 | 在 git 里？ | 说明 |
 |---|---|---|
 | 全部源码、资源、脚本 | ✅ | `git clone` 即得 |
