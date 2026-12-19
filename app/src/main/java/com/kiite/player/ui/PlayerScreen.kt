@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -572,6 +573,10 @@ fun PlayerScreen(
     // 原来是两条下拉菜单（还各有一份展开状态），在大屏/单手场景都不好点，
     // 也装不下「播放 / 倍数 / 台本 / 显示」这么多分组。
     var moreSheet by remember { mutableStateOf(false) }
+    // 抽屉的滚动位置与「高级与作品管理」展开态放在页面层：关掉抽屉再打开、
+    // 或从子弹层回来，都停在离开时那一屏，不用每次重新往下滑到高级。
+    val moreScroll = rememberScrollState()
+    var moreAdvancedExpanded by remember { mutableStateOf(false) }
     // 全屏看封面：双击曲目卡封面、或「更多 → 全屏看封面」都进这个状态
     var coverViewer by remember { mutableStateOf(false) }
     // 「更多」里的两个信息类弹层：作品详细、音效
@@ -836,11 +841,31 @@ fun PlayerScreen(
         // 播放倍数不在这张表里：它要一条可加减的滑杆，单独渲染（见 SpeedStepper）。
         val moreGroups: List<Pair<String, List<MoreItem>>> = run {
             val variants = vm.variantsOfCurrent()
-            // 「常用」固定 4 项（正好一行 4 列，不留孤格）：
+            // 「常用」只放高频项，按整行排满、不留孤格：
+            // - 无图片时 4 项，排一行 4 列；有图片时加上「查看图片」共 5 项，排一行 5 列
             // - 台本全屏阅读收进「高级与作品管理」（台本卡头本身也有全屏入口）
             // - 定时停止不再重复放这里：走带第 5 格（定时图标）就是它的常驻入口
+            // 常用区里内容类操作排在一起（选择台本 / 查看图片），其后是显示与声音开关。
+            // 打开子弹层的项不收起抽屉（见 MoreItem.dismissOnClick），关掉子弹层就回到原位。
             val common = buildList {
-                add(MoreItem(Icons.Default.Description, "选择台本", onClick = { showScriptPicker = true }))
+                add(
+                    MoreItem(
+                        Icons.Default.Description,
+                        "选择台本",
+                        dismissOnClick = false,
+                        onClick = { showScriptPicker = true },
+                    ),
+                )
+                if (images.isNotEmpty()) {
+                    add(
+                        MoreItem(
+                            Icons.Default.Image,
+                            if (showImages) "切回台本" else "查看图片",
+                            selected = showImages,
+                            onClick = { showImages = !showImages; showPlaylist = false },
+                        ),
+                    )
+                }
                 add(MoreItem(Icons.Default.Subtitles, "桌面歌词", selected = settings.lyricOverlay, onClick = toggleLyricOverlay))
                 add(
                     MoreItem(
@@ -850,10 +875,18 @@ fun PlayerScreen(
                         onClick = { vm.setImmersive(!settings.immersive) },
                     ),
                 )
-                add(MoreItem(Icons.Default.Equalizer, "音效", selected = audioFx.enabled, onClick = { showAudioFx = true }))
+                add(
+                    MoreItem(
+                        Icons.Default.Equalizer,
+                        "音效",
+                        selected = audioFx.enabled,
+                        dismissOnClick = false,
+                        onClick = { showAudioFx = true },
+                    ),
+                )
             }
             val advanced = buildList {
-                add(MoreItem(Icons.Default.Save, "写入标签", onClick = { confirmEmbed = true }))
+                add(MoreItem(Icons.Default.Save, "写入标签", dismissOnClick = false, onClick = { confirmEmbed = true }))
                 // 其它档位台本卡头本身就有全屏入口；「大封面」档没有那条头，留在这里兜底
                 if (!wide && readableScript && layout == "big") {
                     add(
@@ -873,22 +906,14 @@ fun PlayerScreen(
                         ),
                     )
                 }
-                if (images.isNotEmpty()) {
-                    add(
-                        MoreItem(
-                            Icons.Default.Image,
-                            if (showImages) "切回台本" else "查看图片",
-                            selected = showImages,
-                            onClick = { showImages = !showImages; showPlaylist = false },
-                        ),
-                    )
-                }
-                add(MoreItem(Icons.Default.Info, "作品详细", onClick = { showWorkInfo = true }))
+                // 查看图片已挪到「常用」区（图片是高频查看项，不该埋在折叠的高级里）
+                add(MoreItem(Icons.Default.Info, "作品详细", dismissOnClick = false, onClick = { showWorkInfo = true }))
                 add(
                     MoreItem(
                         Icons.Default.Repeat,
                         "A-B 复读",
                         selected = abState.active,
+                        dismissOnClick = false,
                         onClick = { abSheet = true },
                     ),
                 )
@@ -1013,7 +1038,10 @@ fun PlayerScreen(
 
         // 「更多」：底部抽屉（分组），曲目卡「⋯」与四格「更多」都开这一个
         if (moreSheet) {
-            PlayerMoreSheet(onDismiss = { moreSheet = false }) {
+            PlayerMoreSheet(
+                onDismiss = { moreSheet = false },
+                scrollState = moreScroll,
+            ) {
                 // 伴睡形态放在抽屉最上面：低频但和「睡前」这件事直接相关
                 PrimaryAction(
                     text = "进入伴睡模式",
@@ -1030,6 +1058,12 @@ fun PlayerScreen(
                     groups = moreGroups,
                     onDone = { moreSheet = false },
                     collapsibleTitles = setOf("高级与作品管理"),
+                    expandedTitles = if (moreAdvancedExpanded) setOf("高级与作品管理") else emptySet(),
+                    onToggleCollapsible = { moreAdvancedExpanded = !moreAdvancedExpanded },
+                    // 常用区在「有图片可看」时是 5 项：排成一行 5 列，不落单格
+                    columnsByTitle = mapOf(
+                        "常用" to if (moreGroups.first().second.size == 5) 5 else 4,
+                    ),
                     inlineBlocks = mapOf<String, @Composable () -> Unit>(
                         "常用" to {
                             MenuLabel("后退 / 前进 10 秒")
@@ -2965,6 +2999,8 @@ private fun CoverBox(
 @Composable
 private fun PlayerMoreSheet(
     onDismiss: () -> Unit,
+    /** 滚到哪儿由播放页持有：抽屉关掉再打开仍停在原位，不重新滚回顶部。 */
+    scrollState: ScrollState = rememberScrollState(),
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     com.kiite.player.ui.components.AppBottomSheet(
@@ -2972,7 +3008,7 @@ private fun PlayerMoreSheet(
         title = "更多",
         maxContentHeight = PlayerDim.box600,
     ) {
-        Column(Modifier.verticalScroll(rememberScrollState())) { content() }
+        Column(Modifier.verticalScroll(scrollState)) { content() }
         Spacer(Modifier.height(Spacing.lg))
     }
 }
@@ -3285,12 +3321,14 @@ private data class MoreItem(
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
     val label: String,
     val selected: Boolean = false,
+    /** 点击后是否收起「更多」抽屉。打开子弹层（作品详细 / A-B 复读 / 音效…）的项设为 false，关掉子弹层就回到抽屉原位。 */
+    val dismissOnClick: Boolean = true,
     val onClick: () -> Unit,
 )
 
 /**
- * 「更多」抽屉的图标砖：每行固定 4 列，用 [Row] 切块而不是 FlowRow ——
- * FlowRow 在最后一行不满时会左对齐、宽度也参差，而这里要的是整齐的 4 格网。
+ * 「更多」抽屉的图标砖：默认每行 4 列，用 [Row] 切块而不是 FlowRow ——
+ * FlowRow 在最后一行不满时会左对齐、宽度也参差，而这里要的是整齐的网格。
  */
 @Composable
 private fun MoreIconGrid(
@@ -3298,16 +3336,22 @@ private fun MoreIconGrid(
     onDone: () -> Unit,
     /** 某些分组后面要插整行控件（倍速滑杆），按分组名挂上去。 */
     inlineBlocks: Map<String, @Composable () -> Unit> = emptyMap(),
-    /** 这些分组默认折叠成一行入口，点开才展示图标砖（低频 / 高风险操作收纳）。 */
+    /** 这些分组可以折叠成一行入口，点开才展示图标砖（低频 / 高风险操作收纳）。 */
     collapsibleTitles: Set<String> = emptySet(),
+    /** 当前已展开的折叠分组：由调用方持有，关掉抽屉再打开仍保持展开。 */
+    expandedTitles: Set<String> = emptySet(),
+    onToggleCollapsible: (String) -> Unit = {},
+    /** 个别分组要改每行格数（如常用区 5 项排成一行 5 列，不落单格）。 */
+    columnsByTitle: Map<String, Int> = emptyMap(),
 ) {
     groups.forEach { (title, items) ->
+        val columns = columnsByTitle[title] ?: 4
         if (title in collapsibleTitles) {
-            var expanded by remember(title) { mutableStateOf(false) }
+            val expanded = title in expandedTitles
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable { expanded = !expanded }
+                    .clickable { onToggleCollapsible(title) }
                     .padding(horizontal = Spacing.lg, vertical = Spacing.itemGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -3331,21 +3375,21 @@ private fun MoreIconGrid(
                 )
             }
             if (expanded) {
-                MoreTiles(items = items, onDone = onDone)
+                MoreTiles(items = items, onDone = onDone, columns = columns)
                 inlineBlocks[title]?.invoke()
             }
         } else {
             MenuLabel(title)
-            MoreTiles(items = items, onDone = onDone)
+            MoreTiles(items = items, onDone = onDone, columns = columns)
             inlineBlocks[title]?.invoke()
         }
     }
 }
 
-/** 一行固定 4 列的图标砖网格；不满一行时用空位补齐，保持列宽一致。 */
+/** 每行固定 [columns] 列的图标砖网格；不满一行时用空位补齐，保持列宽一致。 */
 @Composable
-private fun MoreTiles(items: List<MoreItem>, onDone: () -> Unit) {
-    items.chunked(4).forEach { row ->
+private fun MoreTiles(items: List<MoreItem>, onDone: () -> Unit, columns: Int = 4) {
+    items.chunked(columns).forEach { row ->
         Row(
             Modifier
                 .fillMaxWidth()
@@ -3357,11 +3401,11 @@ private fun MoreTiles(items: List<MoreItem>, onDone: () -> Unit) {
                     item = item,
                     modifier = Modifier.weight(1f),
                 ) {
-                    onDone()
+                    if (item.dismissOnClick) onDone()
                     item.onClick()
                 }
             }
-            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }
