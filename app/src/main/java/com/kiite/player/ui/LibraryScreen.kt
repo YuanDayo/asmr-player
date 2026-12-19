@@ -1236,14 +1236,18 @@ private fun ProjectList(
                 )
             }
         }
-        // 筛选头：一行搞定。常用项（排序 / 台本 / 年龄限制 / 收藏）留在行内，
-        // 其余（显示方式 / 批量 / 社团 / 标签 / 声优 / 自定义标签 / 系列 / 智能收藏）收进
-        // 「筛选」下拉——不再折成三四行挤占作品列表。
+        // 筛选头：**单行横滑**。常用项（排序 / 筛选 / 台本 / 年龄限制 / 收藏）按重要性排在前面，
+        // 当前生效的附带条件（社团 / 声优）紧跟其后，最后是「清除筛选」。
+        // 以前用 FlowRow：窄屏上正好折成两行（排序/台本/年龄限制 + 收藏/筛选），
+        // 头部高度多占一整行；改成一行横滑后高度固定，右侧露出的半颗 chip 也提示可以横滑。
         val metaFilterActive = circleFilter != null || tagFilter != null || vaFilter != null || customTagFilter != null || seriesFilter != null
-        FlowRow(
-            Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.xs),
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = Spacing.md, vertical = Spacing.xs),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             AsmrFilterChip(
                 selected = false,
@@ -1261,6 +1265,34 @@ private fun ProjectList(
                             (if (settings.sortAsc) " ↑" else " ↓"),
                     )
                 },
+            )
+            OverflowFilterMenu(
+                vm = vm,
+                settings = settings,
+                batch = batch,
+                onBatch = { on ->
+                    batch = on
+                    if (!on) selected = emptySet()
+                },
+                circles = circles,
+                circleFilter = circleFilter,
+                onCircle = { circleFilter = it },
+                tags = tags,
+                tagFilter = tagFilter,
+                onTag = { tagFilter = it },
+                vas = vas,
+                vaFilter = vaFilter,
+                onVa = { vaFilter = it },
+                customTags = customTags,
+                customTagFilter = customTagFilter,
+                onCustomTag = { customTagFilter = it },
+                series = seriesList,
+                seriesFilter = seriesFilter,
+                onSeries = { seriesFilter = it },
+                smartCollections = smartCollections,
+                onApplySmart = applySmart,
+                onSmartSave = { smartSaveSheet = true },
+                onSmartManage = { smartManageSheet = true },
             )
             AsmrFilterChip(
                 selected = scriptFilter != 0,
@@ -1315,34 +1347,6 @@ private fun ProjectList(
                     label = { Text("声优 · " + name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 )
             }
-            OverflowFilterMenu(
-                vm = vm,
-                settings = settings,
-                batch = batch,
-                onBatch = { on ->
-                    batch = on
-                    if (!on) selected = emptySet()
-                },
-                circles = circles,
-                circleFilter = circleFilter,
-                onCircle = { circleFilter = it },
-                tags = tags,
-                tagFilter = tagFilter,
-                onTag = { tagFilter = it },
-                vas = vas,
-                vaFilter = vaFilter,
-                onVa = { vaFilter = it },
-                customTags = customTags,
-                customTagFilter = customTagFilter,
-                onCustomTag = { customTagFilter = it },
-                series = seriesList,
-                seriesFilter = seriesFilter,
-                onSeries = { seriesFilter = it },
-                smartCollections = smartCollections,
-                onApplySmart = applySmart,
-                onSmartSave = { smartSaveSheet = true },
-                onSmartManage = { smartManageSheet = true },
-            )
             // 「清除筛选」覆盖全部筛选（含台本 / 年龄限制），与横屏行为一致
             if (metaFilterActive || scriptFilter != 0 || ratingFilter != 0 || favoriteOnly) {
                 AsmrFilterChip(

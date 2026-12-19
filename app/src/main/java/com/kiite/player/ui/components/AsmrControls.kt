@@ -110,7 +110,12 @@ fun AsmrSwitch(
  */
 private object SliderTokens {
     val height = TouchTarget.min
-    val thumb = IconSize.xs
+    /** 设置类滑杆的圆点：16dp 太小、手指盖住就看不见当前值，抬到 20dp。 */
+    val thumb = IconSize.md
+    /** 播放页液态玻璃档保留 16dp 白点（走带高度只有 30dp，且配了主色光晕）。 */
+    val liquidThumb = IconSize.xs
+    /** 非玻璃档轨道加粗到 6dp，细轨在深色底上几乎看不见进度。 */
+    val track = 6.dp
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -155,7 +160,7 @@ fun AsmrSlider(
         thumb = {
             if (liquid) {
                 // 白色光点：外圈一圈主色光晕，拖到哪儿都看得见（深色封面上尤其）
-                Box(Modifier.size(SliderTokens.thumb)) {
+                Box(Modifier.size(SliderTokens.liquidThumb)) {
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -183,10 +188,11 @@ fun AsmrSlider(
             }
         },
         track = {
+            val trackHeight = if (liquid) Stroke.thick else SliderTokens.track
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(Stroke.thick)
+                    .height(trackHeight)
                     .clip(CircleShape)
                     .background(accent.copy(alpha = if (liquid) 0.20f else 0.16f))
                     .then(
@@ -210,7 +216,7 @@ fun AsmrSlider(
                 Box(
                     Modifier
                         .fillMaxWidth(fraction)
-                        .height(Stroke.thick)
+                        .height(trackHeight)
                         .clip(CircleShape)
                         .background(
                             if (liquid) {

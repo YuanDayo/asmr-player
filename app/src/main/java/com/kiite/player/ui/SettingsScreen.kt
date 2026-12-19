@@ -111,7 +111,6 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider as MiuixDivider
 import top.yukonga.miuix.kmp.basic.Slider as MiuixSlider
 import top.yukonga.miuix.kmp.basic.SmallTitle as MiuixSmallTitle
 import top.yukonga.miuix.kmp.basic.Switch as MiuixSwitch
-import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.basic.TopAppBar as MiuixTopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme as miuixDarkColors
@@ -155,22 +154,22 @@ private object SettingsDim {
 
 
 /** 设置里的子页面。 */
-internal enum class SettingsPage(val label: String, val mono: String, val icon: ImageVector) {
-    PROFILE("个人资料", "PROFILE", Icons.Default.Person),
-    APPEARANCE("外观与皮肤", "APPEARANCE", Icons.Default.Palette),
-    LIBRARY("曲库与扫描", "LIBRARY", Icons.Default.Folder),
-    SCRIPT("台本与音频", "SCRIPT", Icons.Default.Description),
-    PLAYBACK("播放与列表", "PLAYBACK", Icons.Default.PlayCircle),
-    DOWNLOADS("下载管理", "DOWNLOADS", Icons.Default.Download),
-    BACKUP("备份与恢复", "BACKUP", Icons.Default.Save),
-    TRANSFER("一键换机", "TRANSFER", Icons.Default.SwapHoriz),
-    DEBUG("调试日志", "DEBUG LOG", Icons.Default.BugReport),
-    ABOUT("关于", "ABOUT", Icons.Default.Info),
+internal enum class SettingsPage(val label: String, val icon: ImageVector) {
+    PROFILE("个人资料", Icons.Default.Person),
+    APPEARANCE("外观与皮肤", Icons.Default.Palette),
+    LIBRARY("曲库与扫描", Icons.Default.Folder),
+    SCRIPT("台本与音频", Icons.Default.Description),
+    PLAYBACK("播放与列表", Icons.Default.PlayCircle),
+    DOWNLOADS("下载管理", Icons.Default.Download),
+    BACKUP("备份与恢复", Icons.Default.Save),
+    TRANSFER("一键换机", Icons.Default.SwapHoriz),
+    DEBUG("调试日志", Icons.Default.BugReport),
+    ABOUT("关于", Icons.Default.Info),
 
     // 法律条目也是「设置子页」：复用同一套标题 + 返回 + 滚动正文的脚手架，
     // 而不是再造一个整屏页面（那样返回键与进出场要另写一遍）。
-    TERMS("使用须知", "TERMS", Icons.Default.Gavel),
-    DISCLAIMER("免责声明", "DISCLAIMER", Icons.Default.Policy),
+    TERMS("使用须知", Icons.Default.Gavel),
+    DISCLAIMER("免责声明", Icons.Default.Policy),
 }
 
 @Composable
@@ -647,11 +646,12 @@ private fun SettingsSubPage(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "返回设置") }
             Column(Modifier.weight(1f)) {
-                MiuixText(page.label, style = MiuixTheme.textStyles.title2)
-                MiuixText(
-                    page.mono,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                // 只留中文页名：之前标题下那行全大写英文（SCRIPT / BACKUP / TRANSFER…）
+                // 是纯装饰噪音，还会把标题行撑高、和首页的中文大标题不是一套。
+                Text(
+                    page.label,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
                 )
             }
         }
@@ -798,11 +798,7 @@ private fun ProfilePage(vm: MainViewModel, settings: AppSettings, onLogin: () ->
             label = { Text("昵称") },
             modifier = Modifier.fillMaxWidth(),
         )
-        Text(
-            "昵称留空则显示「本地听众」；头像会缩小后存到本地，并随备份一起导出。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        FieldHint("昵称留空则显示「本地听众」；头像会缩小后存到本地，并随备份一起导出。")
         PrimaryAction(
             text = "保存昵称",
             onClick = {
@@ -997,11 +993,7 @@ private fun DownloadsPage(vm: MainViewModel, settings: AppSettings) {
                 vm.say("下载目录已复制")
             }) { Text("复制路径") }
         } else {
-            Text(
-                "还没设下载目录：先设曲库根目录（或单独指定下载目录），下载才有地方落。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            FieldHint("还没设下载目录：先设曲库根目录（或单独指定下载目录），下载才有地方落。")
         }
         // rar / 7z 的外部解压提示做成可关闭的操作条，不再是一段常驻正文
         var hintDismissed by remember { mutableStateOf(false) }
@@ -1027,12 +1019,7 @@ private fun DownloadsPage(vm: MainViewModel, settings: AppSettings) {
     }
 
     if (running) {
-        Text(
-            "同一时刻只跑一个任务：现在取消，下一个排队的任务会接着开始。",
-            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        FieldHint("同一时刻只跑一个任务：现在取消，下一个排队的任务会接着开始。")
     }
 }
 
@@ -1054,12 +1041,9 @@ private fun BackupRestorePage(vm: MainViewModel, settings: AppSettings) {
     var confirmExport by remember { mutableStateOf(false) }
 
     SectionCard("导出") {
+        FieldHint("把当前设置、DLsite 登录状态和作品清单写进一个本地文件，方便换手机或清数据后恢复。")
         Text(
-            "把当前设置、DLsite 登录状态和作品清单写进一个本地文件，方便换手机或清数据后恢复。",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Text(
-            "文件里含登录凭证，请当密码一样保管，只发给你信任的地方。",
+            "文件里含登录凭证，请当密码一样保管。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
         )
@@ -1082,10 +1066,7 @@ private fun BackupRestorePage(vm: MainViewModel, settings: AppSettings) {
     }
 
     SectionCard("导入") {
-        Text(
-            "选一个之前导出的备份文件，恢复设置、登录状态与作品清单。",
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        FieldHint("选一个之前导出的备份文件，恢复设置、登录状态与作品清单。")
         Spacer(Modifier.height(Spacing.sm))
         SecondaryAction(
             text = "选择备份文件导入",
@@ -1108,11 +1089,7 @@ private fun BackupRestorePage(vm: MainViewModel, settings: AppSettings) {
 
     if (restored.isNotEmpty()) {
         SectionCard("批量恢复下载") {
-            Text(
-                "把作品清单里、当前曲库还没有的作品，从 DLsite 已购 / ASMR One 依次补下；已在库里的会跳过。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            FieldHint("把作品清单里、当前曲库还没有的作品，从 DLsite 已购 / ASMR One 依次补下；已在库里的会跳过。")
             Spacer(Modifier.height(Spacing.sm))
             PrimaryAction(
                 text = "开始批量恢复下载",
@@ -1265,11 +1242,7 @@ private fun AppearancePage(
                 )
             }
         }
-        Text(
-            "新版把 DLsite 作品名与简介放在封面对面的位置，选集单独进二级页面；旧版就是这次改动之前的布局。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        FieldHint("新版把 DLsite 作品名与简介放在封面对面的位置，选集单独进二级页面；旧版就是这次改动之前的布局。")
     }
     SectionCard("主题色（强调色）") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -1322,15 +1295,15 @@ private fun AppearancePage(
     }
     SectionCard("不透明度与模糊") {
         LabeledSlider(
-            "UI 卡不透明度 " + "%.2f".format(settings.cardAlpha),
+            "UI 卡不透明度", "%.2f".format(settings.cardAlpha),
             settings.cardAlpha, 0.35f..1f,
         ) { vm.setCardAlpha(it) }
         LabeledSlider(
-            "背景遮罩 " + "%.2f".format(settings.backgroundDim),
+            "背景遮罩", "%.2f".format(settings.backgroundDim),
             settings.backgroundDim, 0f..0.95f,
         ) { vm.setBackgroundDim(it) }
         LabeledSlider(
-            "背景模糊 " + "%.0f".format(settings.backgroundBlur) + " dp",
+            "背景模糊", "%.0f dp".format(settings.backgroundBlur),
             settings.backgroundBlur, 0f..25f,
         ) { vm.setBackgroundBlur(it) }
         SwitchRow("实时毛玻璃（iOS 玻璃皮肤）", settings.liveBlur) { vm.setLiveBlur(it) }
@@ -1374,11 +1347,7 @@ private fun AppearancePage(
             "打开后切页、展开、共享元素等动画时长减半。" +
                 "如果在系统设置里把「动画时长缩放」关掉，动画本来就是直接切换。",
         )
-        Text(
-            "背景遮罩越小背景图越清楚（也越容易看不清字）；曲库列表用半透明卡片压一层，保证逐条可辨别。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        FieldHint("背景遮罩越小背景图越清楚（也越容易看不清字）；曲库列表用半透明卡片压一层，保证逐条可辨别。")
     }
 }
 
@@ -1434,11 +1403,9 @@ private fun LibraryPage(vm: MainViewModel, settings: AppSettings, onPickFolder: 
             }
         }
         Spacer(Modifier.height(Spacing.sm))
-        Text(
+        FieldHint(
             "带时间轴的格式（LRC / SRT / VTT / ASS）支持逐句高亮跟随；" +
                 "TXT / MD / DOCX / PDF 会抽取纯文本，可手动校准。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
     SectionCard("内容显示") {
@@ -1459,36 +1426,24 @@ private fun LibraryPage(vm: MainViewModel, settings: AppSettings, onPickFolder: 
             ) { Text(if (r18Help) "收起说明" else "？", style = MaterialTheme.typography.labelMedium) }
         }
         if (r18Help) {
-            Text(
+            FieldHint(
                 "按 DLsite 识别结果与手动分级判断；隐藏后从曲库、首页建议、随机播放、热门社团与声优各处过滤，" +
                     "主动筛选「成人」时仍会显示。未分类的作品不受影响。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
     SectionCard("压缩包") {
-        Text(
+        FieldHint(
             "扫描时会识别 zip / rar / 7z / tar / gz 等；项目页可直接解压 zip，" +
                 "rar / 7z 请用其他工具解压后再扫描。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
     val hidden by vm.hiddenProjects.collectAsStateWithLifecycle()
     SectionCard("已移除的作品") {
         if (hidden.isEmpty()) {
-            Text(
-                "没有从曲库移除的作品。作品详情页的「删除」默认只移出列表，本地文件保留，可以从这里恢复。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            FieldHint("没有从曲库移除的作品。作品详情页的「删除」默认只移出列表，本地文件保留，可以从这里恢复。")
         } else {
-            Text(
-                "下面这些作品只从曲库里移除了，文件还在硬盘上；重扫也不会自己回来。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            FieldHint("下面这些作品只从曲库里移除了，文件还在硬盘上；重扫也不会自己回来。")
             hidden.take(20).forEach { path ->
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = Spacing.xxs),
@@ -1519,35 +1474,30 @@ private fun LibraryPage(vm: MainViewModel, settings: AppSettings, onPickFolder: 
 private fun ScriptPage(vm: MainViewModel, settings: AppSettings) {
     val scan by vm.scan.collectAsStateWithLifecycle()
     SectionCard("匹配规则") {
-        Text(
+        FieldHint(
             "① 同名文件：01 深海.mp3 ↔ 01 深海.txt\n" +
                 "② 同开头编号：01 ×××.mp3 ↔ 01 台本.txt\n" +
                 "③ 父子目录：音频/ 与 台本/ 相隔一层\n" +
                 "④ 同一总项目：音频/ 与 脚本/ 并列时按名字或编号对应\n" +
                 "⑤ 整项目共用：项目里只有一份台本时，归给没有强匹配的音频\n" +
                 "⑥ 名称相似：以上都不中时按相似度兜底（编号不同不会误配）",
-            style = MaterialTheme.typography.bodySmall,
         )
     }
     SectionCard("阅读体验") {
         SwitchRow("台本自动跟随播放", settings.autoScroll, vm::setAutoScroll)
         LabeledSlider(
-            "滚动速度 " + "%.1f".format(settings.scrollSpeed) + "×",
+            "滚动速度", "%.1f×".format(settings.scrollSpeed),
             settings.scrollSpeed, 0.3f..3f,
         ) { vm.setScrollSpeed(it) }
         LabeledSlider(
-            "台本字号 " + "%.1f".format(settings.scriptFontScale) + "×",
+            "台本字号", "%.1f×".format(settings.scriptFontScale),
             settings.scriptFontScale, 0.8f..2f,
         ) { vm.setFontScale(it) }
         LabeledSlider(
-            "台本行高 " + "%.2f".format(settings.scriptLineHeight) + "×",
+            "台本行高", "%.2f×".format(settings.scriptLineHeight),
             settings.scriptLineHeight, 0.8f..2f,
         ) { vm.setScriptLineHeight(it) }
-        Text(
-            "行高乘在字号上；长台本建议 1.2–1.4，密集跟读可以调回 1.0。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        FieldHint("行高乘在字号上；长台本建议 1.2–1.4，密集跟读可以调回 1.0。")
         Spacer(Modifier.height(Spacing.sm))
         FieldLabel("台本字体")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -1578,11 +1528,9 @@ private fun ScriptPage(vm: MainViewModel, settings: AppSettings) {
                 )
             }
         }
-        Text(
+        FieldHint(
             "「纸张」是米色底深字，「夜读」是深底浅字——关灯听的时候不刺眼；" +
                 "「跟随应用」保持原来的卡片配色。只影响台本区域，不改全局主题。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
     SectionCard("台本悬浮窗（桌面歌词）") {
@@ -1602,18 +1550,16 @@ private fun ScriptPage(vm: MainViewModel, settings: AppSettings) {
                 vm.setLyricOverlay(on)
             }
         }
-        Text(
+        FieldHint(
             "播放带时间轴的台本（LRC / SRT 等）时，当前句子会显示在桌面悬浮窗里；" +
                 "无时间轴的台本只显示曲目名。\n" +
                 "· 拖右下角 ◢ 直接改大小，字号会跟着一起缩放、正文自动折行；拖正文移动位置；" +
                 "轻点正文展开控制条（A− / A+ 在尺寸比例上继续微调字号、收成球、关闭）。\n" +
                 "· 「缩为球」后桌面上只留一个圆点，点一下立刻展开回歌词。播放页的「桌面歌词」按钮同样可以开关。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(Spacing.sm))
         LabeledSlider(
-            "悬浮窗字号 " + "%.1f".format(settings.lyricScale) + "×",
+            "悬浮窗字号", "%.1f×".format(settings.lyricScale),
             settings.lyricScale, 0.7f..1.8f,
         ) { vm.setLyricScale(it) }
         Spacer(Modifier.height(Spacing.xs))
@@ -1633,19 +1579,13 @@ private fun ScriptPage(vm: MainViewModel, settings: AppSettings) {
         }
     }
     SectionCard("写入音频标签") {
-        Text(
+        FieldHint(
             "默认只在应用内建立对应关系，不改动原始音频。支持的写入格式：" +
                 "MP3（ID3 USLT）、FLAC（LYRICS）、M4A（©lyr）",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         val backupCount by vm.tagBackupCount.collectAsStateWithLifecycle()
         if (backupCount > 0) {
-            Text(
-                "已自动备份 " + backupCount + " 个原始音频文件（首次写入前保存在应用内部）",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            FieldHint("已自动备份 " + backupCount + " 个原始音频文件（首次写入前保存在应用内部）")
             // 恢复是覆盖性操作，先确认
             var confirmRestore by remember { mutableStateOf(false) }
             TextButton(onClick = { confirmRestore = true }) { Text("恢复全部备份") }
@@ -1731,19 +1671,13 @@ private fun PlaybackPage(vm: MainViewModel, settings: AppSettings) {
                 label = { Text("紧凑") },
             )
         }
-        Text(
+        FieldHint(
             "播放页点封面在「紧凑 → 大封面 → 全页大图」之间循环切换；全页大图可侧滑返回退回大封面。" +
                 "播放倍数在播放页的「1.0×」胶囊里调。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
     SectionCard("播放列表") {
-        Text(
-            "「播放列表」列出当前总项目里的全部音频（跨章节、跨格式统合）。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        FieldHint("「播放列表」列出当前总项目里的全部音频（跨章节、跨格式统合）。")
         SwitchRow("播放页默认显示播放列表", settings.showPlaylist, vm::setShowPlaylist)
         SwitchRow("播放列表自动跟随当前曲目", settings.playlistAutoScroll, vm::setPlaylistAutoScroll)
     }
@@ -1773,7 +1707,7 @@ private fun DlsitePage(vm: MainViewModel, onLogin: () -> Unit) {
     var dirDialog by remember { mutableStateOf(false) }
 
     SectionCard("账号 · " + dlsiteStateLabel(state)) {
-        Text(
+        FieldHint(
             when (state) {
                 com.kiite.player.core.DlsiteLoginState.LOGGED_IN ->
                     "已登录：可读取成人向作品页、识别「已购买」，并同步已购列表。"
@@ -1782,8 +1716,6 @@ private fun DlsitePage(vm: MainViewModel, onLogin: () -> Unit) {
                 com.kiite.player.core.DlsiteLoginState.UNKNOWN ->
                     "无法确认登录态：需要联网验证，请检查网络后重试。"
             },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
             "检测到 " + dlsiteCookieCount() + " 个 Cookie" +
@@ -1812,12 +1744,10 @@ private fun DlsitePage(vm: MainViewModel, onLogin: () -> Unit) {
     }
 
     SectionCard("已购作品") {
-        Text(
+        FieldHint(
             "登录后点「同步已购作品」，会读取你的购买记录并自动与本机曲库比对，" +
                 "列出本机还没有的作品。点「下载」直接存到下载目录（默认 曲库根目录/DLsite），" +
                 "不用在网页里操作。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(Spacing.sm))
         if (state == com.kiite.player.core.DlsiteLoginState.LOGGED_IN) {
@@ -1901,11 +1831,9 @@ private fun DlsitePage(vm: MainViewModel, onLogin: () -> Unit) {
     }
 
     SectionCard("作品头图") {
-        Text(
+        FieldHint(
             "识别 DLsite 作品后会顺手把封面下载到本地。若有些作品显示的是 DLsite 站内那张宣传图、" +
                 "或者你想换成自己的图：点下面重新抓取，或在作品详情页点头图下方的「换头图」。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(Spacing.itemGap))
         TextButton(onClick = { vm.refreshDlsiteCovers() }) { Text("重新抓取全部头图") }
@@ -1913,11 +1841,9 @@ private fun DlsitePage(vm: MainViewModel, onLogin: () -> Unit) {
 
     SectionCard("下载路径") {
         val customDir = settings.downloadDir?.takeIf { it.isNotBlank() }
-        Text(
+        FieldHint(
             "应用内下载（DLsite）落在这里。默认放在曲库根目录下的 DLsite/，" +
                 "这样下完重新扫描就能直接播放；改到曲库外面也可以，但不会被自动扫描到。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(Spacing.itemGap))
         FieldLabel("当前下载目录")
@@ -1952,11 +1878,7 @@ private fun DlsitePage(vm: MainViewModel, onLogin: () -> Unit) {
             )
         }
         Spacer(Modifier.height(Spacing.itemGap))
-        Text(
-            "浏览器里下载的作品不受这里影响，仍由浏览器的下载目录决定。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        FieldHint("浏览器里下载的作品不受这里影响，仍由浏览器的下载目录决定。")
     }
 
     if (dirDialog) {
@@ -2045,11 +1967,7 @@ private fun DebugPage(vm: MainViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val lines by com.kiite.player.data.AppLog.lines.collectAsStateWithLifecycle()
     SectionCard("调试日志（" + lines.size + " 行）") {
-        Text(
-            "扫描、DLsite 识别、手动分级/标签等操作都会记到这里，重启后仍保留。出问题时点「复制全部」发给作者即可定位。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        FieldHint("扫描、DLsite 识别、手动分级/标签等操作都会记到这里，重启后仍保留。出问题时点「复制全部」发给作者即可定位。")
         Spacer(Modifier.height(Spacing.itemGap))
         Row {
             TextButton(onClick = {
@@ -2176,14 +2094,50 @@ private fun FieldLabel(text: String) {
     )
 }
 
-/** 卡片里的**说明文字**：统一 12sp + 灰色，别有的 14 有的 12。 */
+/**
+ * 卡片里的**说明文字**：统一 12sp + 灰色。
+ *
+ * 长说明默认压成一行，尾部给「展开」；点整行展开全文、再点收起。
+ * 设置长页以前一屏堆着 4–5 段 3–5 行灰字，扫读时像一堵墙；压成一行后
+ * 每个区块的主控件才是第一眼看到的东西，需要细则的人再点开。
+ */
 @Composable
 private fun FieldHint(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    val long = text.length > 34 || text.contains('\n')
+    var expanded by remember(text) { mutableStateOf(false) }
+    if (!long) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(asmrShape(Radius.xs))
+            .clickable { expanded = !expanded }
+            .padding(vertical = Spacing.xxs),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = if (expanded) Int.MAX_VALUE else 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.width(Spacing.sm))
+        Text(
+            if (expanded) "收起" else "展开",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            modifier = Modifier.padding(top = Spacing.xxs),
+        )
+    }
 }
 
 @Composable
@@ -2205,14 +2159,29 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 
 @Composable
 private fun LabeledSlider(
-    label: String,
+    title: String,
+    /** 当前值单独展示成主色胶囊，不再和标签混在同一行字符串里。 */
+    valueText: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     onChange: (Float) -> Unit,
 ) {
     // 滑块自带 48dp 热区，标签与轨道之间只留 4dp；块与块之间的呼吸由尾部的 12dp 给，
     // 不要改成「标签上留白」—— 那样连续三根滑块的节奏会一错一错。
-    FieldLabel(label)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        FieldLabel(title)
+        Spacer(Modifier.weight(1f))
+        Text(
+            valueText,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .clip(asmrShape(Radius.pill))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                .padding(horizontal = Spacing.sm, vertical = Spacing.xxs),
+        )
+    }
     Spacer(Modifier.height(Spacing.xs))
     AsmrSlider(
         value = value,

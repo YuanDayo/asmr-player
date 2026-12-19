@@ -699,6 +699,7 @@ private fun MainScaffold(vm: MainViewModel) {
                                         settingsLoginRequest = true
                                         tab = TAB_SETTINGS
                                     },
+                                    onOverlayChange = { libraryOverlay = it },
                                 )
                             }
                             TAB_LIBRARY -> LibraryScreen(vm, onOverlayChange = { libraryOverlay = it })

@@ -27,7 +27,9 @@ import kotlinx.coroutines.withContext
  * 2. 跳过透明像素、近黑近白、低饱和（灰封面给不出有意义的色相）；
  * 3. 按「饱和度² × 与中亮度的接近程度」加权平均 —— 纯按数量平均会被大面积背景色
  *    带跑（一个灰底插图会采出一片灰）；
- * 4. 采不到（灰阶封面）就返回 null，调用点退回皮肤主色，不要硬造一个颜色。
+ * 4. 采不到（灰阶封面）就返回 null，调用点退回皮肤主色，不要硬造一个颜色；
+ * 5. 饱和度 / 亮度都要限幅（见 [dominant]）：取色是「跟着封面换色」，不是把封面的
+ *    荧光色原样贴到按钮上。
  *
  * 结果进 LruCache（键 = 路径 + 修改时间），换封面 / 换曲都会自然失效。
  */
@@ -108,10 +110,14 @@ object CoverPalette {
         val b = bSum / weight
         android.graphics.Color.RGBToHSV(r.toInt(), g.toInt(), b.toInt(), hsv)
         if (hsv[1] < 0.06f) return null
-        // 抬到「能当强调色」的区间：太淡看不清，太亮在白底上糊掉
+        // 抬到「能当强调色」的区间：太淡看不清，太亮在白底上糊掉。
+        //
+        // 饱和度上限刻意收在 0.58（以前 0.92）：封面里的大面积亮粉/荧光绿直接拿来当
+        // 播放键底色，会在低饱和的梅子紫皮肤上像另一套配色；限幅后变成同色相的灰调，
+        // 进度条、播放键、玻璃光晕才和全局皮肤同调。亮度上限也压到 0.72，保证白字可读。
         val hue = hsv[0]
-        val sat = hsv[1].coerceAtLeast(0.42f).coerceAtMost(0.92f)
-        val value = hsv[2].coerceIn(0.46f, 0.80f)
+        val sat = hsv[1].coerceAtLeast(0.40f).coerceAtMost(0.58f)
+        val value = hsv[2].coerceIn(0.46f, 0.72f)
         return Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)))
     }
 }

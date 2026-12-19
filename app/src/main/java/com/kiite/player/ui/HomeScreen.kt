@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -109,6 +111,14 @@ fun HomeScreen(
     onOpenLibrary: () -> Unit = {},
     onOpenProfile: () -> Unit = onOpenSettings,
     onOpenDlsiteLogin: () -> Unit = onOpenSettings,
+    /**
+     * 首页二级页（历史 / 统计 / 已购作品）打开时上报整屏覆盖。
+     *
+     * 这些页面是整屏滚动内容：悬浮迷你条 + 导航胶囊压在上面会盖住统计柱图这类
+     * 「必须整块读完」的图表（截图里收听时段柱图被迷你条切掉一截）。打开期间
+     * 收起全局悬浮栏与顶栏，返回时原样恢复；和曲库作品详情 / WebView 同一套机制。
+     */
+    onOverlayChange: (Boolean) -> Unit = {},
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val scan by vm.scan.collectAsStateWithLifecycle()
@@ -123,6 +133,9 @@ fun HomeScreen(
     // 首页内的二级页（整屏盖上来，返回键回首页）：
     // 历史 / 统计 / 已购作品都属于「首页这一支」，不值得单独占一个底部标签。
     var subPage by remember { mutableStateOf<HomeSubPage?>(null) }
+    // 二级页是整屏内容：打开期间让全局悬浮栏 / 顶栏让位，避免迷你条压住统计图
+    LaunchedEffect(subPage) { onOverlayChange(subPage != null) }
+    DisposableEffect(Unit) { onDispose { onOverlayChange(false) } }
     // 「建议」换一批：只改本地种子重新洗牌，不写盘
     var suggestSeed by remember { mutableIntStateOf(0) }
 
@@ -1032,7 +1045,8 @@ private fun HomeStatCard(
 /**
  * 首页二级页的统一外壳：返回 + 标题 + 副标题，内容区自己滚。
  *
- * 顶栏用 LocalTopBarMetrics 让出状态栏高度（与首页首屏对齐），底部留给悬浮导航胶囊。
+ * 打开期间全局顶栏与悬浮底栏让位（见 HomeScreen 的 onOverlayChange），
+ * 这里只让出状态栏与系统导航条，整屏高度都留给内容。
  */
 @Composable
 private fun HomeSubPageScaffold(
@@ -1044,12 +1058,13 @@ private fun HomeSubPageScaffold(
     Column(
         Modifier
             .fillMaxSize()
+            .navigationBarsPadding()
             .background(MaterialTheme.colorScheme.background),
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(top = LocalTopBarMetrics.current.total + Spacing.sm, bottom = Spacing.sm)
+                .padding(top = LocalTopBarMetrics.current.safeTop + Spacing.md, bottom = Spacing.sm)
                 .padding(horizontal = Spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1476,12 +1491,13 @@ private fun PurchasesPage(vm: MainViewModel, onBack: () -> Unit, onOpenDlsiteLog
     Column(
         Modifier
             .fillMaxSize()
+            .navigationBarsPadding()
             .background(MaterialTheme.colorScheme.background),
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(top = LocalTopBarMetrics.current.total + Spacing.sm, bottom = Spacing.sm)
+                .padding(top = LocalTopBarMetrics.current.safeTop + Spacing.md, bottom = Spacing.sm)
                 .padding(horizontal = Spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
