@@ -86,14 +86,21 @@ class UpdateDownloader internal constructor(
         val url = info.apkUrl?.trim()
         val expected = UpdateCore.normalizeSha256(info.sha256)
         synchronized(lock) {
-            if (job?.isActive == true) return
+            val prev = job
+            // 真在跑（或正在校验）就忽略重复点击；已取消但还没收尾的旧任务允许重开，新任务会先 join 它
+            if (prev != null && prev.isActive && !prev.isCancelled) return
             generation++
             val gen = generation
             if ((requireHttps && !UpdateCore.isHttpsUrl(url)) || url.isNullOrBlank() || expected == null) {
                 _state.value = UpdateDownloadState.Failed(tag, NO_VERIFY_MESSAGE)
                 return
             }
-            job = scope.launch { runDownload(gen, tag, url!!, expected) }
+            job = scope.launch {
+                // 关键：等上一次被取消的下载彻底收尾（关闭输出流）再读 .part。
+                // 否则暂停后立刻继续，新旧两个 FileOutputStream 会同时写同一个文件，续传结果摘要对不上。
+                prev?.join()
+                runDownload(gen, tag, url!!, expected)
+            }
         }
     }
 
@@ -102,28 +109,23 @@ class UpdateDownloader internal constructor(
      * 校验阶段不可取消（已经在读盘算摘要，耗时很短）；其余状态调用无效果。
      */
     fun cancel() {
-        val toCancel: Job?
         synchronized(lock) {
             val cur = _state.value
             if (cur !is UpdateDownloadState.Downloading) return
             generation++
             _state.value = UpdateDownloadState.Paused(cur.tag, cur.bytes, cur.total)
-            toCancel = job
-            job = null
+            // 保留 job 引用到协程真正结束：start() 会 join 它，避免两个写入者交错写同一个 .part
+            job?.cancel()
         }
-        toCancel?.cancel()
     }
 
     /** 丢弃当前结果（例如用户切到别的版本重新检查时）。 */
     fun reset() {
-        val toCancel: Job?
         synchronized(lock) {
             generation++
-            toCancel = job
-            job = null
+            job?.cancel()
             _state.value = UpdateDownloadState.Idle
         }
-        toCancel?.cancel()
     }
 
     private suspend fun runDownload(gen: Int, tag: String, url: String, expected: String) {
