@@ -464,6 +464,7 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.size(HomeDim.goalRing), contentAlignment = Alignment.Center) {
+                            // 今日目标进度环：带 progress 的确定进度可视化，不是加载转圈
                             CircularProgressIndicator(
                                 progress = { (todayMinutes.toFloat() / goal).coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxSize(),

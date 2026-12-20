@@ -78,7 +78,6 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -155,6 +154,8 @@ import com.kiite.player.ui.components.PrimaryAction
 import com.kiite.player.ui.components.SecondaryAction
 import com.kiite.player.ui.components.TextAction
 import com.kiite.player.ui.components.EmptyState
+import com.kiite.player.ui.components.InlineLoading
+import com.kiite.player.ui.components.LoadingState
 import com.kiite.player.ui.components.ErrorState
 import com.kiite.player.ui.components.SectionHeader
 import com.kiite.player.ui.components.SheetAction
@@ -215,7 +216,6 @@ private object LibraryDim {
     val icon28 = 28.dp
     val icon40 = 40.dp
     val pad28 = 28.dp
-    val spinner14 = 14.dp
 
     /**
      * 头图高度按封面比例自适应时的高度上下限。
@@ -1123,27 +1123,18 @@ private fun ProjectList(
     // 已识别的作品数量变了就重建筛选项
     val q0 = vm.dlsiteCount
     if (all.isEmpty()) {
-        // 空态三分：扫描中 / 扫描完没找到，不让新用户在扫描期间误以为「没找到」
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            if (scanning) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator()
-                    Spacer(Modifier.height(Spacing.md))
-                    Text(
-                        "正在扫描曲库…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    scanProgress?.let { p ->
-                        Spacer(Modifier.height(Spacing.xs))
-                        Text(
-                            "已扫 " + p.dirsVisited + " 个目录 · 发现 " + p.tracks + " 首音频",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+        // 空态三分：扫描中（骨架屏）/ 扫描完没找到，不让新用户在扫描期间误以为「没找到」
+        if (scanning) {
+            val message = buildString {
+                append("正在扫描曲库…")
+                scanProgress?.let { p ->
+                    append("\n已扫 ").append(p.dirsVisited).append(" 个目录 · 发现 ")
+                        .append(p.tracks).append(" 首音频")
                 }
-            } else {
+            }
+            LoadingState(message = message, rows = 6)
+        } else {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(
                     Modifier.padding(LibraryDim.pad28),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -2027,18 +2018,13 @@ private fun ProjectList(
         if (searchTab == 2 && query.isNotBlank()) {
             item(key = "online-status") {
                 if (onlineSearchState.loading) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = Spacing.gap18, vertical = Spacing.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(Modifier.size(IconSize.xs), strokeWidth = Stroke.thin)
-                        Spacer(Modifier.width(Spacing.sm))
-                        Text(
-                            "正在搜索 DLsite…",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    InlineLoading(
+                        text = "正在搜索 DLsite…",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.gap18, vertical = Spacing.sm),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
                 } else if (!onlineSearchState.error.isNullOrBlank()) {
                     Text(
                         onlineSearchState.error!!,
@@ -2115,18 +2101,13 @@ private fun ProjectList(
         if (searchTab == 3 && query.isNotBlank()) {
             item(key = "asmr-status") {
                 if (asmrSearchState.loading && asmrSearchState.hits.isEmpty()) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = Spacing.gap18, vertical = Spacing.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(Modifier.size(IconSize.xs), strokeWidth = Stroke.thin)
-                        Spacer(Modifier.width(Spacing.sm))
-                        Text(
-                            "正在搜索 asmr.one…",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    InlineLoading(
+                        text = "正在搜索 asmr.one…",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.gap18, vertical = Spacing.sm),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
                 } else if (!asmrSearchState.error.isNullOrBlank()) {
                     Text(
                         asmrSearchState.error!!,
@@ -2249,18 +2230,13 @@ private fun ProjectList(
             }
             if (asmrSearchState.loading && asmrSearchState.hits.isNotEmpty()) {
                 item(key = "asmr-more-loading") {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = Spacing.gap18, vertical = Spacing.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(Modifier.size(LibraryDim.spinner14), strokeWidth = Stroke.thin)
-                        Spacer(Modifier.width(Spacing.sm))
-                        Text(
-                            "正在加载更多…",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    InlineLoading(
+                        text = "正在加载更多…",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.gap18, vertical = Spacing.sm),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
                 }
             }
         }

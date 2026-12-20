@@ -196,14 +196,12 @@ fun AsmrOnePickerScreen(
                 )
             }
 
-            // 真机防双触发（beta3~beta7 真机全失败、模拟器全通过；beta8 的 Toast 证明
+            // 真机防双触发（beta3~beta7 真机全失败、模拟器全通过；beta8 的提示证明
             // 事件已到达但结果停在 0——「+1 后又被 -1」）。这里改成：
             //  1) 绝对赋值 —— 勾/取消都写目标值而非取反，同一次点击两个回调同收也结果一致；
-            //  2) 同行 700ms 去抖 —— 双击回退 / 重复注入的第二次事件直接丢弃
-            //     （正常人双击间隔 200~500ms，700ms 能兜住；想反悔等 0.7s 再点即可）；
-            //  3) 明确 Toast —— 写清楚勾选/取消了什么、现在共几个，效果一目了然，
-            //     也方便远程诊断（截图里的 Toast 就是现场记录）。
-            val toastCtx = androidx.compose.ui.platform.LocalContext.current
+            //  2) 同行 400ms 去抖 —— 双击回退 / 重复注入的第二次事件直接丢弃
+            //     （正常人双击间隔 200~500ms，400ms 能兜住；想反悔稍等再点即可）；
+            //  3) 明确 Snackbar 提示 —— 写清楚勾选/取消了什么、现在共几个，效果一目了然。
             var lastToggleKey by remember { mutableStateOf<String?>(null) }
             var lastToggleAt by remember { mutableStateOf(0L) }
             fun toggleRow(rowKey: String, sources: Set<String>, target: Boolean, label: String) {
@@ -213,11 +211,7 @@ fun AsmrOnePickerScreen(
                 lastToggleAt = now
                 selected = if (target) selected + sources else selected - sources
                 val verb = if (target) "勾选 " else "取消 "
-                android.widget.Toast.makeText(
-                    toastCtx,
-                    verb + label + " · 共 " + selected.size + " 个",
-                    android.widget.Toast.LENGTH_SHORT,
-                ).show()
+                vm.say(verb + label + " · 共 " + selected.size + " 个")
             }
 
             LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
@@ -238,11 +232,7 @@ fun AsmrOnePickerScreen(
                                         role = androidx.compose.ui.semantics.Role.Checkbox,
                                         onValueChange = { check ->
                                             if (sources.isEmpty()) {
-                                                android.widget.Toast.makeText(
-                                                    toastCtx,
-                                                    "这个文件夹里没有可下载的文件",
-                                                    android.widget.Toast.LENGTH_SHORT,
-                                                ).show()
+                                                vm.say("这个文件夹里没有可下载的文件")
                                             } else {
                                                 toggleRow(
                                                     row.key,
@@ -312,11 +302,7 @@ fun AsmrOnePickerScreen(
                                     onValueChange = { check ->
                                         val src = node.source
                                         if (src == null) {
-                                            android.widget.Toast.makeText(
-                                                toastCtx,
-                                                "该文件没有可下载路径（数据缺失）",
-                                                android.widget.Toast.LENGTH_SHORT,
-                                            ).show()
+                                            vm.say("该文件没有可下载路径（数据缺失）")
                                         } else {
                                             toggleRow(row.key, setOf(src), check, node.displayName.ifEmpty { src })
                                         }

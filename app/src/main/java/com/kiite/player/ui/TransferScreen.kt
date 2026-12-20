@@ -22,7 +22,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -50,6 +49,7 @@ import com.kiite.player.transfer.TransferProtocol
 import com.kiite.player.transfer.TransferUiState
 import com.kiite.player.ui.components.AsmrFilterChip
 import com.kiite.player.ui.components.AsmrSwitch
+import com.kiite.player.ui.components.InlineLoading
 import com.kiite.player.ui.components.PrimaryAction
 import com.kiite.player.ui.components.SecondaryAction
 import com.kiite.player.ui.theme.IconSize
@@ -66,7 +66,6 @@ import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 /** 换机页私有尺寸：留在本文件顶部，避免在布局里散落裸 dp。 */
 private val SectionBarHeight = 13.dp
 private val ProgressBarHeight = 6.dp
-private val ScanSpinner = 22.dp
 private val CodeOneCh = 30.sp
 private val CodeTracking = 8.sp
 private val SectionTracking = 0.6.sp
@@ -173,11 +172,11 @@ fun TransferPage(vm: MainViewModel, settings: AppSettings) {
         is TransferUiState.SendingReady -> {
             if (s.code.isEmpty()) {
                 TransferSection("正在准备换机") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(ScanSpinner), strokeWidth = Stroke.thin)
-                        Spacer(Modifier.width(Spacing.md))
-                        Text("正在整理应用设置与本地文件…", style = MaterialTheme.typography.bodyMedium)
-                    }
+                    InlineLoading(
+                        text = "正在整理应用设置与本地文件…",
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
                 SecondaryAction("停止", onClick = { vm.cancelTransfer() }, modifier = Modifier.fillMaxWidth())
             } else {
@@ -355,10 +354,11 @@ private fun SendWaitingPanel(s: TransferUiState.SendingReady, onCancel: () -> Un
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(Spacing.lg))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            CircularProgressIndicator(Modifier.size(ScanSpinner), strokeWidth = Stroke.thin)
-            Text("等待新手机连接…", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        }
+        InlineLoading(
+            text = "等待新手机连接…",
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
         Spacer(Modifier.height(Spacing.md))
         SecondaryAction("停止等待", onClick = onCancel, modifier = Modifier.fillMaxWidth())
     }
@@ -472,11 +472,11 @@ private fun DiscoverPanel(
             SecondaryAction("换一台", onClick = onBack, modifier = Modifier.fillMaxWidth())
         } else {
             if (state.scanning) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(ScanSpinner), strokeWidth = Stroke.thin)
-                    Spacer(Modifier.width(Spacing.md))
-                    Text("正在查找附近正在等待的旧手机…", style = MaterialTheme.typography.bodyMedium)
-                }
+                InlineLoading(
+                    text = "正在查找附近正在等待的旧手机…",
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
             } else if (state.devices.isEmpty()) {
                 Text(
                     "没有发现旧手机。请确认旧手机已经点了「生成配对码，等待新手机连接」，并且两台手机连在同一 Wi-Fi / 热点，或 USB 网络共享已开启。",

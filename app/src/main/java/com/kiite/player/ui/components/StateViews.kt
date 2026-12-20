@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -40,6 +42,7 @@ import com.kiite.player.ui.theme.IconSize
 import com.kiite.player.ui.theme.Motion
 import com.kiite.player.ui.theme.Radius
 import com.kiite.player.ui.theme.Spacing
+import com.kiite.player.ui.theme.Stroke
 
 /**
  * StateViews 独有的控件尺寸。
@@ -180,6 +183,29 @@ fun LoadingState(
     }
 }
 
+/**
+ * 行内加载提示：小转圈 + 一行说明。
+ *
+ * 只用于嵌在列表项 / 面板里、几秒内结束的短操作（搜索中、等待连接、整理文件）；
+ * 整页 / 整块内容加载仍用 [LoadingState] 骨架屏，不要把转圈当成页面三态。
+ */
+@Composable
+fun InlineLoading(
+    text: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.bodyMedium,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(IconSize.xs),
+            strokeWidth = Stroke.thin,
+        )
+        Spacer(Modifier.width(Spacing.sm))
+        Text(text, style = style, color = color)
+    }
+}
+
 /** 单条骨架行：缩略块 + 两行文字块。 */
 @Composable
 private fun SkeletonRow(alpha: Float, wide: Boolean) {
@@ -245,5 +271,17 @@ private fun ErrorStatePreview() {
 private fun LoadingStatePreview() {
     AsmrTheme(themeMode = com.kiite.player.ui.theme.ThemeMode.LIGHT) {
         LoadingState(message = "正在扫描目录…", rows = 5)
+    }
+}
+
+@Preview(name = "行内加载", showBackground = true, backgroundColor = 0xFFFDFBF7, widthDp = 320)
+@Composable
+private fun InlineLoadingPreview() {
+    AsmrTheme(themeMode = com.kiite.player.ui.theme.ThemeMode.LIGHT) {
+        InlineLoading(
+            text = "正在搜索 asmr.one…",
+            modifier = Modifier.padding(Spacing.lg),
+            style = MaterialTheme.typography.labelMedium,
+        )
     }
 }

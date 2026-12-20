@@ -113,7 +113,6 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
@@ -189,6 +188,7 @@ import com.kiite.player.ui.components.AsmrSlider
 import com.kiite.player.ui.components.PrimaryAction
 import com.kiite.player.ui.components.TextAction
 import com.kiite.player.ui.components.EmptyState
+import com.kiite.player.ui.components.LoadingState
 import com.kiite.player.ui.components.TrackListItem
 import com.kiite.player.ui.theme.AccentFill
 import com.kiite.player.ui.theme.Containers
@@ -1206,9 +1206,7 @@ fun PlayerScreen(
                     )
                 }
                 script.loading -> {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
+                    LoadingState(message = "正在解析台本…", rows = 4)
                 }
                 script.parsed != null && !script.parsed!!.isEmpty -> {
                     // 台本区不再有常驻状态条与底部偏移面板，整块高度都留给台词本身

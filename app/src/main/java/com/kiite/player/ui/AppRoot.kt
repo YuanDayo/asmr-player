@@ -51,7 +51,6 @@ import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -104,6 +103,7 @@ import com.kiite.player.AppInfo
 import com.kiite.player.core.OnboardingTrigger
 import com.kiite.player.core.onboardingTrigger
 import com.kiite.player.ui.components.ThemeGlyph
+import com.kiite.player.ui.components.InlineLoading
 import com.kiite.player.ui.components.PrimaryAction
 import com.kiite.player.ui.components.SecondaryAction
 import com.kiite.player.ui.theme.ControlSize
@@ -709,14 +709,11 @@ private fun MainScaffold(vm: MainViewModel) {
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             busyTasks.forEach { (_, label) ->
-                                Row(
-                                    Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    CircularProgressIndicator(Modifier.size(Spacing.lg), strokeWidth = Spacing.xxs)
-                                    Spacer(Modifier.width(Spacing.md))
-                                    Text(label, style = MaterialTheme.typography.bodyMedium)
-                                }
+                                InlineLoading(
+                                    text = label,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
                             }
                             if (busyTasks.containsKey("scan")) {
                                 scanProgress?.let { p ->
