@@ -98,6 +98,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -267,6 +268,8 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
     val manualLinks by vm.manualLinks.collectAsStateWithLifecycle()
     val currentTrack by vm.currentTrack.collectAsStateWithLifecycle()
     var showRootPicker by remember { mutableStateOf(false) }
+    // 曲库筛选条件放在页面层：窄屏进作品详情时列表会离开组合，筛选不能跟着丢
+    val libraryFilters = remember { LibraryFilterState() }
     // 搜索框默认收起：多数时候不用搜索，收起后音频列表整体上移
     var searchOpen by remember { mutableStateOf(false) }
     // 独立搜索页：点顶栏放大镜进入一整页搜索（搜索框 + 历史 + 命中结果），
@@ -460,6 +463,7 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
                         onOpen = { vm.selectProject(it) },
                         showSearch = searchOpen,
                         listState = listState,
+                        filters = libraryFilters,
                         compact = true,
                         onChangeRoot = { showRootPicker = true },
                         reportOpen = scriptReportOpen,
@@ -556,6 +560,7 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
                                 onOpen = { vm.selectProject(it) },
                                 showSearch = searchOpen,
                                 listState = listState,
+                                filters = libraryFilters,
                                 // 大标题块：ProjectList 把它当列表第一项塞进滚动容器
                                 header = {
                                     RootHeader(
@@ -875,6 +880,29 @@ private fun SearchHistoryRow(
     }
 }
 
+/**
+ * 曲库列表的筛选条件（搜索词 / 台本 / 分级 / 社团 / 标签 / 声优 / 自定义标签 / 系列 / 只看收藏）。
+ *
+ * 由 [LibraryContent] 持有，而不是放在 [ProjectList] 内部：窄屏进作品详情时
+ * AnimatedContent 会把列表换下组合，放在列表里的筛选状态会在返回时整组重置
+ * （筛过的作品全回来了，滚动位置指向的也是另一批卡片）。
+ * 页面层持有后，进详情、进二级页、播放页盖上来再返回，筛选与列表位置都能原样恢复。
+ *
+ * 宽屏左右分栏共用同一份；独立搜索页用的是自己的一份（缺省值），不串条件。
+ */
+@Stable
+internal class LibraryFilterState {
+    val query = mutableStateOf("")
+    val scriptFilter = mutableIntStateOf(0)
+    val ratingFilter = mutableIntStateOf(0)
+    val circleFilter = mutableStateOf<String?>(null)
+    val tagFilter = mutableStateOf<String?>(null)
+    val vaFilter = mutableStateOf<String?>(null)
+    val customTagFilter = mutableStateOf<String?>(null)
+    val seriesFilter = mutableStateOf<String?>(null)
+    val favoriteOnly = mutableStateOf(false)
+}
+
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun ProjectList(
@@ -909,6 +937,11 @@ private fun ProjectList(
     initialSourceTab: Int = 0,
     /** 由外层持有，便于「上滑收起顶部 / 回到顶部」。 */
     listState: LazyListState,
+    /**
+     * 筛选条件。由 [LibraryContent] 传同一个实例进来，列表因进详情等离开组合再回来时条件不丢；
+     * 缺省自己新建一份（独立搜索页用）。
+     */
+    filters: LibraryFilterState = remember { LibraryFilterState() },
     /** 空态下「重新选择文件夹」的入口。 */
     onChangeRoot: () -> Unit,
     /** 台本匹配报告的开关（状态在外层：曲库顶栏与筛选弹窗都能打开）。 */
@@ -939,21 +972,23 @@ private fun ProjectList(
     // 最近播放 / 最常播放排序需要历史记录
     val history by vm.history.collectAsStateWithLifecycle()
     val all = scan?.projects ?: emptyList()
-    var query by remember { mutableStateOf("") }
+    // 筛选状态委托给页级持有者（见 LibraryFilterState 注释）：本函数内继续用普通变量读写，
+    // 进详情再返回时条件不变，列表也不必重扫一遍筛选项。
+    var query by filters.query
     // 筛选拆成两个：台本（有/无）+ 年龄限制（成人/全年龄），各自二级弹窗
-    var scriptFilter by remember { mutableStateOf(0) }
-    var ratingFilter by remember { mutableStateOf(0) }
+    var scriptFilter by filters.scriptFilter
+    var ratingFilter by filters.ratingFilter
     var scriptSheet by remember { mutableStateOf(false) }
     var ratingSheet by remember { mutableStateOf(false) }
     var batch by remember { mutableStateOf(false) }
-    var circleFilter by remember { mutableStateOf<String?>(null) }
-    var tagFilter by remember { mutableStateOf<String?>(null) }
-    var vaFilter by remember { mutableStateOf<String?>(null) }
-    var customTagFilter by remember { mutableStateOf<String?>(null) }
+    var circleFilter by filters.circleFilter
+    var tagFilter by filters.tagFilter
+    var vaFilter by filters.vaFilter
+    var customTagFilter by filters.customTagFilter
     // 系列筛选：按 WorkMeta.series（组曲名）过滤
-    var seriesFilter by remember { mutableStateOf<String?>(null) }
+    var seriesFilter by filters.seriesFilter
     // 只看收藏
-    var favoriteOnly by remember { mutableStateOf(false) }
+    var favoriteOnly by filters.favoriteOnly
     // 智能收藏：把「关键词 + 标签 + 收藏 + 分级」存成命名集合，一键整体应用
     val smartCollections by vm.smartCollections.collectAsStateWithLifecycle()
     // DLsite：已购列表（标记在线结果是否已购）与在线搜索状态（第三个搜索标签页）

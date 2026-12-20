@@ -609,6 +609,9 @@ fun PlayerScreen(
             .toSet()
     }
     if (current == null) {
+        // 播放页开着却没有曲目（队列被清空 / 文件失效 / 进程重建时队列还没恢复完）：
+        // 这一层在 AppRoot 看来仍是「播放页打开」，全局返回被关着；不在这里兜底的话返回键会失灵。
+        androidx.activity.compose.BackHandler(enabled = true) { onExit() }
         EmptyState(
             title = "还没有在播放的音频",
             description = "到曲库挑一部作品，点任意一集开始播放。",
@@ -3877,6 +3880,9 @@ private fun fmtMs(ms: Long): String {
  */
 @Composable
 private fun VideoPlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
+    // 系统返回：视频播放页是盖在主页上的一层，返回 = 收起这一层。
+    // 以前这里没注册，而 AppRoot 的全局返回在播放页打开时是关闭的，按返回会直接把 Activity 退到后台。
+    androidx.activity.compose.BackHandler(enabled = true) { onExit() }
     val ui by vm.player.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val track by vm.currentTrack.collectAsStateWithLifecycle()
