@@ -2188,6 +2188,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess { c ->
                     playback.attach(c)
                     playback.applyPlayMode(playback.playMode.value)
+                    // 若后台播放服务还活着（界面被重建 / 从通知回来）：把「正在播放」还原到界面。
+                    // 放在 restoreQueueIfNeeded 之前：服务里已有队列时它记下当前曲目，
+                    // 后面的 restoreQueueIfNeeded 看到 mediaItemCount > 0 会直接跳过，不会重复播报一次换曲。
+                    playback.restoreFromController(c)
                     playback.restoreQueueIfNeeded()
                 }
                 .onFailure { say("播放服务连接失败：${it.message}") }
@@ -2312,13 +2316,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         // 若后台播放服务还活着，重连后把「正在播放」的状态还原到界面
-        viewModelScope.launch {
-            runCatching {
-                val c = connection.connect()
-                playback.attach(c)
-                playback.restoreFromController(c)
-            }
-        }
+        // （已在上面同一次 connect 里完成；以前这里另起一个 collect 再连一次，
+        //  两个协程同时建 MediaController，监听会挂两份）。
         // asmr.one 下载：控制器在应用级作用域里跑，这里只做「提示 + 完成后重扫」
         viewModelScope.launch {
             asmrBox.events.collect { say(it) }
