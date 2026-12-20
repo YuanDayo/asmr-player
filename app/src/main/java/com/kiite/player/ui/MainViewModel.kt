@@ -1821,6 +1821,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 队列拖拽排序：把某首上移/下移一位（delta = ±1），按路径定位。 */
     fun queueMove(path: String, delta: Int): Boolean = playback.queueMove(path, delta)
 
+    /** 跟手拖拽排序：把 [path] 移到队列下标 [to]。 */
+    fun queueMoveTo(path: String, to: Int): Boolean = playback.queueMoveTo(path, to)
+
     /** 往播放队列末尾加一首。 */
     fun queueAdd(track: TrackEntry) = playback.queueAdd(track)
 

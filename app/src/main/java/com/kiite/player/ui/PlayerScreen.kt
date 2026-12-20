@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.DraggableState
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.DragInteraction
@@ -148,7 +149,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -268,6 +271,10 @@ private object PlayerDim {
     val barCover = 36.dp
     /** 卡片上沿的过渡带高度：封面在这段距离里渐变进卡片色，避免出现一条硬边。 */
     val seamFade = 112.dp
+    /** 队列拖拽排序：拖拽卡片中心进入列表上/下边缘这么宽的带子就开始自动滚动。 */
+    val playlistDragEdge = 56.dp
+    /** 队列拖拽排序：边缘自动滚动的最快速度（每帧像素；约等于每秒 420dp）。 */
+    val playlistDragMaxStep = 7.dp
 }
 
 
@@ -1195,7 +1202,7 @@ fun PlayerScreen(
                         autoScroll = settings.playlistAutoScroll,
                         onPick = { vm.playFromPlaylist(it) },
                         onRemove = { vm.queueRemove(it) },
-                        onMove = { path, delta -> vm.queueMove(path, delta) },
+                        onMoveTo = { path, to -> vm.queueMoveTo(path, to) },
                     )
                 }
                 script.loading -> {
@@ -4132,7 +4139,7 @@ private fun VideoPlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
                             autoScroll = true,
                             onPick = { vm.playFromPlaylist(it) },
                             onRemove = { vm.queueRemove(it) },
-                            onMove = { path, delta -> vm.queueMove(path, delta) },
+                            onMoveTo = { path, to -> vm.queueMoveTo(path, to) },
                         )
                     }
                 }
@@ -4397,10 +4404,10 @@ private fun PlaylistPanel(
     /** 传了就在每行右侧显示「移除」按钮。 */
     onRemove: ((Int) -> Unit)? = null,
     /**
-     * 传了就在行首显示拖拽把手（路径, ±1），用于调整播放顺序。
+     * 传了就在行首显示拖拽把手（路径, 目标下标），用于跟手拖动排序。
      * 传 null 时行首仍显示序号（只在不需要排序的场景，例如只读列表）。
      */
-    onMove: ((String, Int) -> Boolean)? = null,
+    onMoveTo: ((String, Int) -> Boolean)? = null,
 ) {
     if (playlist.isEmpty()) {
         EmptyState(title = "播放列表为空", description = "从曲库长按曲目，选「加入播放列表」")
@@ -4408,10 +4415,78 @@ private fun PlaylistPanel(
     }
     val index = playlist.indexOfFirst { it.path == currentPath }
     val listState = rememberLazyListState()
-    // 正在拖的是哪一行：用来给该行加抬升阴影（拖拽中它浮在其它行之上）
+    // 正在拖的是哪一行 / 它当前在第几格。重排逐格提交，下标由这里自己记：
+    // 不依赖 playlist 重组后的新下标（一次触摸事件可能早于重组到达，用旧值会来回抖）。
     var draggingPath by remember { mutableStateOf<String?>(null) }
+    var dragIndex by remember { mutableIntStateOf(-1) }
+    // 拖动中的额外位移（相对当前槽位，向下为正），画在 graphicsLayer.translationY 上。
+    // 每跨过半行就把槽位换到相邻格并扣掉一行，卡片视觉上一直停在手指下面。
+    val dragOffset = remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    // 量不到行高时的兜底（正常用列表实测的 item 高度）
+    val fallbackRowPx = with(density) { (TouchTarget.row + Spacing.xxs * 2).toPx() }
+    val edgeZonePx = with(density) { PlayerDim.playlistDragEdge.toPx() }
+    val maxStepPx = with(density) { PlayerDim.playlistDragMaxStep.toPx() }
+    // 拖动回调 / 自动滚动协程里读到的必须是最新队列与回调，不能用组合时捕获的旧值
+    val playlistNow by rememberUpdatedState(playlist)
+    val onMoveNow by rememberUpdatedState(onMoveTo)
+
+    // 把累计位移换成「应移到第几格 + 剩余偏移」并提交；手指拖动与边缘自动滚动共用。
+    // 换位失败（队列已变 / 播放器未连上）时把位移收回半个槽位内，下一次位移再重试。
+    fun settle(path: String, rawOffset: Float) {
+        val list = playlistNow
+        if (list.isEmpty()) {
+            dragOffset.floatValue = 0f
+            return
+        }
+        val cur = dragIndex.coerceIn(0, list.size - 1)
+        val rowPx = listState.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.key == path }?.size?.toFloat()
+            ?.takeIf { it > 0f } ?: fallbackRowPx
+        val (target, rest) = com.kiite.player.core.QueueDragMath.consumeSlots(rawOffset, rowPx, cur, list.size)
+        if (target == cur) {
+            dragOffset.floatValue = rest
+        } else if (onMoveNow?.invoke(path, target) == true) {
+            dragIndex = target
+            dragOffset.floatValue = rest
+        } else {
+            dragOffset.floatValue = rawOffset.coerceIn(-rowPx / 2f, rowPx / 2f)
+        }
+    }
+
+    // 拖到上/下边缘时自动滚动：每帧按卡片中心离边缘的距离算速度；滚了多少就把拖拽位移补多少
+    // （内容往上滚 = 卡片相对手指往下走），越过半行照样换位，卡片始终跟着手指。
+    LaunchedEffect(draggingPath != null) {
+        if (draggingPath == null) return@LaunchedEffect
+        while (true) {
+            val path = draggingPath ?: break
+            val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == path }
+            if (info != null && onMoveNow != null) {
+                val li = listState.layoutInfo
+                val rowPx = info.size.toFloat().takeIf { it > 0f } ?: fallbackRowPx
+                val centerY = info.offset + dragOffset.floatValue + rowPx / 2f
+                val step = com.kiite.player.core.QueueDragMath.edgeScrollSpeed(
+                    pointerY = centerY,
+                    viewportStart = li.viewportStartOffset.toFloat(),
+                    viewportEnd = li.viewportEndOffset.toFloat(),
+                    edgeZonePx = edgeZonePx,
+                    maxStepPx = maxStepPx,
+                )
+                if (step != 0f) {
+                    val consumed = listState.scrollBy(step)
+                    if (consumed != 0f) {
+                        dragOffset.floatValue += consumed
+                        settle(path, dragOffset.floatValue)
+                    }
+                }
+            }
+            withFrameNanos { }
+        }
+    }
+
+    // 自动滚到当前曲目：拖拽排序期间让位给手指（重排会改 index，不拦住会把列表抢走）
     LaunchedEffect(index, autoScroll) {
-        if (autoScroll && index >= 0) listState.animateScrollToItem(index)
+        if (autoScroll && index >= 0 && draggingPath == null) listState.animateScrollToItem(index)
     }
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
         itemsIndexed(playlist, key = { _, t -> t.path }) { i, t ->
@@ -4423,12 +4498,26 @@ private fun PlaylistPanel(
                 title = t.baseName,
                 subtitle = ext + " · " + (if (t.hasScript) "有台本" else "无台本"),
                 active = active,
-                leadingIcon = if (onMove != null) {
+                leadingIcon = if (onMoveTo != null) {
                     {
                         QueueDragHandle(
-                            onUp = { onMove(t.path, -1) },
-                            onDown = { onMove(t.path, 1) },
-                            onDraggingChange = { on -> draggingPath = if (on) t.path else null },
+                            onStart = {
+                                draggingPath = t.path
+                                dragIndex = playlist.indexOfFirst { it.path == t.path }
+                                dragOffset.floatValue = 0f
+                            },
+                            onDelta = { delta ->
+                                val path = draggingPath
+                                if (path != null) {
+                                    dragOffset.floatValue += delta
+                                    settle(path, dragOffset.floatValue)
+                                }
+                            },
+                            onStop = {
+                                draggingPath = null
+                                dragIndex = -1
+                                dragOffset.floatValue = 0f
+                            },
                         )
                     }
                 } else {
@@ -4458,10 +4547,24 @@ private fun PlaylistPanel(
                 modifier = Modifier
                     .padding(horizontal = Spacing.md, vertical = Spacing.xxs)
                     // 重排时整行平滑让位，不做瞬间跳位
-                    .animateItem()
+                    // 拖拽中的行不挂 animateItem：位置由拖拽位移逐帧控制（槽位换位是瞬时的，
+                    // 位移同时扣掉一行来抵消）；其它行继续靠 animateItem 平滑让位
+                    .then(if (dragging) Modifier else Modifier.animateItem())
                     // 拖拽中的行抬起来盖住相邻行（只有它自己有阴影 + 置顶）
                     .zIndex(if (dragging) 1f else 0f)
-                    .then(if (dragging) Modifier.shadow(Elevation.raised, shape) else Modifier),
+                    .then(
+                        if (dragging) {
+                            Modifier
+                                .graphicsLayer {
+                                    translationY = dragOffset.floatValue
+                                    scaleX = 1.02f
+                                    scaleY = 1.02f
+                                }
+                                .shadow(Elevation.raised, shape)
+                        } else {
+                            Modifier
+                        },
+                    ),
             )
         }
     }
@@ -4470,21 +4573,21 @@ private fun PlaylistPanel(
 /**
  * 队列行首的拖拽把手。
  *
- * 用固定步长（一行高度）而不是跟手 1:1 位移：行本身是 LazyColumn 的一项，
- * 想做出「拖着走」需要自己算每一项的位置并在滚动中追赶，代价大且容易抖。
- * 这里改成「按住上下拖 → 每越过半行换一位」，重排靠 `animateItem()` 平滑过渡，
- * 手感接近 iOS 的编辑列表，代码量却只有一个手势 + 计数器。
+ * 按住上下拖 → 这一行跟着手指走（位移由 [PlaylistPanel] 画在行的 graphicsLayer 上），
+ * 每越过半行提交一次换位；拖到列表上/下边缘时由外层自动滚动。
+ * 这里只把纵向手势位移报出去（拖动中手指滑出把手范围仍继续收到事件），松手通知外层收尾；
+ * 点行本身仍走 TrackListItem 的 onClick，不会误触排序。
  */
 @Composable
 private fun QueueDragHandle(
-    onUp: () -> Boolean,
-    onDown: () -> Boolean,
-    onDraggingChange: (Boolean) -> Unit,
+    onStart: () -> Unit,
+    onDelta: (Float) -> Unit,
+    onStop: () -> Unit,
 ) {
-    val stepPx = with(LocalDensity.current) { (TouchTarget.row + Spacing.xxs * 2).toPx() }
-    // 阈值取半行多一点：太灵敏会在手指哆嗦时来回换位
-    val threshold = stepPx * 0.55f
-    var acc by remember { mutableFloatStateOf(0f) }
+    // draggable 的 state 只建一次：回调走 rememberUpdatedState，避免闭包捕获旧的队列/回调
+    val onStartNow by rememberUpdatedState(onStart)
+    val onDeltaNow by rememberUpdatedState(onDelta)
+    val onStopNow by rememberUpdatedState(onStop)
     Icon(
         Icons.Default.DragHandle,
         contentDescription = "按住上下拖动，调整播放顺序",
@@ -4493,32 +4596,9 @@ private fun QueueDragHandle(
             .size(TouchTarget.min)
             .draggable(
                 orientation = Orientation.Vertical,
-                state = rememberDraggableState { delta ->
-                    acc += delta
-                    // 一次事件可能跨越多行：逐行换位，换完用剩余位移继续判断
-                    while (acc >= threshold) {
-                        if (!onDown()) {
-                            acc = 0f
-                            break
-                        }
-                        acc -= stepPx
-                    }
-                    while (acc <= -threshold) {
-                        if (!onUp()) {
-                            acc = 0f
-                            break
-                        }
-                        acc += stepPx
-                    }
-                },
-                onDragStarted = {
-                    acc = 0f
-                    onDraggingChange(true)
-                },
-                onDragStopped = {
-                    acc = 0f
-                    onDraggingChange(false)
-                },
+                state = rememberDraggableState { delta -> onDeltaNow(delta) },
+                onDragStarted = { onStartNow() },
+                onDragStopped = { onStopNow() },
             ),
     )
 }

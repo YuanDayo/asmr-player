@@ -543,8 +543,22 @@ class PlaybackController(
         if (delta == 0) return false
         val from = (0 until c.mediaItemCount).indexOfFirst { c.getMediaItemAt(it).mediaId == path }
         if (from < 0) return false
-        val to = from + delta
-        if (to < 0 || to >= c.mediaItemCount) return false
+        return queueMoveTo(path, from + delta)
+    }
+
+    /**
+     * 跟手拖拽排序：把 [path] 这一首直接移到队列下标 [to]（0 起，含当前播放项）。
+     *
+     * 按路径定位源位置而不是拿调用方手里的下标：拖动中的重排是逐次提交的，
+     * 行内捕获的旧下标可能已经过期。目标下标越界、源就是目标、或还没连上播放器时返回 false，
+     * 调用方据此把拖拽位移收回来。
+     */
+    fun queueMoveTo(path: String, to: Int): Boolean {
+        val c = controller ?: return false
+        val count = c.mediaItemCount
+        if (to < 0 || to >= count) return false
+        val from = (0 until count).indexOfFirst { c.getMediaItemAt(it).mediaId == path }
+        if (from < 0 || from == to) return false
         c.moveMediaItem(from, to)
         _queueVersion.value++
         onQueueChanged()
