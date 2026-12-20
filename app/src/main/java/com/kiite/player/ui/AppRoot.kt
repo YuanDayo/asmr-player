@@ -496,47 +496,28 @@ private fun MainScaffold(vm: MainViewModel) {
     val scanProgress by vm.scanProgress.collectAsStateWithLifecycle()
     val coverPath by vm.currentCover.collectAsStateWithLifecycle()
 
-    // 发现新版本的提示弹窗（1.5.5 之前只有状态没有界面，导致「检查更新」毫无反应）
+    // 发现新版本的提示弹窗（AppDialog + 三件套按钮；应用内下载 / SHA-256 校验 / 安装前结果展示）
     val updateCtx = LocalContext.current
     val updateInfo by vm.update.collectAsStateWithLifecycle()
+    val updateDownload by vm.updateDownload.collectAsStateWithLifecycle()
     updateInfo?.let { info ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { vm.dismissUpdate() },
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = asmrShape(Radius.xl),
-            title = { Text("发现新版本 " + info.tag) },
-            text = {
-                androidx.compose.foundation.layout.Column {
-                    Text(
-                        info.notes.ifBlank { "有新版本可用，建议更新。" },
-                        style = MaterialTheme.typography.bodySmall,
+        UpdateDialog(
+            info = info,
+            download = updateDownload,
+            onDismiss = { vm.dismissUpdate() },
+            onDownload = { vm.startUpdateDownload() },
+            onPause = { vm.pauseUpdateDownload() },
+            onInstall = { vm.installUpdate() },
+            onOpenBrowser = { target ->
+                runCatching {
+                    updateCtx.startActivity(
+                        android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse(target),
+                        ),
                     )
-                    if (info.prerelease) {
-                        Text(
-                            "这是测试版",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.tertiary,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                // 能拿到真实 Release 资产直链就直接下 APK，否则退回 Release 页面
-                val target = info.apkUrl ?: info.url
-                androidx.compose.material3.TextButton(onClick = {
-                    runCatching {
-                        updateCtx.startActivity(
-                            android.content.Intent(
-                                android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse(target),
-                            ),
-                        )
-                    }.onFailure { vm.say("无法打开浏览器：" + target) }
-                    vm.dismissUpdate()
-                }) { Text(if (info.apkUrl != null) "下载 APK" else "前往下载") }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { vm.dismissUpdate() }) { Text("稍后") }
+                }.onFailure { vm.say("无法打开浏览器：" + target) }
+                vm.dismissUpdate()
             },
         )
     }

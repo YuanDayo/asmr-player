@@ -20,6 +20,11 @@ import com.kiite.player.domain.AsmrOneController
 import com.kiite.player.domain.AsmrOneDownloads
 import com.kiite.player.domain.DlsiteDownloader
 import com.kiite.player.domain.DlsiteDownloads
+import com.kiite.player.core.SizeFormat
+import com.kiite.player.update.UpdateCore
+import com.kiite.player.update.UpdateDownloadState
+import com.kiite.player.update.UpdateDownloader
+import com.kiite.player.update.UpdateDownloads
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,18 +50,20 @@ class DownloadService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var asmr: AsmrOneController
     private lateinit var dlsite: DlsiteDownloader
+    private lateinit var update: UpdateDownloader
 
     override fun onCreate() {
         super.onCreate()
         createChannel()
         asmr = AsmrOneDownloads.get(application)
         dlsite = DlsiteDownloads.get(application)
+        update = UpdateDownloads.get(application)
         // 必须 5 秒内 startForeground，先用「准备中」占位
         runCatching {
             ServiceCompat.startForeground(
                 this,
                 NOTIF_ID,
-                buildNotification(null, null),
+                buildNotification(null, null, null),
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
                 } else {
@@ -65,16 +72,17 @@ class DownloadService : Service() {
             )
         }
         scope.launch {
-            combine(asmr.state, dlsite.state) { a, d -> a to d }.collect { (a, d) ->
-                if (a == null && d == null) {
+            combine(asmr.state, dlsite.state, update.state) { a, d, u -> Triple(a, d, u) }.collect { (a, d, u) ->
+                val um = updateModel(u)
+                if (a == null && d == null && um == null) {
                     // 没有下载在跑（例如下载在服务起来前就结束了）：别留个空占位通知
                     runCatching { NotificationManagerCompat.from(this@DownloadService).cancel(NOTIF_ID) }
                     stopSelfSafely()
                     return@collect
                 }
-                notify(buildNotification(a, d))
-                if (a?.running != true && d?.running != true) {
-                    // 结果通知留在通知栏，但不再占据前台
+                notify(buildNotification(a, d, um))
+                // 结果通知留在通知栏，但不再占据前台
+                if (a?.running != true && d?.running != true && um?.running != true) {
                     ServiceCompat.stopForeground(this@DownloadService, ServiceCompat.STOP_FOREGROUND_DETACH)
                     stopSelf()
                 }
@@ -86,6 +94,7 @@ class DownloadService : Service() {
         if (intent?.action == ACTION_CANCEL) {
             when (intent.getStringExtra(EXTRA_KIND)) {
                 KIND_DLSITE -> dlsite.cancel()
+                KIND_UPDATE -> update.cancel()
                 else -> asmr.cancel()
             }
         }
@@ -186,9 +195,51 @@ class DownloadService : Service() {
         running = st.running,
     )
 
+    /** 应用更新：下载中/校验中占前台；校验通过后留一条「点击安装」结果通知；暂停/失败不占通知。 */
+    private fun updateModel(st: UpdateDownloadState): Model? = when (st) {
+        is UpdateDownloadState.Downloading -> {
+            val pct = if (st.total > 0L) (UpdateCore.progressFraction(st.bytes, st.total) * 100f).toInt() else null
+            val line = buildString {
+                append("正在下载")
+                if (pct != null) append(" · ").append(pct).append("%")
+                val sp = UpdateCore.speedText(st.bytesPerSec)
+                if (sp.isNotBlank()) append(" · ").append(sp)
+            }
+            Model(
+                kind = KIND_UPDATE,
+                title = "应用更新 " + st.tag,
+                line = line,
+                detail = "已下载 " + SizeFormat.text(st.bytes) + " / " + SizeFormat.text(st.total),
+                subText = null,
+                percent = pct,
+                running = true,
+            )
+        }
+        is UpdateDownloadState.Verifying -> Model(
+            kind = KIND_UPDATE,
+            title = "应用更新 " + st.tag,
+            line = "下载完成，正在校验 SHA-256…",
+            detail = "校验通过前不会安装",
+            subText = null,
+            percent = null,
+            running = true,
+        )
+        is UpdateDownloadState.Verified -> Model(
+            kind = KIND_UPDATE,
+            title = "应用更新 " + st.tag,
+            line = "已通过 SHA-256 校验 · 点击回到应用安装",
+            detail = "安装包 " + SizeFormat.text(st.sizeBytes),
+            subText = null,
+            percent = null,
+            running = false,
+        )
+        else -> null
+    }
+
     private fun buildNotification(
         a: AsmrOneController.DownloadState?,
         d: DlsiteDownloader.State?,
+        u: Model?,
     ): Notification {
         val open = PendingIntent.getActivity(
             this,
@@ -208,7 +259,7 @@ class DownloadService : Service() {
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
 
-        val models = listOfNotNull(a?.let { asmrModel(it) }, d?.let { dlsiteModel(it) })
+        val models = listOfNotNull(a?.let { asmrModel(it) }, d?.let { dlsiteModel(it) }, u)
         if (models.isEmpty()) {
             return b.setContentTitle("下载")
                 .setContentText("正在连接…")
@@ -237,7 +288,11 @@ class DownloadService : Service() {
             // 两个同时跑时按钮要能区分，否则两个「取消」不知道该停哪个
             running.forEach { m ->
                 val label = if (running.size > 1) {
-                    if (m.kind == KIND_DLSITE) "取消 DLsite" else "取消 asmr.one"
+                    when (m.kind) {
+                        KIND_DLSITE -> "取消 DLsite"
+                        KIND_UPDATE -> "取消更新"
+                        else -> "取消 asmr.one"
+                    }
                 } else {
                     "取消"
                 }
@@ -256,7 +311,13 @@ class DownloadService : Service() {
 
     private fun cancelIntent(kind: String): PendingIntent = PendingIntent.getBroadcast(
         this,
-        if (kind == KIND_DLSITE) 2 else 1,
+        // requestCode 必须按类型区分：PendingIntent 匹配不看 extras，
+        // 复用同一个 requestCode 时后一个「取消」会把先前按钮的 kind 覆盖掉
+        when (kind) {
+            KIND_DLSITE -> 2
+            KIND_UPDATE -> 3
+            else -> 1
+        },
         // 显式指定接收器：Android 8+ 对清单注册的隐式广播有拦截，显式最稳
         Intent(this, DownloadCancelReceiver::class.java)
             .setAction(ACTION_CANCEL)
@@ -271,6 +332,7 @@ class DownloadService : Service() {
         const val EXTRA_KIND = "com.kiite.player.download.KIND"
         const val KIND_ASMR = "asmr"
         const val KIND_DLSITE = "dlsite"
+        const val KIND_UPDATE = "update"
 
         /** 开始下载：把服务拉成前台（通知栏立刻出现进度）。两种下载共用这个服务。 */
         fun start(ctx: Context) {
@@ -291,6 +353,7 @@ class DownloadCancelReceiver : BroadcastReceiver() {
         val app = context.applicationContext as android.app.Application
         when (intent.getStringExtra(DownloadService.EXTRA_KIND)) {
             DownloadService.KIND_DLSITE -> DlsiteDownloads.get(app).cancel()
+            DownloadService.KIND_UPDATE -> UpdateDownloads.get(app).cancel()
             else -> AsmrOneDownloads.get(app).cancel()
         }
     }

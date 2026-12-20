@@ -1623,6 +1623,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _update = MutableStateFlow<com.kiite.player.data.UpdateInfo?>(null)
     val update: StateFlow<com.kiite.player.data.UpdateInfo?> = _update.asStateFlow()
 
+    /** 应用内更新下载器是应用级单例（DownloadService 也在用），这里只做转发与提示。 */
+    private val updateDownloader = com.kiite.player.update.UpdateDownloads.get(getApplication())
+    val updateDownload: StateFlow<com.kiite.player.update.UpdateDownloadState> = updateDownloader.state
+
+    /** 最近一次发现的新版本；弹窗被「稍后」关掉后，下载完成仍能凭它把安装提示弹回来。 */
+    private var updateCandidate: com.kiite.player.data.UpdateInfo? = null
+
     fun checkUpdate() {
         viewModelScope.launch {
             setBusy("update", "正在检查更新…")
@@ -1633,12 +1640,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             when {
                 result.error != null -> say("检查更新失败：" + result.error)
                 result.info == null -> say("已是最新版本 v" + com.kiite.player.AppInfo.VERSION_NAME)
-                else -> _update.value = result.info
+                else -> {
+                    val info = result.info
+                    updateCandidate = info
+                    // 换了目标版本：上一次的下载/校验结果不再适用
+                    val cur = updateDownloader.state.value
+                    if (cur.tagOrNull != null && cur.tagOrNull != info.tag) updateDownloader.reset()
+                    _update.value = info
+                }
             }
         }
     }
 
     fun dismissUpdate() { _update.value = null }
+
+    /** 应用内下载更新包（.part 断点续传）并走前台下载服务通知。 */
+    fun startUpdateDownload() {
+        val info = updateCandidate ?: _update.value ?: return
+        updateDownloader.start(info)
+        com.kiite.player.download.DownloadService.start(getApplication())
+    }
+
+    fun pauseUpdateDownload() { updateDownloader.cancel() }
+
+    /** 只接受已通过 SHA-256 校验的包；未授权「安装未知应用」时先引导授权。 */
+    fun installUpdate() {
+        val st = updateDownloader.state.value as? com.kiite.player.update.UpdateDownloadState.Verified ?: return
+        val app = getApplication<android.app.Application>()
+        if (!com.kiite.player.update.UpdateInstaller.canRequestInstall(app)) {
+            say("请先允许「安装未知应用」，授权后回到这里再点「安装更新」")
+            if (!com.kiite.player.update.UpdateInstaller.openInstallSettings(app)) {
+                say("无法打开安装权限设置")
+            }
+            return
+        }
+        if (!com.kiite.player.update.UpdateInstaller.install(app, st.path)) {
+            say("无法拉起系统安装器")
+        }
+    }
 
     /** 供视频画面（PlayerView）挂载用。 */
     val playerForView: Player? get() = playback.playerForView()
@@ -2315,6 +2354,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (info != null) {
                 com.kiite.player.data.AppLog.log("发现新版本 " + info.tag + "（弹窗已" + (if (_settings.value.noUpdatePrompt) "关闭" else "开启") + "）")
+                updateCandidate = info
                 if (!_settings.value.noUpdatePrompt) _update.value = info
             }
         }
@@ -2346,6 +2386,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val wasRunning = prevRunning
                 prevRunning = st?.running == true
                 if (wasRunning && st?.completed == true) library.rescan()
+            }
+        }
+        // 更新包下载完成并通过 SHA-256 校验：若弹窗此前被「稍后」关掉，重新弹出来给安装入口
+        viewModelScope.launch {
+            var prev = updateDownloader.state.value
+            updateDownloader.state.collect { st ->
+                if (st is com.kiite.player.update.UpdateDownloadState.Verified &&
+                    prev !is com.kiite.player.update.UpdateDownloadState.Verified
+                ) {
+                    val info = updateCandidate
+                    if (info != null && info.tag == st.tag && _update.value == null) {
+                        _update.value = info
+                    }
+                }
+                prev = st
             }
         }
     }
