@@ -182,4 +182,86 @@ class ScriptMatcherTest {
         )
         assertTrue(entries.all { it.scripts.size == 2 })
     }
+
+    // ---- B1：匹配依据可解释 / 并列候选不静默选错 ----
+
+    @Test
+    fun reasonExplainsBasisAndRelation() {
+        val f = folder("album")
+        val entries = run(
+            listOf(track(f, "01 深海.wav"), track(f, "02 雨声.wav")),
+            listOf(script(f, "01 深海.txt"), script(f, "02 台本.txt")),
+        )
+        assertEquals("同名文件 · 同目录", entries[0].primaryScript!!.reason)
+        assertEquals("同编号 · 同目录", entries[1].primaryScript!!.reason)
+    }
+
+    @Test
+    fun reasonLabelsSiblingFolderMatch() {
+        val audio = folder("RJ123456", "audio")
+        val scriptDir = folder("RJ123456", "台本")
+        val entries = run(
+            listOf(track(audio, "01 序章.wav")),
+            listOf(script(scriptDir, "01 台本.txt")),
+        )
+        assertEquals("同编号 · 同项目", entries[0].primaryScript!!.reason)
+    }
+
+    @Test
+    fun sharedFallbackReasonStaysGeneric() {
+        val f = folder("album")
+        val entries = run(
+            listOf(track(f, "01 序章.wav"), track(f, "02 中章.wav")),
+            listOf(script(f, "台本.txt")),
+        )
+        assertTrue(entries.all { it.primaryScript!!.reason == "整项目共用台本" })
+    }
+
+    @Test
+    fun tiedDifferentNamesAreMarkedAmbiguous() {
+        val f = folder("album")
+        val entries = run(
+            listOf(track(f, "01 序章.wav")),
+            listOf(script(f, "01 剧情.txt"), script(f, "01 译文.txt")),
+        )
+        val atts = entries[0].scripts
+        assertEquals(2, atts.size)
+        assertTrue("并列候选必须标记 ambiguous", atts.all { it.ambiguous })
+    }
+
+    @Test
+    fun languageVariantsWithSameNumberAreAmbiguous() {
+        // 同编号、不同主名（中文/日文两版）：都可能是对的，不能按文件名悄悄选一个
+        val f = folder("album")
+        val entries = run(
+            listOf(track(f, "01 序章.wav")),
+            listOf(script(f, "01 台本_中文.txt"), script(f, "01 台本_日本語.txt")),
+        )
+        assertEquals(2, entries[0].scripts.size)
+        assertTrue(entries[0].primaryScript!!.ambiguous)
+        assertTrue(entries[0].scripts.all { it.ambiguous })
+    }
+
+    @Test
+    fun sameBaseDifferentFormatsIsNotAmbiguous() {
+        // 同一份台本的 lrc/txt 两种格式：时间轴优先，属于有意排序而不是歧义
+        val f = folder("album")
+        val entries = run(
+            listOf(track(f, "01 序章.wav")),
+            listOf(script(f, "01 序章.txt"), script(f, "01 序章.lrc")),
+        )
+        assertEquals(2, entries[0].scripts.size)
+        assertTrue("同名多格式不应标成并列候选", entries[0].scripts.none { it.ambiguous })
+    }
+
+    @Test
+    fun clearWinnerIsNotAmbiguous() {
+        val f = folder("album")
+        val entries = run(
+            listOf(track(f, "01 深海.wav")),
+            listOf(script(f, "01 深海.lrc"), script(f, "02 雨声.txt")),
+        )
+        assertEquals("01 深海.lrc", entries[0].primaryScript!!.scriptName)
+        assertTrue(!entries[0].primaryScript!!.ambiguous)
+    }
 }

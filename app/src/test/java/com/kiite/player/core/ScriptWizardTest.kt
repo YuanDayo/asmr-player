@@ -165,4 +165,19 @@ class ScriptWizardTest {
         assertTrue(all.any { it.path == attachedDir + sep + "01 序章.txt" })
         assertEquals(2, all.size)
     }
+
+    @Test
+    fun `并列候选在向导里也标记出来`() {
+        val scripts = listOf(script(name = "01 剧情.txt"), script(name = "01 译文.txt"))
+        val ranked = ScriptWizard.rank(track(name = "01 序章.mp3"), scripts, root)
+        assertEquals(2, ranked.size)
+        assertTrue(ranked.all { it.ambiguous })
+    }
+
+    @Test
+    fun `同名多格式不标并列候选`() {
+        val scripts = listOf(script(name = "01 序章.txt"), script(name = "01 序章.lrc"))
+        val ranked = ScriptWizard.rank(track(name = "01 序章.mp3"), scripts, root)
+        assertTrue(ranked.none { it.ambiguous })
+    }
 }

@@ -158,15 +158,17 @@ class ScriptController(
     }
 
     private fun decorateScript(ui: ScriptUi, raw: ParsedScript?, key: String?): ScriptUi {
+        val ambiguous = ui.attachment?.ambiguous == true && !ui.fromEmbedded && ui.attachment?.manual != true
         val confidence = CalibrationMath.confidenceOf(
             manual = ui.attachment?.manual == true,
             fromEmbedded = ui.fromEmbedded,
             score = ui.attachment?.score ?: 0,
+            ambiguous = ambiguous,
         )
         val hasTimed = raw?.timedLines?.isNotEmpty() == true
         val base = ui.copy(
             confidence = confidence,
-            confidenceHint = CalibrationMath.confidenceHint(confidence, hasTimed),
+            confidenceHint = CalibrationMath.confidenceHint(confidence, hasTimed, ambiguous),
         )
         if (raw == null || !hasTimed) return base
 

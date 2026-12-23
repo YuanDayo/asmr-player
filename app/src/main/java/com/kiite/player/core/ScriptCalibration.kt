@@ -318,17 +318,25 @@ object CalibrationMath {
         NONE("未匹配"),
     }
 
-    fun confidenceOf(manual: Boolean, fromEmbedded: Boolean, score: Int): MatchConfidence = when {
+    fun confidenceOf(
+        manual: Boolean,
+        fromEmbedded: Boolean,
+        score: Int,
+        ambiguous: Boolean = false,
+    ): MatchConfidence = when {
         fromEmbedded -> MatchConfidence.EMBEDDED
         manual -> MatchConfidence.MANUAL
+        // 有主名不同的并列候选时，即使分数很高也不能当「精确匹配」直接信
+        ambiguous -> MatchConfidence.LOOSE
         score >= 880 -> MatchConfidence.EXACT
         score >= 700 -> MatchConfidence.STRONG
         score > 0 -> MatchConfidence.LOOSE
         else -> MatchConfidence.NONE
     }
 
-    /** 低置信才提示「建议核对」，避免每个页面都在喊狼来了。 */
-    fun confidenceHint(confidence: MatchConfidence, hasTimed: Boolean): String? = when {
+    /** 低置信才提示「建议核对」，避免每个页面都在喊狼来了；并列候选给更具体的提示。 */
+    fun confidenceHint(confidence: MatchConfidence, hasTimed: Boolean, ambiguous: Boolean = false): String? = when {
+        confidence == MatchConfidence.LOOSE && ambiguous -> "发现多个相近候选台本，建议核对或手动指定"
         confidence == MatchConfidence.LOOSE -> "台本可能不是这一集，时间对不上时可用「校准」整体平移"
         confidence == MatchConfidence.EMBEDDED && !hasTimed -> "内嵌歌词没有时间轴，只能按比例跟随"
         confidence == MatchConfidence.NONE -> null

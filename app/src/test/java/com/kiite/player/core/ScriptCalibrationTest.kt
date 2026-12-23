@@ -324,4 +324,25 @@ class ScriptCalibrationTest {
         assertTrue(applied[1].startMs >= applied[0].startMs)
         assertTrue(applied[2].startMs >= applied[1].startMs)
     }
+
+    @Test
+    fun `并列候选降为低置信并给出专门提示`() {
+        assertEquals(
+            CalibrationMath.MatchConfidence.LOOSE,
+            CalibrationMath.confidenceOf(manual = false, fromEmbedded = false, score = 905, ambiguous = true),
+        )
+        assertEquals(
+            "发现多个相近候选台本，建议核对或手动指定",
+            CalibrationMath.confidenceHint(CalibrationMath.MatchConfidence.LOOSE, hasTimed = true, ambiguous = true),
+        )
+        // 手动指定 / 内嵌仍然优先，不被歧义覆盖
+        assertEquals(
+            CalibrationMath.MatchConfidence.MANUAL,
+            CalibrationMath.confidenceOf(manual = true, fromEmbedded = false, score = 905, ambiguous = true),
+        )
+        assertEquals(
+            CalibrationMath.MatchConfidence.EMBEDDED,
+            CalibrationMath.confidenceOf(manual = false, fromEmbedded = true, score = 905, ambiguous = true),
+        )
+    }
 }

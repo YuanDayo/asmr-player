@@ -274,10 +274,11 @@ private fun CandidateRow(
                 Text(
                     ScriptStatus.formatLabel(candidate.script.format) +
                         " · 置信度 " + candidate.confidenceLabel +
+                        (if (candidate.ambiguous) "（有相近候选）" else "") +
                         if (sameFolder) " · 同目录" else "",
                     style = MaterialTheme.typography.labelSmall,
-                    color = when (candidate.confidenceLabel) {
-                        "低" -> MaterialTheme.colorScheme.tertiary
+                    color = when {
+                        candidate.ambiguous || candidate.confidenceLabel == "低" -> MaterialTheme.colorScheme.tertiary
                         else -> MaterialTheme.colorScheme.secondary
                     },
                     maxLines = 1,

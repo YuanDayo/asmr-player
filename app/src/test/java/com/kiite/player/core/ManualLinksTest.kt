@@ -1,6 +1,7 @@
 package com.kiite.player.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -56,5 +57,27 @@ class ManualLinksTest {
         val cleared = ManualLinks.apply(raw, emptyMap())
         assertEquals("01.txt", cleared[0].primaryScript!!.scriptName)
         assertTrue(!cleared[0].primaryScript!!.manual)
+    }
+
+    @Test
+    fun manualOverrideWinsOverAmbiguousAutoMatch() {
+        val t = TrackEntry(
+            path = "/a/01.mp3",
+            name = "01.mp3",
+            folderPath = "/a",
+            folderName = "a",
+            sizeBytes = 1,
+            modifiedMs = 0,
+            scripts = listOf(
+                ScriptAttachment("/a/01 剧情.txt", "01 剧情.txt", ScriptFormat.TXT, 880, "同编号 · 同目录", ambiguous = true),
+                ScriptAttachment("/a/01 译文.txt", "01 译文.txt", ScriptFormat.TXT, 880, "同编号 · 同目录", ambiguous = true),
+            ),
+        )
+        val applied = ManualLinks.apply(listOf(t), mapOf("/a/01.mp3" to "/a/01 译文.txt"))
+        val primary = applied[0].primaryScript!!
+        assertTrue(primary.manual)
+        assertFalse("手动指定后不再标成歧义", primary.ambiguous)
+        assertEquals("手动指定", primary.reason)
+        assertEquals(1, applied[0].scripts.count { it.manual })
     }
 }

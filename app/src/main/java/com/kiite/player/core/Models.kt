@@ -58,6 +58,8 @@ data class ScriptAttachment(
     val score: Int,
     val reason: String,
     val manual: Boolean = false,
+    /** 存在另一个主名不同的同等候选（分数相差不超过 [ScriptMatcher.AMBIGUOUS_MARGIN]）：不能静默当唯一答案。 */
+    val ambiguous: Boolean = false,
 )
 
 /** 曲库中的一条音频。 */

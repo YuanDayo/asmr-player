@@ -4,6 +4,8 @@ package com.kiite.player.core
 data class ScriptCandidate(
     val script: ScriptRef,
     val score: Int,
+    /** 有另一个主名不同的候选与它分数接近：界面要提示「有相近候选」，不能当唯一答案。 */
+    val ambiguous: Boolean = false,
 ) {
     /** 人类可读的置信度：高 / 中 / 低。 */
     val confidenceLabel: String get() = ScriptWizard.confidenceLabel(score)
@@ -34,7 +36,7 @@ object ScriptWizard {
     ): List<ScriptCandidate> {
         val matcher = ScriptMatcher()
         val already = track.scripts.map { it.scriptPath }.toSet()
-        return scripts.asSequence()
+        val ordered = scripts.asSequence()
             .filter { it.path !in already }
             .map { ScriptCandidate(it, matcher.scoreFor(track, it, rootPath)) }
             .filter { it.score > 0 }
@@ -46,6 +48,23 @@ object ScriptWizard {
             )
             .take(max)
             .toList()
+        return markAmbiguous(ordered)
+    }
+
+    /** 与 ScriptMatcher 同一口径：主名不同且分差不超过 AMBIGUOUS_MARGIN 才算并列候选。 */
+    private fun markAmbiguous(ranked: List<ScriptCandidate>): List<ScriptCandidate> {
+        if (ranked.size < 2) return ranked
+        val top = ranked.first()
+        val topBase = ScriptMatcher.nameKey(top.script.name)
+        val rival = ranked.drop(1).firstOrNull { ScriptMatcher.nameKey(it.script.name) != topBase } ?: return ranked
+        if (rival.score < top.score - ScriptMatcher.AMBIGUOUS_MARGIN) return ranked
+        return ranked.map { c ->
+            if (c === top || (ScriptMatcher.nameKey(c.script.name) != topBase && c.score >= top.score - ScriptMatcher.AMBIGUOUS_MARGIN)) {
+                c.copy(ambiguous = true)
+            } else {
+                c
+            }
+        }
     }
 
     fun confidenceLabel(score: Int): String = when {
