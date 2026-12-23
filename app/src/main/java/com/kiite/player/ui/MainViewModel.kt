@@ -573,7 +573,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             is com.kiite.player.core.DownloadJobSpec.DlsiteOwned -> {
                 activeDlsiteTaskId = task.id
                 dlsiteBox.startPurchasedDownload(spec.code)
-                runCatching { com.kiite.player.download.DownloadService.start(getApplication()) }
+                if (dlsiteBox.downloadState.value?.running == true) {
+                    runCatching { com.kiite.player.download.DownloadService.start(getApplication()) }
+                } else {
+                    // 下载器没接住（极少见：上一个任务还在收尾）：别让任务卡在 RUNNING
+                    activeDlsiteTaskId = null
+                    board.fail(task.id, com.kiite.player.core.DownloadErrors.classify("下载器正忙，请稍后重试"))
+                }
             }
             is com.kiite.player.core.DownloadJobSpec.DlsiteDirect -> {
                 activeDlsiteTaskId = task.id
@@ -585,13 +591,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     cookie = transientDirectCookies.remove(task.id),
                     referer = spec.referer,
                 )
-                runCatching { com.kiite.player.download.DownloadService.start(getApplication()) }
+                if (dlsiteBox.downloadState.value?.running == true) {
+                    runCatching { com.kiite.player.download.DownloadService.start(getApplication()) }
+                } else {
+                    activeDlsiteTaskId = null
+                    board.fail(task.id, com.kiite.player.core.DownloadErrors.classify("下载器正忙，请稍后重试"))
+                }
             }
             is com.kiite.player.core.DownloadJobSpec.AsmrOne -> {
                 activeAsmrTaskId = task.id
                 asmrBox.download(spec.work, spec.files, spec.rootName)
                 if (asmrBox.running) {
                     runCatching { com.kiite.player.download.DownloadService.start(getApplication()) }
+                } else {
+                    activeAsmrTaskId = null
+                    board.fail(task.id, com.kiite.player.core.DownloadErrors.classify("asmr.one 下载器正忙，请稍后重试"))
                 }
             }
             null -> board.fail(task.id, com.kiite.player.core.DownloadErrors.classify("任务缺少执行信息"))
