@@ -136,6 +136,11 @@ object DlsiteClient {
         }
         try {
             val status = runCatching { conn.responseCode }.getOrDefault(0)
+            // 状态码本身就有明确含义（Cookie 过期 401 / 被拒 403 / 限流 429 / 服务端 5xx）：
+            // 先按状态分类抛出，不把错误页当成「页面改版」或去解析错误页正文。
+            if (status == 401 || status == 403 || status == 429 || status in 500..599) {
+                throw DlsiteFetchException(DlsiteParse.classify("", code, status), httpMessage(status, Exception("HTTP $status")))
+            }
             val body = runCatching {
                 conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             }.getOrElse { e ->
@@ -166,8 +171,9 @@ object DlsiteClient {
 
     /** HTTP 状态 → 给用户看的中文原因。 */
     private fun httpMessage(status: Int, e: Throwable): String = when {
+        status == 401 -> "DLsite 登录状态已过期（401），请重新登录后再试"
         status == 404 -> "DLsite 这个分区没有该编号（404）"
-        status == 403 -> "DLsite 拒绝了请求（403），可能需要登录或触发了风控"
+        status == 403 -> "DLsite 拒绝了请求（403）：登录状态可能已过期，或触发了风控，请重新登录或稍后再试"
         status == 429 -> "DLsite 请求过于频繁（429），请稍后再试"
         status in 500..599 -> "DLsite 服务器错误（" + status + "）"
         status == 0 -> "连不上 DLsite（网络/被墙？）：" + (e.message ?: e.javaClass.simpleName)
@@ -188,8 +194,9 @@ object DlsiteClient {
             )
         }
         val rank = mapOf(
-            DlsitePageState.AGE_CONFIRMATION to 6,
-            DlsitePageState.LOGIN_REQUIRED to 5,
+            DlsitePageState.AGE_CONFIRMATION to 7,
+            DlsitePageState.LOGIN_REQUIRED to 6,
+            DlsitePageState.FORBIDDEN to 5,
             DlsitePageState.CAPTCHA to 4,
             DlsitePageState.NETWORK_ERROR to 3,
             DlsitePageState.NOT_FOUND to 2,
@@ -576,6 +583,13 @@ object DlsiteClient {
             }
             // 页面状态分开报：以前全都塞进一句「解析失败」，日志里看不出是作品不存在、
             // 还是被年龄确认页/登录页/风控页挡住，也就没法判断该重试还是该登录。
+            // 重定向到登录页（Cookie 过期 / 会话失效）优先按「需要重新登录」处理。
+            if (DlsiteParse.isLoginUrl(conn.url.toString())) {
+                throw DlsiteFetchException(
+                    DlsitePageState.LOGIN_REQUIRED,
+                    "登录状态已过期（被重定向到 DLsite 登录页），请重新登录后再试",
+                )
+            }
             when (val state = DlsiteParse.classify(html, code, status)) {
                 DlsitePageState.SUCCESS -> parseWork(html, code, conn.url.toString())
                     ?: throw DlsiteFetchException(
@@ -588,7 +602,11 @@ object DlsiteClient {
                 )
                 DlsitePageState.LOGIN_REQUIRED -> throw DlsiteFetchException(
                     state,
-                    "DLsite 要求登录后才能查看这个作品",
+                    "DLsite 要求登录后才能查看这个作品（登录状态可能已过期）",
+                )
+                DlsitePageState.FORBIDDEN -> throw DlsiteFetchException(
+                    state,
+                    "DLsite 拒绝了访问（403）：登录状态可能已过期，或触发了风控，请重新登录或稍后再试",
                 )
                 DlsitePageState.CAPTCHA -> throw DlsiteFetchException(
                     state,
@@ -598,7 +616,7 @@ object DlsiteClient {
                     state,
                     "DLsite 上没有 " + code.uppercase() + " 这个作品",
                 )
-                DlsitePageState.NETWORK_ERROR -> throw DlsiteFetchException(state, "连不上 DLsite，请检查网络")
+                DlsitePageState.NETWORK_ERROR -> throw DlsiteFetchException(state, "连不上 DLsite 或服务端错误，请检查网络后重试")
                 DlsitePageState.PAGE_CHANGED, DlsitePageState.COVER_UNAVAILABLE -> throw DlsiteFetchException(
                     state,
                     "这一页不是 " + code.uppercase() + " 的作品页（可能被 DLsite 换成了引导页），请稍后重试或先登录",

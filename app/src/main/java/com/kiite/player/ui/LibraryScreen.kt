@@ -3360,6 +3360,13 @@ private fun ProjectDetail(
                             vm.clearCustomCover(project)
                             vm.fetchDlsite(project.path)
                         }) { Text("重新抓取 DLsite 封面") }
+                        if (work != null) {
+                            TextButton(onClick = {
+                                coverMenu = false
+                                // 只重下封面：保留已抓到的标题/标签/声优，不重新请求作品页
+                                vm.retryDlsiteCover(project.path)
+                            }) { Text("仅重试 DLsite 封面") }
+                        }
                         if (vm.hasCustomCover(project)) {
                             TextButton(onClick = {
                                 coverMenu = false
@@ -3722,6 +3729,16 @@ private fun ProjectDetail(
                             onClick = { vm.fetchDlsite(project.path) },
                         )
                     }
+                    // 封面单独失败时给独立的原地重试，不必整条重新识别
+                    if (work != null && work.status.cover != com.kiite.player.core.DlsitePartState.OK) {
+                        FlowCell {
+                            MiuixIconTextButton(
+                                text = "重试封面",
+                                icon = Icons.Default.Refresh,
+                                onClick = { vm.retryDlsiteCover(project.path) },
+                            )
+                        }
+                    }
                     if (code == null) {
                         FlowCell {
                             MiuixIconTextButton(
@@ -3800,6 +3817,18 @@ private fun ProjectDetail(
             // 元数据来源可见：手动编辑 > DLsite 抓取 > 文件夹名
             add("名称来源" to (if (wm.title.isNotBlank()) com.kiite.player.core.MetaSource.MANUAL else autoTitle.source).label)
             resolvedSynopsis?.let { add("简介来源" to it.source.label) }
+            // DLsite 分项抓取状态：信息 / 封面 / 标签 / 声优分开显示，封面失败可单独重试
+            work?.takeIf {
+                it.status.info != com.kiite.player.core.DlsitePartState.NOT_FETCHED ||
+                    it.status.cover != com.kiite.player.core.DlsitePartState.NOT_FETCHED
+            }?.let { w ->
+                add("抓取状态" to w.status.summary())
+                if (w.status.cover != com.kiite.player.core.DlsitePartState.OK &&
+                    !w.status.coverError.isNullOrBlank()
+                ) {
+                    add("封面错误" to w.status.coverError.take(60))
+                }
+            }
             if (work?.owned == true) add("购买" to "已购买")
             work?.releaseDate?.takeIf { it.isNotBlank() }?.let { add("发售" to it) }
             if (addedDate.isNotBlank()) add("收录" to addedDate)

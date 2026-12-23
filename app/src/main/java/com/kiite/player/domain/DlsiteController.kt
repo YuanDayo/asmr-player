@@ -163,7 +163,13 @@ class DlsiteController(
                 // 同一张图被一堆毫无关联的作品共用 = 站内横幅，文件和地址本身都是错的
                 code in shared || broken -> {
                     runCatching { file?.delete() }
-                    out[code] = work.copy(coverLocalPath = null)
+                    out[code] = work.copy(
+                        coverLocalPath = null,
+                        status = work.status.copy(
+                            cover = com.kiite.player.core.DlsitePartState.NOT_FETCHED,
+                            coverError = null,
+                        ),
+                    )
                     AppLog.log(
                         "清掉错封面：" + code +
                             (if (code in shared) "（与别的作品共用同一张图）" else "") +
@@ -235,9 +241,37 @@ class DlsiteController(
     }
 
     private fun put(work: DlsiteWork) {
-        val merged = _works.value + (work.code to work)
-        _works.value = merged
-        runCatching { store.save(merged) }
+        // 合并而不是整条替换：新结果缺字段/失败时保留旧信息与旧封面，不会把已有正确数据覆盖成空
+        val merged = com.kiite.player.core.DlsiteMerge.merge(_works.value[work.code], work) { p ->
+            p != null && java.io.File(p).isFile
+        }
+        val next = _works.value + (merged.code to merged)
+        _works.value = next
+        runCatching { store.save(next) }
+    }
+
+    /** 最近一次封面下载失败原因（供状态里的 coverError 使用）。 */
+    @Volatile
+    private var lastCoverError: String? = null
+
+    /**
+     * 只重试封面：不重新抓作品信息、不覆盖标题/标签/声优等已抓到的内容。
+     * 封面失败可单独恢复（C4）。
+     */
+    fun retryCover(code: String) {
+        val normalized = code.uppercase()
+        scope.launch {
+            val existing = _works.value[normalized]
+            if (existing == null) {
+                notify("还没有这部作品的信息，请先识别一次再重试封面")
+                return@launch
+            }
+            val done = withContext(kotlinx.coroutines.Dispatchers.IO) { downloadCover(existing, force = true) }
+            put(done)
+            val ok = done.coverLocalPath?.let { java.io.File(it).isFile } == true &&
+                done.status.cover == com.kiite.player.core.DlsitePartState.OK
+            notify(if (ok) "封面已重新抓取" else "封面重试失败：" + (done.status.coverError ?: "未知原因"))
+        }
     }
 
     // ---------- 识别 ----------
@@ -399,6 +433,7 @@ class DlsiteController(
      * @param force true 时无视本地缓存重新下载（「重新识别」/「重抓全部头图」用）。
      */
     private fun downloadCover(work: DlsiteWork, force: Boolean = false): DlsiteWork {
+        lastCoverError = null
         val dir = coversDir()
         val out = java.io.File(dir, work.code + ".jpg")
         // 理想地址：样图换算成同作品封面主图，顺手把旧数据里的样图地址修正掉
@@ -422,7 +457,15 @@ class DlsiteController(
         if (candidates.isEmpty()) {
             // 这次没有可用地址：保留已有且合格的本地图，绝不因为「没地址」把封面删了
             val keep = out.takeIf { it.isFile && it.length() > 0 && coverVerdictOf(it) == com.kiite.player.core.CoverGuard.Verdict.OK }
-            return work.copy(coverLocalPath = keep?.absolutePath)
+            return work.copy(
+                coverLocalPath = keep?.absolutePath,
+                status = work.status.copy(
+                    cover = if (keep != null) com.kiite.player.core.DlsitePartState.OK
+                    else com.kiite.player.core.DlsitePartState.MISSING,
+                    coverError = if (keep != null) null else "没有可用的封面地址",
+                    updatedAtMs = System.currentTimeMillis(),
+                ),
+            )
         }
         val path = runCatching {
             dir.mkdirs()
@@ -455,10 +498,27 @@ class DlsiteController(
                 "封面下载失败 " + work.code + "：候选 " + candidates.size + " 个全部未采用" +
                     (if (keep != null) "（保留原有封面）" else ""),
             )
-            work.copy(coverUrl = ideal, coverLocalPath = keep?.absolutePath)
+            work.copy(
+                coverUrl = ideal,
+                coverLocalPath = keep?.absolutePath,
+                status = work.status.copy(
+                    // 即使旧图还在，最近一次抓取仍是失败的：如实记录状态与原因，界面可单独重试
+                    cover = com.kiite.player.core.DlsitePartState.FAILED,
+                    coverError = lastCoverError ?: "封面下载失败",
+                    updatedAtMs = System.currentTimeMillis(),
+                ),
+            )
         } else {
             coverFailures.remove(work.code)
-            work.copy(coverUrl = ideal, coverLocalPath = path)
+            work.copy(
+                coverUrl = ideal,
+                coverLocalPath = path,
+                status = work.status.copy(
+                    cover = com.kiite.player.core.DlsitePartState.OK,
+                    coverError = null,
+                    updatedAtMs = System.currentTimeMillis(),
+                ),
+            )
         }
     }
 
@@ -588,6 +648,7 @@ class DlsiteController(
             )
         }
         runCatching { if (tmp.isFile) tmp.delete() }
+        if (ok) lastCoverError = null else lastCoverError = failure ?: lastCoverError ?: "封面下载失败"
         return outcome
     }
 

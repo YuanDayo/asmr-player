@@ -38,6 +38,52 @@ data class DlsiteWork(
     val translationCode: String? = null,
     /** 上一次解析的页面状态，见 [DlsitePageState]；仅用于诊断。 */
     val pageState: String? = null,
+    /** 各项抓取状态（信息 / 封面 / 标签 / 声优 / 简介分开记录，单项失败不影响其他项）。 */
+    val status: DlsiteFetchStatus = DlsiteFetchStatus(),
+)
+
+/** 单项抓取状态：某一项独立记录，便于「标签没抓到但信息正常」「封面失败可单独重试」。 */
+@Serializable
+enum class DlsitePartState(val label: String) {
+    OK("已抓取"),
+    MISSING("未抓到"),
+    FAILED("失败"),
+    NOT_FETCHED("未抓取"),
+}
+
+/** 一部 DLsite 作品的分项抓取状态；旧缓存没有该字段时全部落到 NOT_FETCHED，向后兼容。 */
+@Serializable
+data class DlsiteFetchStatus(
+    val info: DlsitePartState = DlsitePartState.NOT_FETCHED,
+    val cover: DlsitePartState = DlsitePartState.NOT_FETCHED,
+    val tags: DlsitePartState = DlsitePartState.NOT_FETCHED,
+    val voiceActors: DlsitePartState = DlsitePartState.NOT_FETCHED,
+    val synopsis: DlsitePartState = DlsitePartState.NOT_FETCHED,
+    /** 最近一次封面失败原因（成功时清空）。 */
+    val coverError: String? = null,
+    val updatedAtMs: Long = 0L,
+) {
+    /** 详情页信息行展示用的一句话摘要。 */
+    fun summary(): String = listOf(
+        "信息 " + info.label,
+        "封面 " + cover.label,
+        "标签 " + tags.label,
+        "声优 " + voiceActors.label,
+    ).joinToString(" · ")
+}
+
+/** 按解析到的字段生成初始抓取状态（封面由下载环节单独更新）。 */
+fun dlsiteStatusFromParsed(
+    tags: List<String>,
+    voiceActors: List<String>,
+    synopsis: String?,
+): DlsiteFetchStatus = DlsiteFetchStatus(
+    info = DlsitePartState.OK,
+    cover = DlsitePartState.NOT_FETCHED,
+    tags = if (tags.isNotEmpty()) DlsitePartState.OK else DlsitePartState.MISSING,
+    voiceActors = if (voiceActors.isNotEmpty()) DlsitePartState.OK else DlsitePartState.MISSING,
+    synopsis = if (!synopsis.isNullOrBlank()) DlsitePartState.OK else DlsitePartState.MISSING,
+    updatedAtMs = System.currentTimeMillis(),
 )
 
 /**
@@ -64,32 +110,36 @@ object DlsiteParse {
             ?: TITLE_TAG.find(html)?.groupValues?.get(1)?.let(::unescape)
         val title = raw?.substringBefore(" | DLsite")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val ids = ids(html, code, pageUrl)
+        val tags = GENRE.findAll(html)
+            .map { unescape(it.groupValues[1]).trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(8)
+            .toList()
+        val voices = VOICE.findAll(html)
+            .map { unescape(it.groupValues[1]).trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(8)
+            .toList()
+        val synopsis = extractSynopsis(metas, html)
         return DlsiteWork(
             code = code.uppercase(),
             title = title,
             circle = MAKER.find(html)?.groupValues?.get(1)?.let(::unescape)?.trim()?.takeIf { it.isNotEmpty() },
             coverUrl = coverCandidates(html, metas, code).firstOrNull(),
             releaseDate = metas["og:release_date"] ?: metas["product:release_date"],
-            tags = GENRE.findAll(html)
-                .map { unescape(it.groupValues[1]).trim() }
-                .filter { it.isNotEmpty() }
-                .distinct()
-                .take(8)
-                .toList(),
-            voiceActors = VOICE.findAll(html)
-                .map { unescape(it.groupValues[1]).trim() }
-                .filter { it.isNotEmpty() }
-                .distinct()
-                .take(8)
-                .toList(),
+            tags = tags,
+            voiceActors = voices,
             fetchedAtMs = System.currentTimeMillis(),
             productUrl = productUrl(code),
             owned = looksOwned(html),
             r18 = RatingParse.looksR18(html, GENRE.findAll(html).map { it.groupValues[1] }.toList()),
-            synopsis = extractSynopsis(metas, html),
+            synopsis = synopsis,
             originalCode = ids.originalCode,
             translationCode = ids.translationCode,
             pageState = DlsitePageState.SUCCESS.name,
+            status = dlsiteStatusFromParsed(tags, voices, synopsis),
         )
     }
 
@@ -191,8 +241,11 @@ object DlsiteParse {
      * [DlsiteClient][com.kiite.player.data.DlsiteClient] 转成具体提示。
      */
     fun classify(html: String, code: String, httpStatus: Int = 0): DlsitePageState {
+        if (httpStatus == 401) return DlsitePageState.LOGIN_REQUIRED
+        if (httpStatus == 403) return DlsitePageState.FORBIDDEN
         if (httpStatus == 404) return DlsitePageState.NOT_FOUND
         if (httpStatus == 429) return DlsitePageState.CAPTCHA
+        if (httpStatus in 500..599) return DlsitePageState.NETWORK_ERROR
         if (html.isBlank()) {
             return if (httpStatus == 0) DlsitePageState.NETWORK_ERROR else DlsitePageState.PAGE_CHANGED
         }
@@ -212,6 +265,18 @@ object DlsiteParse {
     )
 
     private val LOGIN_MARKERS = listOf("ログイン", "login", "パスワード")
+
+    /** 是不是被重定向到了 DLsite 登录页（Cookie 过期 / 会话失效的典型表现）。 */
+    fun isLoginUrl(url: String?): Boolean {
+        val u = url?.trim().orEmpty()
+        if (u.isEmpty()) return false
+        val host = Regex("""^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]+)""").find(u)
+            ?.groupValues?.get(1)?.substringBefore(':')?.lowercase() ?: return false
+        if (!host.endsWith("dlsite.com")) return false
+        if (host.startsWith("login.")) return true
+        val rest = u.substringAfter("://", "").substringAfter('/', "")
+        return Regex("""(^|/)login(?:/|$|\?)""", RegexOption.IGNORE_CASE).containsMatchIn(rest)
+    }
 
     /** 登录页：既有登录字样、又没有作品页的结构。 */
     private fun looksLoginPage(html: String): Boolean {
@@ -555,6 +620,9 @@ enum class DlsitePageState {
     /** 被换成登录页。 */
     LOGIN_REQUIRED,
 
+    /** 请求被拒绝（HTTP 403 / 401 之外的访问限制）。 */
+    FORBIDDEN,
+
     /** 风控 / 验证码 / 限流。 */
     CAPTCHA,
 
@@ -696,6 +764,9 @@ object DlsiteProductJson {
             ?.let { it["voice_by"] as? JsonArray }
             ?.mapNotNull { (it as? JsonObject)?.let { v -> str(v, "name") } }
             .orEmpty()
+        val tags = genres.map { DlsiteParse.unescape(it) }.distinct().take(8)
+        val voiceNames = voices.map { DlsiteParse.unescape(it) }.distinct().take(8)
+        val synopsis = str(obj, "intro_s", "intro")?.let(::plainText)?.takeIf { it.length >= 12 }
         return DlsiteWork(
             // 用户请求的编号是身份（本地文件夹就按它命名），接口给的主编号只作参考
             code = req.ifEmpty { main },
@@ -703,15 +774,16 @@ object DlsiteProductJson {
             circle = str(obj, "maker_name")?.let { DlsiteParse.unescape(it) },
             coverUrl = coverUrl(obj),
             releaseDate = str(obj, "regist_date", "release_date")?.substringBefore(' '),
-            tags = genres.map { DlsiteParse.unescape(it) }.distinct().take(8),
-            voiceActors = voices.map { DlsiteParse.unescape(it) }.distinct().take(8),
+            tags = tags,
+            voiceActors = voiceNames,
             fetchedAtMs = System.currentTimeMillis(),
             productUrl = DlsiteParse.productUrl(req.ifEmpty { main }),
             r18 = looksR18(obj, genres),
-            synopsis = str(obj, "intro_s", "intro")?.let(::plainText)?.takeIf { it.length >= 12 },
+            synopsis = synopsis,
             originalCode = original ?: main,
             translationCode = if (original != null && original != main) main else null,
             pageState = DlsitePageState.SUCCESS.name,
+            status = dlsiteStatusFromParsed(tags, voiceNames, synopsis),
         )
     }
 

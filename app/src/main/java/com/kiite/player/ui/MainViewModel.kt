@@ -1259,6 +1259,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         dlsiteBox.fetchOne(code)
     }
 
+    /** 只重新抓取封面（不覆盖已抓到的标题/标签/声优等信息）。 */
+    fun retryDlsiteCover(projectPath: String) {
+        val code = dlsiteOfCode(projectPath) ?: run { say("这个项目没有识别到 RJ 编号"); return }
+        dlsiteBox.retryCover(code)
+    }
+
     // ---------- 曲库（转发到 LibraryController） ----------
 
     fun setRoot(path: String?) {
