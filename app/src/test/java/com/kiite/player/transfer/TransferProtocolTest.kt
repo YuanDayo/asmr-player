@@ -162,6 +162,119 @@ class TransferProtocolTest {
     }
 
     @Test
+    fun sha256FileMatchesKnownVectorAndBlankDigestSkipsCheck() {
+        val tmp = File(System.getProperty("java.io.tmpdir"), "kiite-sha-" + UUID.randomUUID())
+        try {
+            tmp.writeText("abc")
+            assertEquals(
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                TransferProtocol.sha256File(tmp),
+            )
+            assertTrue(TransferProtocol.digestMatches("", "anything"))
+            assertTrue(TransferProtocol.digestMatches("ABC", "abc"))
+            assertTrue(!TransferProtocol.digestMatches("abc", "abd"))
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    @Test
+    fun oldManifestWithoutSha256StillDecodes() {
+        val old = "{\"path\":\"a.mp3\",\"size\":10}"
+        val entry = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+            .decodeFromString(TransferProtocol.Entry.serializer(), old)
+        assertEquals("a.mp3", entry.path)
+        assertEquals(10L, entry.size)
+        assertEquals("", entry.sha256)
+    }
+
+    @Test
+    fun sameSizeDifferentContentIsReplacedAndHashMismatchFails() = runBlocking {
+        val tmp = File(System.getProperty("java.io.tmpdir"), "kiite-transfer-hash-" + UUID.randomUUID())
+        val oldRoot = File(tmp, "old-root").apply { mkdirs() }
+        val oldFilesDir = File(tmp, "old-files").apply { mkdirs() }
+        val newRoot = File(tmp, "new-root").apply { mkdirs() }
+        val newFilesDir = File(tmp, "new-files").apply { mkdirs() }
+        try {
+            val src = File(oldRoot, "track.txt").apply { writeText("new-content") }
+            val manifest = TransferProtocol.Manifest(
+                deviceName = "OldPhone",
+                backupJson = "{}",
+                files = listOf(
+                    TransferProtocol.Entry(
+                        path = "track.txt",
+                        size = src.length(),
+                        sha256 = TransferProtocol.sha256File(src),
+                    ),
+                ),
+                totalBytes = src.length(),
+            )
+            val payload = TransferPayload(manifest, listOf(src), emptyList())
+            // 目标已有同名同大小但内容不同的文件：必须重新写入替换
+            val dest = File(newRoot, "track.txt").apply { writeText("old-content") }
+            assertEquals(src.length(), dest.length())
+            val port = 47923
+            val server = launch(Dispatchers.Default) {
+                TransferEngine.serve(payload = payload, code = "123456", port = port)
+            }
+            delay(400)
+            val result = TransferEngine.receive(
+                host = "127.0.0.1",
+                port = port,
+                code = "123456",
+                deviceName = "NewPhone",
+                libraryRoot = newRoot,
+                filesDir = newFilesDir,
+                onProgress = {},
+            )
+            server.join()
+            assertEquals(1, result.filesWritten)
+            assertEquals(0, result.skippedFiles)
+            assertEquals("new-content", dest.readText())
+
+            // 清单摘要与内容不一致：接收必须失败，且不把损坏内容当成目标文件留下
+            val badManifest = manifest.copy(
+                files = listOf(
+                    TransferProtocol.Entry(
+                        path = "track.txt",
+                        size = src.length(),
+                        sha256 = "0".repeat(64),
+                    ),
+                ),
+            )
+            val badDest = File(newRoot, "track.txt").apply { writeText("keep-me") }
+            val server2 = launch(Dispatchers.Default) {
+                TransferEngine.serve(
+                    payload = TransferPayload(badManifest, listOf(src), emptyList()),
+                    code = "123456",
+                    port = port,
+                )
+            }
+            delay(400)
+            var failed = false
+            try {
+                TransferEngine.receive(
+                    host = "127.0.0.1",
+                    port = port,
+                    code = "123456",
+                    deviceName = "NewPhone",
+                    libraryRoot = newRoot,
+                    filesDir = newFilesDir,
+                    onProgress = {},
+                )
+            } catch (e: IOException) {
+                failed = e.message.orEmpty().contains("校验不一致")
+            }
+            server2.join()
+            assertTrue(failed)
+            assertEquals("keep-me", badDest.readText())
+            assertTrue(!File(newRoot, "track.txt.kiite-tmp").exists())
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
     fun wrongCodeIsRejectedAndServerKeepsWaiting() = runBlocking {
         val tmp = File(System.getProperty("java.io.tmpdir"), "kiite-transfer-code-" + UUID.randomUUID())
         val newRoot = File(tmp, "root").apply { mkdirs() }

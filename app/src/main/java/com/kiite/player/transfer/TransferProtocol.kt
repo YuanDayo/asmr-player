@@ -70,6 +70,8 @@ object TransferProtocol {
     data class Entry(
         val path: String = "",
         val size: Long = 0L,
+        /** 逐文件 SHA-256（小写十六进制）；旧版本清单没有该字段时为空，接收端跳过摘要校验。 */
+        val sha256: String = "",
     )
 
     @Serializable
@@ -156,5 +158,26 @@ object TransferProtocol {
         val rootPath = root.canonicalFile.path + java.io.File.separator
         val targetPath = target.canonicalFile.path
         return targetPath.startsWith(rootPath)
+    }
+
+    /** 计算文件 SHA-256（小写十六进制；流式读取，不把大文件读进内存）。 */
+    @Throws(IOException::class)
+    fun sha256File(file: java.io.File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(256 * 1024)
+        java.io.FileInputStream(file).use { ins ->
+            while (true) {
+                val n = ins.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** 校验值与期望值比较（忽略大小写）；期望值为空表示旧清单未提供摘要，不做校验。 */
+    fun digestMatches(expected: String, actual: String): Boolean {
+        val want = expected.trim().lowercase()
+        return want.isEmpty() || want == actual.trim().lowercase()
     }
 }

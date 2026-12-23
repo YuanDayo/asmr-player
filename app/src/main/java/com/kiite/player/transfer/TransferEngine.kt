@@ -25,6 +25,10 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 
 /** 发送端在界面上展示的一条可连接地址。 */
 data class TransferAddress(
@@ -85,10 +89,12 @@ object TransferEngine {
         "bookmarks.json",
         "history.json",
         "progress.json",
+        "reading_positions.json",
         "ratings.txt",
         "tags.json",
         "work-meta.json",
         "script_calibration.json",
+        "script_relation_anchors.json",
         "search_history.json",
         "smart-collections.json",
         "manual-links.json",
@@ -100,6 +106,7 @@ object TransferEngine {
         "dlsite-title-links.json",
         "dlsite-cookies.json",
         "downloaded-codes.txt",
+        "download_tasks.json",
         "avatar.jpg",
         "custom-background.img",
     )
@@ -218,12 +225,22 @@ object TransferEngine {
         context: Context,
     ): TransferProtocol.Manifest {
         val fileEntries = if (includeFiles && libraryRoot != null) {
-            libraryFiles.map { TransferProtocol.Entry(relativePath(libraryRoot, it), it.length()) }
+            libraryFiles.map {
+                TransferProtocol.Entry(
+                    path = relativePath(libraryRoot, it),
+                    size = it.length(),
+                    sha256 = TransferProtocol.sha256File(it),
+                )
+            }
         } else {
             emptyList()
         }
         val appEntries = appData.map {
-            TransferProtocol.Entry(relativePath(context.filesDir, it), it.length())
+            TransferProtocol.Entry(
+                path = relativePath(context.filesDir, it),
+                size = it.length(),
+                sha256 = TransferProtocol.sha256File(it),
+            )
         }
         val total = fileEntries.sumOf { it.size } + appEntries.sumOf { it.size }
         return TransferProtocol.Manifest(
@@ -523,10 +540,18 @@ object TransferEngine {
             for (i in entries.indices) {
                 val entry = entries[i]
                 val dest = targets[i]
-                val skip = dest.isFile && dest.length() == entry.size
+                val expected = entry.sha256.trim().lowercase()
+                // 跳过规则：同名同大小，且（清单带摘要时）内容摘要也一致；
+                // 同名同大小但内容不同不再跳过，必须重新写入替换（D-09）。
+                var skip = dest.isFile && dest.length() == entry.size
+                if (skip && expected.isNotEmpty()) {
+                    skip = runCatching {
+                        TransferProtocol.digestMatches(expected, TransferProtocol.sha256File(dest))
+                    }.getOrDefault(false)
+                }
                 var remaining = entry.size
                 if (skip) {
-                    // 已有同名同大小的文件：只把流读掉，不重复写盘
+                    // 已有同名同大小且校验一致的文件：只把流读掉，不重复写盘
                     skipped++
                     while (remaining > 0L) {
                         val want = minOf(buf.size.toLong(), remaining).toInt()
@@ -547,12 +572,14 @@ object TransferEngine {
                     }
                     val tmp = File(parent, dest.name + ".kiite-tmp")
                     try {
+                        val digest = if (expected.isNotEmpty()) MessageDigest.getInstance("SHA-256") else null
                         FileOutputStream(tmp).use { fos ->
                             while (remaining > 0L) {
                                 val want = minOf(buf.size.toLong(), remaining).toInt()
                                 val n = input.read(buf, 0, want)
                                 if (n < 0) throw IOException("连接中断：${entry.path}")
                                 fos.write(buf, 0, n)
+                                digest?.update(buf, 0, n)
                                 remaining -= n
                                 doneBytes += n
                                 val now = System.currentTimeMillis()
@@ -562,12 +589,15 @@ object TransferEngine {
                                 }
                             }
                             fos.flush()
+                            runCatching { fos.fd.sync() }
                         }
-                        if (dest.exists()) dest.delete()
-                        if (!tmp.renameTo(dest)) {
-                            tmp.copyTo(dest, overwrite = true)
-                            tmp.delete()
+                        if (digest != null) {
+                            val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                            if (!TransferProtocol.digestMatches(expected, actual)) {
+                                throw IOException("文件校验不一致：${entry.path}（传输可能损坏，请重试）")
+                            }
                         }
+                        replaceAtomically(tmp, dest)
                         written++
                     } finally {
                         if (tmp.exists()) runCatching { tmp.delete() }
@@ -590,6 +620,24 @@ object TransferEngine {
             )
         } finally {
             runCatching { socket.close() }
+        }
+    }
+
+    /** 用临时文件原子替换目标文件；不先删目标，避免中断时目标暂时缺失。 */
+    private fun replaceAtomically(tmp: File, dest: File) {
+        try {
+            Files.move(
+                tmp.toPath(),
+                dest.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(tmp.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: IOException) {
+            // 极少数文件系统不支持原子替换时退回覆盖拷贝（仍先写临时文件、校验后再覆盖）
+            tmp.copyTo(dest, overwrite = true)
+            tmp.delete()
         }
     }
 }
