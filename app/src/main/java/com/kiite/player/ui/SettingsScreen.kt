@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -73,6 +74,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -161,6 +164,7 @@ internal enum class SettingsPage(val label: String, val icon: ImageVector) {
     SCRIPT("台本与音频", Icons.Default.Description),
     PLAYBACK("播放与列表", Icons.Default.PlayCircle),
     DOWNLOADS("下载管理", Icons.Default.Download),
+    COMPAT("系统兼容与权限", Icons.Default.Security),
     BACKUP("备份与恢复", Icons.Default.Save),
     TRANSFER("一键换机", Icons.Default.SwapHoriz),
     DEBUG("调试日志", Icons.Default.BugReport),
@@ -412,6 +416,12 @@ private fun SettingsHome(vm: MainViewModel, settings: AppSettings, onOpen: (Sett
                     else -> "大封面布局"
                 },
             ) { onOpen(SettingsPage.PLAYBACK) }
+            MiuixDivider()
+            MiuixSettingsRow(
+                icon = Icons.Default.Security,
+                title = SettingsPage.COMPAT.label,
+                summary = "通知 / 省电 / 悬浮窗权限自检与系统设置入口",
+            ) { onOpen(SettingsPage.COMPAT) }
         }
 
         // 法律文本单独一组：它们不是「设置项」，是用户该知道的使用边界，
@@ -665,6 +675,7 @@ private fun SettingsSubPage(
             SettingsPage.SCRIPT -> ScriptPage(vm, settings)
             SettingsPage.PLAYBACK -> PlaybackPage(vm, settings)
             SettingsPage.DOWNLOADS -> DownloadsPage(vm, settings)
+            SettingsPage.COMPAT -> SystemCompatPage(vm)
             SettingsPage.BACKUP -> BackupRestorePage(vm, settings)
             SettingsPage.TRANSFER -> TransferPage(vm, settings)
             SettingsPage.DEBUG -> DebugPage(vm)
@@ -2330,4 +2341,126 @@ private fun LabeledSlider(
         modifier = Modifier.fillMaxWidth(),
     )
     Spacer(Modifier.height(Spacing.md))
+}
+
+// ---------------- 系统兼容与权限（D5：小米 / HyperOS 与通用权限自检） ----------------
+
+/**
+ * 系统兼容页：逐项说明通知 / 省电 / 悬浮窗 / 自启动（仅小米系）权限为什么需要、
+ * 当前是什么状态、点哪个入口去系统设置。文案明确「不需要关闭全部系统保护」。
+ */
+@Composable
+private fun SystemCompatPage(vm: MainViewModel) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var tick by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) tick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val report = remember(tick) {
+        val pkg = context.packageName
+        val notifGranted = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.POST_NOTIFICATIONS,
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        } else {
+            NotificationManagerCompat.from(context).areNotificationsEnabled()
+        }
+        val batteryWhitelisted = runCatching {
+            val pm = context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+            pm.isIgnoringBatteryOptimizations(pkg)
+        }.getOrNull()
+        val overlayGranted = runCatching { android.provider.Settings.canDrawOverlays(context) }.getOrDefault(false)
+        val xiaomi = com.kiite.player.core.SystemCompat.isXiaomiRom(
+            android.os.Build.BRAND,
+            android.os.Build.MANUFACTURER,
+            android.os.Build.VERSION.INCREMENTAL,
+            android.os.Build.DISPLAY,
+        )
+        com.kiite.player.core.SystemCompat.build(
+            notificationGranted = notifGranted,
+            batteryWhitelisted = batteryWhitelisted,
+            overlayGranted = overlayGranted,
+            isXiaomi = xiaomi,
+        )
+    }
+
+    fun openAction(action: com.kiite.player.core.CompatAction) {
+        val pkg = context.packageName
+        val pkgUri = android.net.Uri.parse("package:" + pkg)
+        val appDetails = android.content.Intent(
+            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri,
+        )
+        val candidates: List<android.content.Intent> = when (action) {
+            com.kiite.player.core.CompatAction.NOTIFICATION_SETTINGS -> listOf(
+                android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, pkg),
+                appDetails,
+            )
+            com.kiite.player.core.CompatAction.BATTERY_SETTINGS -> listOf(
+                android.content.Intent(
+                    android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri,
+                ),
+                android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                appDetails,
+            )
+            com.kiite.player.core.CompatAction.OVERLAY_PERMISSION -> listOf(
+                android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri),
+                appDetails,
+            )
+            com.kiite.player.core.CompatAction.AUTOSTART_SETTINGS -> listOf(
+                android.content.Intent().setComponent(
+                    android.content.ComponentName(
+                        "com.miui.securitycenter",
+                        "com.miui.permcenter.autostart.AutoStartManagementActivity",
+                    ),
+                ),
+                appDetails,
+            )
+            com.kiite.player.core.CompatAction.APP_DETAILS -> listOf(appDetails)
+        }
+        for (intent in candidates) {
+            if (runCatching {
+                    context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }.isSuccess
+            ) {
+                return
+            }
+        }
+        vm.say("无法打开系统设置页，请手动到系统设置里找到本应用")
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        SectionCard("说明") {
+            Text(report.note, style = MaterialTheme.typography.bodySmall)
+            if (report.isXiaomi) {
+                Text(
+                    "已识别到小米 / HyperOS 系统，额外提供自启动入口；其它系统同样可以使用上面的通用权限检查。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        report.items.forEach { item ->
+            SectionCard(item.title + " · " + item.status.label) {
+                Text(item.explanation, style = MaterialTheme.typography.bodySmall)
+                item.hint?.takeIf { it.isNotBlank() }?.let { hint ->
+                    Text(
+                        hint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                val label = item.actionLabel
+                val action = item.action
+                if (label != null && action != null) {
+                    TextButton(onClick = { openAction(action) }) { Text(label) }
+                }
+            }
+        }
+    }
 }
