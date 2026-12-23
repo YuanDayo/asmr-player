@@ -979,7 +979,7 @@ private fun ProjectList(
      * 筛选条件。由 [LibraryContent] 传同一个实例进来，列表因进详情等离开组合再回来时条件不丢；
      * 缺省自己新建一份（独立搜索页用）。
      */
-    filters: LibraryFilterState = remember { LibraryFilterState() },
+    filters: LibraryFilterState = rememberSaveable(saver = LibraryFilterState.Saver) { LibraryFilterState() },
     /** 空态下「重新选择文件夹」的入口。 */
     onChangeRoot: () -> Unit,
     /** 台本匹配报告的开关（状态在外层：曲库顶栏与筛选弹窗都能打开）。 */
