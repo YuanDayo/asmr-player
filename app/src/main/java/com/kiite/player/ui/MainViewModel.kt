@@ -15,7 +15,12 @@ import com.kiite.player.core.HistoryRecord
 import com.kiite.player.core.ParsedScript
 import com.kiite.player.core.ProjectEntry
 import com.kiite.player.core.ProjectGrouper
+import com.kiite.player.core.DiagnosticReport
+import com.kiite.player.core.EncodingDiagnostics
 import com.kiite.player.core.ReadingPosition
+import com.kiite.player.core.ResourceDiagnostics
+import com.kiite.player.core.ScriptInspect
+import com.kiite.player.core.TrackProbe
 import com.kiite.player.core.ReadingState
 import com.kiite.player.core.ScanResult
 import com.kiite.player.core.ScriptAttachment
@@ -1416,6 +1421,94 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setPlayerExpanded(v: Boolean) {
         if (_playerExpanded.value != v) _playerExpanded.value = v
     }
+
+    // ---------- 资源诊断（B6） ----------
+
+    /**
+     * 对当前作品做只读诊断：音频/台本是否存在、编码异常、解析警告、时间轴有效性、
+     * 未匹配原因与并列候选。只读文件，不写音频、台本、匹配关系或校准。
+     */
+    suspend fun diagnoseCurrentWork(): DiagnosticReport = withContext(Dispatchers.IO) {
+        val scan = library.scan.value
+        val cur = playback.currentTrack.value
+        if (scan == null || cur == null) return@withContext DiagnosticReport(0, emptyList())
+        val root = scan.rootPath
+        val projectRoot = ProjectGrouper.projectRootOf(root, cur.folderPath)
+        val tracks = scan.tracks.filter { ProjectGrouper.projectRootOf(root, it.folderPath) == projectRoot }
+        val allScripts = com.kiite.player.core.ScriptWizard.allScripts(tracks, scan.orphanScripts)
+        val projectScriptCount = allScripts
+            .filter { ProjectGrouper.projectRootOf(root, File(it.path).parent.orEmpty()) == projectRoot }
+            .map { it.path }
+            .distinct()
+            .size
+        val manual = library.manualLinks.value
+        val ignored = library.ignoredScriptTracks.value
+        val probes = tracks.map { t ->
+            val primary = t.primaryScript
+            val manualPath = manual[t.path]
+            val inspect = primary?.let { att ->
+                val f = File(att.scriptPath)
+                val exists = f.isFile
+                var parsed: ParsedScript? = null
+                var encodingIssue: String? = null
+                if (exists) {
+                    encodingIssue = readHeadBytes(f)?.let { bytes ->
+                        EncodingDiagnostics.inspect(bytes, truncated = f.length() > bytes.size.toLong())
+                    }
+                    parsed = runCatching { repo.parseScript(att.scriptPath) }.getOrNull()
+                }
+                ScriptInspect(
+                    name = att.scriptName,
+                    format = att.format,
+                    exists = exists,
+                    manual = att.manual,
+                    ambiguous = att.ambiguous,
+                    parseWarning = parsed?.warning,
+                    timedLineCount = parsed?.timedLines?.size ?: 0,
+                    plainChars = parsed?.plainText?.length ?: 0,
+                    encodingIssue = encodingIssue,
+                )
+            }
+            val isIgnored = t.path in ignored
+            val embedded = if (primary == null && !isIgnored) {
+                runCatching { repo.readEmbeddedLyrics(t.path) != null }.getOrDefault(false)
+            } else {
+                false
+            }
+            TrackProbe(
+                trackPath = t.path,
+                trackName = t.baseName,
+                trackExists = File(t.path).isFile,
+                projectScriptFiles = projectScriptCount,
+                manualScriptPath = manualPath,
+                manualScriptExists = manualPath?.let { File(it).isFile },
+                ignoredScript = isIgnored,
+                embeddedLyrics = embedded,
+                primaryScript = inspect,
+                fallbackScriptName = t.scripts.drop(1).firstOrNull { File(it.scriptPath).isFile }?.scriptName,
+            )
+        }
+        ResourceDiagnostics.diagnose(probes)
+    }
+
+    /** 只读文件开头一段（最大 [EncodingDiagnostics.SAMPLE_BYTES]），编码检查用。 */
+    private fun readHeadBytes(f: File): ByteArray? = runCatching {
+        val want = f.length().coerceAtMost(EncodingDiagnostics.SAMPLE_BYTES.toLong()).toInt()
+        if (want <= 0) {
+            ByteArray(0)
+        } else {
+            java.io.FileInputStream(f).use { input ->
+                val buf = ByteArray(want)
+                var off = 0
+                while (off < want) {
+                    val n = input.read(buf, off, want - off)
+                    if (n <= 0) break
+                    off += n
+                }
+                if (off == want) buf else buf.copyOf(off)
+            }
+        }
+    }.getOrNull()
 
     // ---------- 台本阅读位置（B4） ----------
 

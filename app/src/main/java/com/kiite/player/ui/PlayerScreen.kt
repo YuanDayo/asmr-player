@@ -621,6 +621,7 @@ fun PlayerScreen(
     val audioFx by vm.audioFx.collectAsStateWithLifecycle()
     var batchCalibration by remember { mutableStateOf(false) }
     var copyOffsetDialog by remember { mutableStateOf(false) }
+    var showDiagnostics by remember { mutableStateOf(false) }
     var calibrateLine by remember { mutableStateOf<Int?>(null) }
     // 阅读模式：藏起头部与控制卡，台本占满整屏（长台本一集几百句，读的时候不需要封面）
     var readMode by remember { mutableStateOf(false) }
@@ -665,6 +666,7 @@ fun PlayerScreen(
         showCalibration = false
         calibrateLine = null
         copyOffsetDialog = false
+        showDiagnostics = false
     }
 
     if (showScriptPicker) {
@@ -961,6 +963,7 @@ fun PlayerScreen(
                 }
                 // 查看图片已挪到「常用」区（图片是高频查看项，不该埋在折叠的高级里）
                 add(MoreItem(Icons.Default.Info, "作品详细", dismissOnClick = false, onClick = { showWorkInfo = true }))
+                add(MoreItem(Icons.Default.Warning, "资源诊断", dismissOnClick = false, onClick = { showDiagnostics = true }))
                 add(
                     MoreItem(
                         Icons.Default.Repeat,
@@ -1210,6 +1213,13 @@ fun PlayerScreen(
                 ui = script,
                 vm = vm,
                 onDismiss = { copyOffsetDialog = false },
+            )
+        }
+        if (showDiagnostics) {
+            ResourceDiagnosticsDialog(
+                workName = workProject?.name ?: current.folderName,
+                onDismiss = { showDiagnostics = false },
+                load = { vm.diagnoseCurrentWork() },
             )
         }
         calibrateLine?.let { idx ->
