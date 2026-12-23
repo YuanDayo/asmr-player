@@ -33,14 +33,17 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.kiite.player.core.AudioFx
 import com.kiite.player.core.AudioFxPad
 import com.kiite.player.core.AudioFxSettings
 import com.kiite.player.ui.asmrShape
+import com.kiite.player.ui.theme.AsmrTheme
 import com.kiite.player.ui.theme.Radius
 import com.kiite.player.ui.theme.Spacing
 import com.kiite.player.ui.theme.Stroke as StrokeToken
+import com.kiite.player.ui.theme.ThemeMode
 import kotlin.math.roundToInt
 
 /** 音效面板独有的控件尺寸（有名字、可搜、可一处改）。 */
@@ -358,4 +361,31 @@ private fun FxPad(fx: AudioFxSettings, onApply: (AudioFxSettings) -> Unit) {
                 drawCircle(accent, radius = FxDim.padDot.toPx() / 2f, center = dot, style = Stroke(2f))
             },
     )
+}
+
+@Preview(name = "音效控制 · 浅色", showBackground = true, backgroundColor = 0xFFFDFBF7, widthDp = 360)
+@Composable
+private fun AudioFxControlsPreviewLight() {
+    AsmrTheme(themeMode = ThemeMode.LIGHT) {
+        Box(Modifier.padding(Spacing.md)) {
+            AudioFxControls(
+                fx = AudioFxSettings(enabled = true, bassBoost = 300, virtualizer = 500, loudnessGainMb = 1000),
+                onApply = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "音效控制 · 深色大字体", showBackground = true, backgroundColor = 0xFF121212, widthDp = 360, fontScale = 1.3f)
+@Composable
+private fun AudioFxControlsPreviewDark() {
+    AsmrTheme(themeMode = ThemeMode.DARK) {
+        Box(Modifier.padding(Spacing.md)) {
+            AudioFxControls(
+                fx = AudioFxSettings(enabled = true, bassBoost = 700, virtualizer = 200),
+                onApply = {},
+                compact = true,
+            )
+        }
+    }
 }

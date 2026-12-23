@@ -71,6 +71,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1348,7 +1350,9 @@ private fun AppearancePage(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = { vm.setThemeMode(if (darkNow) "light" else "dark") },
-                modifier = Modifier.size(TouchTarget.min),
+                modifier = Modifier
+                    .size(TouchTarget.min)
+                    .semantics { contentDescription = if (darkNow) "切换到浅色主题" else "切换到深色主题" },
             ) {
                 ThemeGlyph(
                     dark = darkNow,

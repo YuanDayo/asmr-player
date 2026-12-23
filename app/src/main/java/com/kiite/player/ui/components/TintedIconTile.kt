@@ -1,7 +1,12 @@
 package com.kiite.player.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -11,11 +16,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.kiite.player.ui.asmrShape
 import com.kiite.player.ui.theme.AccentFill
+import com.kiite.player.ui.theme.AsmrTheme
 import com.kiite.player.ui.theme.IconSize
 import com.kiite.player.ui.theme.Radius
+import com.kiite.player.ui.theme.Spacing
+import com.kiite.player.ui.theme.ThemeMode
 
 /** 图标底块的尺寸档位（本组件专用，不进全局令牌表）。 */
 object IconTileSize {
@@ -58,5 +67,27 @@ fun TintedIconTile(
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription, Modifier.size(iconSize), tint = tint)
+    }
+}
+
+@Preview(name = "图标底块 · 浅色", showBackground = true, backgroundColor = 0xFFFDFBF7, widthDp = 200)
+@Composable
+private fun TintedIconTilePreviewLight() {
+    AsmrTheme(themeMode = ThemeMode.LIGHT) {
+        Column(Modifier.padding(Spacing.md)) {
+            TintedIconTile(icon = Icons.Default.Settings, size = IconTileSize.md)
+            TintedIconTile(icon = Icons.Default.Star, size = IconTileSize.lg, corner = Radius.xxl)
+        }
+    }
+}
+
+@Preview(name = "图标底块 · 深色", showBackground = true, backgroundColor = 0xFF121212, widthDp = 200)
+@Composable
+private fun TintedIconTilePreviewDark() {
+    AsmrTheme(themeMode = ThemeMode.DARK) {
+        Column(Modifier.padding(Spacing.md)) {
+            TintedIconTile(icon = Icons.Default.Settings, size = IconTileSize.md)
+            TintedIconTile(icon = Icons.Default.Star, size = IconTileSize.lg, corner = Radius.xxl)
+        }
     }
 }
