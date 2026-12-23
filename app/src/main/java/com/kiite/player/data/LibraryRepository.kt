@@ -45,6 +45,14 @@ interface LibraryDataSource {
 
     suspend fun clearManualLink(trackPath: String)
 
+    /**
+     * 路径重新定位后整体替换手动指定（B3）：改写前先备份旧文件为 `manual-links.json.bak`。
+     * 默认实现回落到逐条写入，方便测试替身不实现也能编译。
+     */
+    suspend fun replaceManualLinks(links: Map<String, String>) {
+        links.forEach { (track, script) -> saveManualLink(track, script) }
+    }
+
     /** 已从曲库移除、但本地文件仍保留的作品目录（重扫时不复活）。 */
     suspend fun loadHiddenProjects(): Set<String> = emptySet()
 
@@ -363,6 +371,20 @@ class LibraryRepository(private val context: Context) : LibraryDataSource {
         return runCatching {
             json.decodeFromString(ManualLinkStore.serializer(), manualFile.readText()).links
         }.getOrDefault(emptyMap())
+    }
+
+    override suspend fun replaceManualLinks(links: Map<String, String>) = withContext(Dispatchers.IO) {
+        runCatching {
+            if (manualFile.isFile) {
+                File(manualFile.parentFile, manualFile.name + ".bak").writeBytes(manualFile.readBytes())
+            }
+            if (links.isEmpty()) {
+                manualFile.delete()
+            } else {
+                manualFile.writeText(json.encodeToString(ManualLinkStore.serializer(), ManualLinkStore(links)))
+            }
+        }
+        Unit
     }
 
     // ---------- 从 SAF Uri 复制到应用内部存储 ----------

@@ -59,6 +59,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 
 /** 一条可撤销的操作提示：snackbar 上点「撤销」时执行 [undo]。 */
@@ -67,6 +69,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = LibraryRepository(app)
     private val settingsStore = SettingsStore(app)
     private val connection = PlayerConnection(app)
+
+    /** B3：台本关系锚点（文件内容指纹 + 相对路径），路径变化后据它安全重定位。 */
+    private val relationAnchorStore = com.kiite.player.data.RelationAnchorStore(app)
+    private val anchorMutex = Mutex()
 
     private val _settings = MutableStateFlow(AppSettings())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
@@ -89,6 +95,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 say("已开启自动写入，开始把台本写进音频标签…")
                 embedAll()
             }
+            // 扫描完成后先对一遍锚点：文件被移动/重命名时把手动指定与校准找回来
+            reconcileScriptRelations(merged)
         },
     )
 
@@ -175,6 +183,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         currentTrack = { playback.currentTrack.value },
         livePosition = { playback.livePosition() },
         notify = { say(it) },
+        onCalibrationSaved = { key -> recordCalibrationAnchor(key) },
     )
     val script: StateFlow<ScriptUi> = scripts.script
 
@@ -1973,7 +1982,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun assignScript(trackPath: String, scriptPath: String) {
         // 回调在快照重算之后：那时才能拿到带新台本附件的曲目对象
-        library.setManualLink(trackPath, scriptPath) { refreshCurrentTrackScript(trackPath) }
+        library.setManualLink(trackPath, scriptPath) {
+            refreshCurrentTrackScript(trackPath)
+            recordRelationAnchors(listOf(trackPath), listOf(scriptPath))
+        }
     }
 
     fun clearScript(trackPath: String) {
@@ -1986,6 +1998,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val current = playback.currentTrack.value?.path
         library.setManualLinks(links) {
             if (current != null && current in links) refreshCurrentTrackScript(current)
+            recordRelationAnchors(links.keys, links.values)
         }
     }
 
@@ -2011,6 +2024,111 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val updated = library.trackOf(trackPath) ?: return
         playback.replaceCurrentTrack(updated)
         loadScriptFor(updated)
+    }
+
+    // ---------- 台本关系锚点与路径重定位（B3） ----------
+
+    /**
+     * 记录手动指定涉及的文件身份（内容指纹 + 相对路径）。文件不在磁盘上就跳过（例如云盘 URI 导入前的占位）。
+     * 锚点写入串行化，避免手动指派与校准写盘并发读改写互相覆盖。
+     */
+    private fun recordRelationAnchors(trackPaths: Collection<String>, scriptPaths: Collection<String>) {
+        val root = library.scan.value?.rootPath ?: _settings.value.rootPath ?: return
+        viewModelScope.launch {
+            anchorMutex.withLock {
+                withContext(Dispatchers.IO) {
+                    val anchors = relationAnchorStore.load()
+                    val tracks = anchors.tracks.toMutableMap()
+                    val scripts = anchors.scripts.toMutableMap()
+                    var changed = false
+                    for (p in trackPaths) {
+                        val a = com.kiite.player.core.FileAnchors.capture(p, root) ?: continue
+                        if (tracks[p] != a) {
+                            tracks[p] = a
+                            changed = true
+                        }
+                    }
+                    for (p in scriptPaths) {
+                        val a = com.kiite.player.core.FileAnchors.capture(p, root) ?: continue
+                        if (scripts[p] != a) {
+                            scripts[p] = a
+                            changed = true
+                        }
+                    }
+                    if (changed) relationAnchorStore.save(anchors.copy(tracks = tracks, scripts = scripts))
+                }
+            }
+        }
+    }
+
+    /** 校准写盘后记录其键的文件身份：内嵌歌词的键是音频路径（入 track 锚点），其余按台本入 script 锚点。 */
+    private fun recordCalibrationAnchor(key: String) {
+        val scan = library.scan.value
+        val root = scan?.rootPath ?: _settings.value.rootPath ?: return
+        viewModelScope.launch {
+            anchorMutex.withLock {
+                withContext(Dispatchers.IO) {
+                    val anchors = relationAnchorStore.load()
+                    val isTrack = scan?.tracks?.any { it.path == key || it.altPaths.contains(key) } == true ||
+                        anchors.tracks.containsKey(key)
+                    val anchor = com.kiite.player.core.FileAnchors.capture(key, root) ?: return@withContext
+                    val next = if (isTrack) anchors.copy(tracks = anchors.tracks + (key to anchor))
+                    else anchors.copy(scripts = anchors.scripts + (key to anchor))
+                    if (next != anchors) relationAnchorStore.save(next)
+                }
+            }
+        }
+    }
+
+    /**
+     * 扫描完成后对账：文件被重命名 / 移动 / 换根目录时，按锚点把手动指定与校准平移到新路径。
+     * 改写任何关系文件前都会先留 `.bak`；有歧义/冲突的条目保持原样并写日志，不静默覆盖。
+     */
+    private fun reconcileScriptRelations(scan: ScanResult) {
+        viewModelScope.launch {
+            anchorMutex.withLock {
+                val anchors = withContext(Dispatchers.IO) { relationAnchorStore.load() }
+                val links = library.manualLinks.value
+                val cals = scripts.calibrations.value
+                val result = withContext(Dispatchers.IO) {
+                    val allScripts = com.kiite.player.core.ScriptWizard.allScripts(scan.tracks, scan.orphanScripts)
+                    com.kiite.player.core.RelationRelocator.reconcile(
+                        rootPath = scan.rootPath,
+                        tracks = scan.tracks,
+                        scripts = allScripts,
+                        manualLinks = links,
+                        calibrations = cals,
+                        anchors = anchors,
+                    )
+                }
+                if (result.manualLinksChanged) {
+                    repo.replaceManualLinks(result.manualLinks)
+                    library.onManualLinksReplaced(result.manualLinks)
+                }
+                if (result.calibrationsChanged) {
+                    scripts.replaceCalibrations(result.calibrations, backupFirst = true)
+                }
+                if (result.anchors != anchors) {
+                    withContext(Dispatchers.IO) { relationAnchorStore.save(result.anchors) }
+                }
+                if (result.relocated.isNotEmpty()) {
+                    // 当前在播的那一集也可能换了台本路径：让播放页重新加载一次附件
+                    playback.currentTrack.value?.let { refreshCurrentTrackScript(it.path) }
+                    val text = "检测到文件移动或重命名，已重新定位 " + result.movedCount + " 处台本关联"
+                    com.kiite.player.data.AppLog.log(
+                        text + "：" + result.relocated.joinToString("; ") {
+                            it.kind.name.lowercase() + ":" + it.oldPath + " -> " + it.newPath + "(" + it.how.label + ")"
+                        },
+                    )
+                    say(text)
+                }
+                if (result.skipped.isNotEmpty()) {
+                    com.kiite.player.data.AppLog.log(
+                        "台本关系未自动重新定位：" + result.skipped.joinToString("; "),
+                    )
+                }
+            }
+        }
     }
 
     // ---------- 写入标签 ----------

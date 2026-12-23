@@ -344,6 +344,15 @@ class LibraryController(
         }
     }
 
+    /**
+     * B3：ViewModel 已把重新定位后的手动指定落盘，这里只刷新内存 + 重算曲库快照。
+     * 不再次写盘（避免覆盖调用方刚写好的内容 / 重复备份）。
+     */
+    fun onManualLinksReplaced(links: Map<String, String>) {
+        _manualLinks.value = links
+        reapply()
+    }
+
     private fun withManualLinks(scan: ScanResult, links: Map<String, String>): ScanResult {
         val hidden = _hidden.value
         fun hiddenFolder(folderPath: String): Boolean {
