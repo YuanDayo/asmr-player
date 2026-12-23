@@ -1056,6 +1056,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setFavorite(project: ProjectEntry, favorite: Boolean) = works.setFavorite(project, favorite)
 
+    /** 批量收藏（可整批撤销，见 WorkMetaController.setFavoritesBatch）。 */
+    fun setFavoritesBatch(targets: List<ProjectEntry>, favorite: Boolean) =
+        works.setFavoritesBatch(targets, favorite)
+
     fun setSynopsis(project: ProjectEntry, text: String) = works.setSynopsis(project, text)
 
     fun clearWorkTitle(project: ProjectEntry) = works.clearWorkTitle(project)
@@ -1308,14 +1312,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * 和单条一样要顺带清理播放队列；区别是曲目清单**先算好**再动手 ——
      * 删除成功后 `tracksOfProject` 对已移除的作品已经返回空，事后再查就拿不到路径了。
      */
-    fun deleteProjects(projectPaths: Collection<String>, deleteFiles: Boolean) {
+    fun deleteProjects(
+        projectPaths: Collection<String>,
+        deleteFiles: Boolean,
+        onResult: (removed: Set<String>, failures: List<com.kiite.player.domain.BatchDeleteFailure>) -> Unit = { _, _ -> },
+    ) {
         val tracksByProject = projectPaths.associateWith { library.tracksOfProject(it).map { t -> t.path } }
         val current = playback.currentTrack.value?.path
-        library.deleteProjects(projectPaths.toSet(), deleteFiles) done@{ removed ->
-            val gone = removed.flatMap { tracksByProject[it].orEmpty() }.toSet()
-            if (gone.isEmpty()) return@done
-            playback.queueRemovePaths(gone)
-            if (deleteFiles && current != null && current in gone) stop()
+        var failures: List<com.kiite.player.domain.BatchDeleteFailure> = emptyList()
+        library.deleteProjects(
+            projectPaths.toSet(),
+            deleteFiles,
+            onDone = done@{ removed ->
+                val gone = removed.flatMap { tracksByProject[it].orEmpty() }.toSet()
+                if (gone.isNotEmpty()) {
+                    playback.queueRemovePaths(gone)
+                    if (deleteFiles && current != null && current in gone) stop()
+                }
+                // 只移出索引的批量删除可一键撤销（本地文件一直在）；删文件的不可撤销
+                if (!deleteFiles && removed.isNotEmpty()) {
+                    viewModelScope.launch {
+                        _undo.emit(
+                            UndoRequest("已从曲库移出 " + removed.size + " 部作品（本地文件保留）") {
+                                library.restoreProjects(removed)
+                            },
+                        )
+                    }
+                }
+                onResult(removed, failures)
+            },
+            onFailed = { list -> failures = list },
+        )
+    }
+
+    /** 批量把选中的作品加入播放队列，并给一条「撤销」补救。 */
+    fun addProjectsToQueue(projectPaths: Collection<String>) {
+        val tracks = projectPaths.flatMap { library.tracksOfProject(it) }
+        if (tracks.isEmpty()) {
+            say("没有可加入队列的曲目")
+            return
+        }
+        playback.queueAddAll(tracks)
+        val paths = tracks.map { it.path }.toSet()
+        viewModelScope.launch {
+            _undo.emit(
+                UndoRequest("已把 " + tracks.size + " 首加入播放队列") {
+                    playback.queueRemovePaths(paths)
+                },
+            )
         }
     }
 

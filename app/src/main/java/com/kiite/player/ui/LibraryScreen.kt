@@ -154,6 +154,7 @@ import com.kiite.player.core.ScanResult
 import com.kiite.player.core.TrackEntry
 import com.kiite.player.data.AppSettings
 import com.kiite.player.ui.components.AppBottomSheet
+import com.kiite.player.ui.components.AppDialog
 import com.kiite.player.ui.components.PrimaryAction
 import com.kiite.player.ui.components.SecondaryAction
 import com.kiite.player.ui.components.TextAction
@@ -1087,13 +1088,15 @@ private fun ProjectList(
     // 批量删除的确认框与「同时删文件」勾选（和详情页单条删除同一套语义）
     var batchDeleteConfirm by remember { mutableStateOf(false) }
     var batchDeleteFiles by remember { mutableStateOf(false) }
+    // 批量删除后部分失败的报告（项目名 + 原因），非空时弹报告框
+    var batchFailures by remember { mutableStateOf<List<String>>(emptyList()) }
     // 批量把所选项目标级 / 加进播放队列；标级走可撤销的批量接口
     val markSelected: (com.kiite.player.core.WorkRating) -> Unit = { rating ->
         vm.setRatingsBatch(all.filter { selected.contains(it.path) }, rating)
         selected = emptySet()
     }
     val addSelectedToQueue: () -> Unit = {
-        vm.queueAddAll(selected.flatMap { vm.tracksOfProject(it) })
+        vm.addProjectsToQueue(selected)
         selected = emptySet()
     }
     // 当前筛选条件快照（纯数据）：界面 chips、空态、清空都围绕它来，筛选规则在 core 里单测
@@ -1452,14 +1455,19 @@ private fun ProjectList(
                 selected = emptySet()
             },
             onClear = { selected = emptySet() },
-            onSelectAll = { selected = all.map { it.path }.toSet() },
+            // 全选只选当前筛选结果，不会把被筛掉/隐藏的作品一起选进来
+            onSelectAll = { selected = projects.map { it.path }.toSet() },
             onEditName = {
                 all.firstOrNull { selected.contains(it.path) }?.let { quickEdit = it }
             },
             onFavorite = {
                 val targets = all.filter { selected.contains(it.path) }
-                targets.forEach { vm.setFavorite(it, true) }
-                if (targets.isNotEmpty()) vm.say("已收藏 " + targets.size + " 个作品（置顶显示）")
+                if (targets.isEmpty()) {
+                    vm.say("还没有选中作品")
+                } else {
+                    // 批量收藏可整批撤销（恢复每部作品原来的收藏状态）
+                    vm.setFavoritesBatch(targets, true)
+                }
                 selected = emptySet()
             },
             onMarkR18 = { markSelected(com.kiite.player.core.WorkRating.R18) },
@@ -1471,61 +1479,110 @@ private fun ProjectList(
             },
         )
     }
-    // 批量删除确认：和作品详情页那一档同一套措辞，只是数量从 1 变成 N。
-    // 默认「仅移出曲库」—— 批量删文件是不可恢复操作，不能让误点一路走到底。
+    // 批量删除确认：和作品详情页同一套语义，另外明确「影响多少部作品、多少首曲目」。
+    // 默认「仅移出曲库」（可撤销/可恢复）—— 批量删文件不可恢复，不能让误点一路走到底。
     if (batchDeleteConfirm) {
-        val targets = selected
-        androidx.compose.material3.AlertDialog(
+        val targetProjects = all.filter { selected.contains(it.path) }
+        val targetPaths = selected.toSet()
+        val trackTotal = targetProjects.sumOf { it.trackCount }
+        AppDialog(
             onDismissRequest = { batchDeleteConfirm = false },
-            title = { Text("删除选中的 " + targets.size + " 部作品？") },
-            text = {
-                Column {
+            title = "删除选中的 " + targetProjects.size + " 部作品？",
+        ) {
+            Text(
+                "将影响 " + targetProjects.size + " 部作品、共 " + trackTotal + " 首曲目。",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(Spacing.sm))
+            Text(
+                "默认只移出曲库，本地文件不动；之后可在提示条点「撤销」或在设置的「曲库与扫描」里恢复。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(Spacing.sm))
+            Row(
+                Modifier.fillMaxWidth()
+                    .clickable { batchDeleteFiles = !batchDeleteFiles }
+                    .padding(vertical = Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = batchDeleteFiles,
+                    onCheckedChange = { batchDeleteFiles = it },
+                )
+                Text("同时删除本地文件", style = MaterialTheme.typography.bodyMedium)
+            }
+            if (batchDeleteFiles) {
+                Text(
+                    "会连同这些作品文件夹里的音频、台本一起删除，无法恢复。" +
+                        "只处理曲库目录内的文件夹，根目录本身不会被删。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Spacer(Modifier.height(Spacing.xl))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextAction(
+                    text = "取消",
+                    onClick = { batchDeleteConfirm = false },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(Spacing.lg))
+                TextAction(
+                    text = if (batchDeleteFiles) "删除文件并移除" else "仅移出曲库",
+                    onClick = {
+                        if (targetPaths.isNotEmpty()) {
+                            batchDeleteConfirm = false
+                            batch = false
+                            selected = emptySet()
+                            vm.deleteProjects(targetPaths, batchDeleteFiles) { _, failures ->
+                                if (failures.isNotEmpty()) {
+                                    batchFailures = failures.map { it.name + "：" + it.reason }
+                                }
+                            }
+                        }
+                    },
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+    }
+    // 部分失败报告：明确列出哪些作品没有处理成功以及原因
+    if (batchFailures.isNotEmpty()) {
+        AppDialog(
+            onDismissRequest = { batchFailures = emptyList() },
+            title = "部分作品未能移除",
+        ) {
+            Text(
+                "以下 " + batchFailures.size + " 部没有处理成功（其余已处理）：",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(Spacing.sm))
+            Column(
+                Modifier
+                    .heightIn(max = Containers.scrollMaxHeight)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                batchFailures.forEach { line ->
                     Text(
-                        "默认只把这 " + targets.size + " 部作品移出曲库，本地文件不动，" +
-                            "之后可在设置的「曲库与扫描」里逐部恢复。",
+                        "· " + line,
                         style = MaterialTheme.typography.bodySmall,
-                    )
-                    Spacer(Modifier.height(Spacing.sm))
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .clickable { batchDeleteFiles = !batchDeleteFiles }
-                            .padding(vertical = Spacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = batchDeleteFiles,
-                            onCheckedChange = { batchDeleteFiles = it },
-                        )
-                        Text("同时删除本地文件", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    if (batchDeleteFiles) {
-                        Text(
-                            "会连同这些作品文件夹里的音频、台本一起删除，无法恢复。" +
-                                "只处理曲库目录内的文件夹，根目录本身不会被删。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    batchDeleteConfirm = false
-                    val paths = selected.toSet()
-                    batch = false
-                    selected = emptySet()
-                    vm.deleteProjects(paths, batchDeleteFiles)
-                }) {
-                    Text(
-                        if (batchDeleteFiles) "删除文件并移除" else "仅移出曲库",
-                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(vertical = Spacing.xxs),
                     )
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { batchDeleteConfirm = false }) { Text("取消") }
-            },
-        )
+            }
+            Spacer(Modifier.height(Spacing.xl))
+            PrimaryAction(
+                text = "知道了",
+                onClick = { batchFailures = emptyList() },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
     // 长按批量里单选一个作品的快捷编辑：改名称（自定义名优先，RJ 编号退到小标题）+ 收藏置顶
     quickEdit?.let { p ->

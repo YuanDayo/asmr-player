@@ -124,14 +124,53 @@ class WorkMetaController(
     fun workMetaOf(project: ProjectEntry): WorkMeta =
         _workMeta.value[projectKey(project)] ?: WorkMeta()
 
-    private fun putWorkMeta(project: ProjectEntry, meta: WorkMeta) {
-        val key = projectKey(project)
-        val empty = meta.title.isBlank() && !meta.favorite && meta.synopsis.isBlank() &&
+    private fun isEmptyMeta(meta: WorkMeta): Boolean =
+        meta.title.isBlank() && !meta.favorite && meta.synopsis.isBlank() &&
             meta.epNames.isEmpty() && meta.hidden.isEmpty() && meta.order.isEmpty() &&
             meta.series.isBlank()
-        val merged = if (empty) _workMeta.value - key else _workMeta.value + (key to meta)
+
+    private fun putWorkMeta(project: ProjectEntry, meta: WorkMeta) {
+        val key = projectKey(project)
+        val merged = if (isEmptyMeta(meta)) _workMeta.value - key else _workMeta.value + (key to meta)
         _workMeta.value = merged
         workMetaStore.save(merged)
+    }
+
+    /**
+     * 批量收藏 / 取消收藏：逐项恢复批量前的收藏状态（可整批撤销）。
+     * 之前批量栏的收藏是循环调单条且没有撤销，也没有明确数量反馈（C5）。
+     */
+    fun setFavoritesBatch(targets: List<ProjectEntry>, favorite: Boolean) {
+        if (targets.isEmpty()) return
+        val previous = targets.associate { p ->
+            projectKey(p) to (_workMeta.value[projectKey(p)]?.favorite ?: false)
+        }
+        var merged = _workMeta.value
+        targets.forEach { p ->
+            val key = projectKey(p)
+            val base = merged[key] ?: WorkMeta()
+            if (base.favorite == favorite) return@forEach
+            val next = base.copy(favorite = favorite)
+            merged = if (isEmptyMeta(next)) merged - key else merged + (key to next)
+        }
+        _workMeta.value = merged
+        workMetaStore.save(merged)
+        AppLog.log("批量收藏 " + targets.size + " 个作品 → " + favorite)
+        emitUndo(
+            UndoRequest(
+                text = if (favorite) "已收藏 " + targets.size + " 个作品（置顶显示）"
+                else "已取消收藏 " + targets.size + " 个作品",
+            ) {
+                var restored = _workMeta.value
+                previous.forEach { (key, was) ->
+                    val base = restored[key] ?: WorkMeta()
+                    val next = base.copy(favorite = was)
+                    restored = if (isEmptyMeta(next)) restored - key else restored + (key to next)
+                }
+                _workMeta.value = restored
+                workMetaStore.save(restored)
+            },
+        )
     }
 
     /** 改作品名（自定义名称优先于「[编号] 文件夹名」；空白恢复原规则）。 */

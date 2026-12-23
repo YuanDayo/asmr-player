@@ -21,6 +21,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+/** 批量移除里单个作品失败的原因（界面用来给部分失败报告）。 */
+data class BatchDeleteFailure(val path: String, val name: String, val reason: String)
+
 /**
  * 曲库：扫描、手动指定台本的覆盖层、各种按作品/章节取曲目的查询。
  *
@@ -248,18 +251,23 @@ class LibraryController(
      * 索引与会话，批量删除会变成「点一下卡十秒」。所以这里自己攒 `hidden`，
      * 最后统一落盘 + reapply。
      */
-    fun deleteProjects(paths: Collection<String>, deleteFiles: Boolean, onDone: (Set<String>) -> Unit = {}) {
+    fun deleteProjects(
+        paths: Collection<String>,
+        deleteFiles: Boolean,
+        onDone: (Set<String>) -> Unit = {},
+        onFailed: (List<BatchDeleteFailure>) -> Unit = {},
+    ) {
         scope.launch {
             val root = settings().rootPath?.let { runCatching { File(it).canonicalFile }.getOrNull() }
             val removed = LinkedHashSet<String>()
+            val failures = ArrayList<BatchDeleteFailure>()
             var hidden = _hidden.value
-            var failed = 0
             for (raw in paths) {
                 val target = runCatching { File(raw).canonicalFile }.getOrNull()
                 if (root == null || target == null || !target.isDirectory || target == root ||
                     !target.path.startsWith(root.path + File.separator)
                 ) {
-                    failed++
+                    failures.add(BatchDeleteFailure(raw, File(raw).name.ifBlank { raw }, "不在曲库目录内或不是作品目录"))
                     continue
                 }
                 if (deleteFiles) {
@@ -268,7 +276,7 @@ class LibraryController(
                     // 这里再切一次等于多一跳，而且这一跳会让单测的虚拟时间推不动它
                     // —— LibraryDeleteTest 因此在 CI（Linux release 变体）上偶发失败过。
                     if (!repo.deleteProjectFiles(target.path)) {
-                        failed++
+                        failures.add(BatchDeleteFailure(target.path, target.name, "删除文件失败（文件可能被占用或没有写入权限）"))
                         continue
                     }
                     // 文件都没了，隐藏标记留着没有意义（重扫也不会再出现）
@@ -279,7 +287,11 @@ class LibraryController(
                 removed += target.path
             }
             if (removed.isEmpty()) {
-                notify(if (failed > 0) "没有可移除的作品（目录不在曲库内）" else "没有选中可移除的作品")
+                onFailed(failures)
+                notify(
+                    if (failures.isNotEmpty()) "没有可移除的作品（" + failures.size + " 部未处理）"
+                    else "没有选中可移除的作品",
+                )
                 onDone(emptySet())
                 return@launch
             }
@@ -292,7 +304,8 @@ class LibraryController(
             // 只移出索引的那批不用扫，过滤隐藏标记就够了。
             if (deleteFiles) rescan() else reapply()
             if (_selectedProject.value in removed) _selectedProject.value = null
-            val tail = if (failed > 0) "（" + failed + " 部失败）" else ""
+            onFailed(failures)
+            val tail = if (failures.isNotEmpty()) "（" + failures.size + " 部失败）" else ""
             notify(
                 if (deleteFiles) {
                     "已删除 " + removed.size + " 部作品和本地文件" + tail
@@ -301,6 +314,22 @@ class LibraryController(
                 },
             )
             onDone(removed)
+        }
+    }
+
+    /**
+     * 批量放回曲库（只移出索引的批量删除可一键撤销）。
+     * 只改一次隐藏集合、只重算一次曲库。
+     */
+    fun restoreProjects(paths: Collection<String>) {
+        if (paths.isEmpty()) return
+        scope.launch {
+            val next = _hidden.value - paths.toSet()
+            if (next == _hidden.value) return@launch
+            repo.saveHiddenProjects(next)
+            _hidden.value = next
+            reapply()
+            notify("已恢复 " + paths.size + " 部作品到曲库")
         }
     }
 
