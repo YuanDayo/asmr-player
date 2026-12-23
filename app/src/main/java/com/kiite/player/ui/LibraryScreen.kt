@@ -3191,6 +3191,13 @@ private fun ProjectDetail(
         val myTags = remember(project, manualTags) { vm.tagsOf(project) }
         val rating = remember(project, manualRatings, dlsiteMeta) { vm.ratingOf(project) }
         val work = remember(project, dlsiteMeta) { vm.dlsiteOf(project.path) }
+        // 自动来源（不含手动覆盖）：编辑弹窗与详情页据此展示「当前生效来源」
+        val autoTitle = remember(project, work) {
+            com.kiite.player.core.MetadataPriority.title("", work?.title, project.name)
+        }
+        val autoSynopsis = remember(project, work) {
+            com.kiite.player.core.MetadataPriority.synopsis("", work?.synopsis)
+        }
         // 「暂时显示」是内存态，但会让 shouldHideR18 的结果翻转 —— 放进依赖里才有重组
         val revealedR18 by vm.revealedR18.collectAsStateWithLifecycle()
         val r18Hidden = remember(project, rating, detailSettings.hideR18, revealedR18) {
@@ -3371,6 +3378,8 @@ private fun ProjectDetail(
                 project = project,
                 tracks = allTracks,
                 meta = wm,
+                autoTitle = autoTitle,
+                autoSynopsis = autoSynopsis,
                 knownSeries = vm.knownSeries().filter { it != vm.seriesOf(project) },
                 onSave = { title, favorite, synopsis, names, hidden, series ->
                     vm.setWorkTitle(project, title)
@@ -3660,8 +3669,9 @@ private fun ProjectDetail(
                 TextAction(text = "暂时显示", onClick = { vm.revealHiddenR18(project) })
             }
         }
-        // 简介：优先手写，其次 DLsite 自动抓的；折叠 3 行，末尾可展开
-        val synopsisText = wm.synopsis.ifBlank { work?.synopsis.orEmpty() }
+        // 简介：手动编辑 > DLsite 抓取；折叠 3 行，末尾可展开
+        val resolvedSynopsis = remember(project, workMetaMap, dlsiteMeta) { vm.resolvedSynopsis(project) }
+        val synopsisText = resolvedSynopsis?.value.orEmpty()
         if (synopsisText.isNotBlank()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg)) {
                 MiuixText(
@@ -3781,11 +3791,15 @@ private fun ProjectDetail(
                     .format(java.util.Date(java.io.File(project.path).lastModified()))
             }.getOrDefault("")
         }
+        val resolvedSynopsis = remember(project, workMetaMap, dlsiteMeta) { vm.resolvedSynopsis(project) }
         val infoRows = buildList {
             work?.circle?.takeIf { it.isNotBlank() }?.let { add("社团" to it) }
             work?.tags?.takeIf { it.isNotEmpty() }?.let { add("类别" to it.joinToString(" / ")) }
             code?.let { add("编号" to it) }
             add("分级" to rating.label)
+            // 元数据来源可见：手动编辑 > DLsite 抓取 > 文件夹名
+            add("名称来源" to (if (wm.title.isNotBlank()) com.kiite.player.core.MetaSource.MANUAL else autoTitle.source).label)
+            resolvedSynopsis?.let { add("简介来源" to it.source.label) }
             if (work?.owned == true) add("购买" to "已购买")
             work?.releaseDate?.takeIf { it.isNotBlank() }?.let { add("发售" to it) }
             if (addedDate.isNotBlank()) add("收录" to addedDate)
@@ -4338,6 +4352,10 @@ private fun WorkEditDialog(
     project: ProjectEntry,
     tracks: List<TrackEntry>,
     meta: com.kiite.player.data.WorkMeta,
+    /** 自动标题（DLsite 标题或文件夹名），用于说明被手动值覆盖了什么。 */
+    autoTitle: com.kiite.player.core.MetaField<String>,
+    /** 自动简介（DLsite 简介）；没有则为 null。 */
+    autoSynopsis: com.kiite.player.core.MetaField<String>?,
     knownSeries: List<String>,
     onSave: (String, Boolean, String, Map<String, String>, Set<String>, String) -> Unit,
     onDismiss: () -> Unit,
@@ -4372,6 +4390,26 @@ private fun WorkEditDialog(
                     singleLine = true,
                     placeholder = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 )
+                Spacer(Modifier.height(Spacing.xs))
+                // 来源可见：手动值覆盖了哪个自动来源；清空即可回到自动来源（保存后生效）
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (title.isNotBlank()) {
+                            "当前生效：手动编辑（覆盖「" + autoTitle.source.label + " · " +
+                                autoTitle.value.take(24) + "」）"
+                        } else {
+                            "当前生效：" + autoTitle.source.label + " · " + autoTitle.value.take(28)
+                        },
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (title.isNotBlank()) {
+                        TextAction(text = "恢复自动", onClick = { title = "" })
+                    }
+                }
                 Row(
                     Modifier.fillMaxWidth().clickable { favorite = !favorite }.padding(vertical = Spacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
@@ -4400,6 +4438,26 @@ private fun WorkEditDialog(
                     minLines = 3,
                     placeholder = { Text("写点简介；留空则不显示") },
                 )
+                Spacer(Modifier.height(Spacing.xs))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        when {
+                            synopsis.isNotBlank() && autoSynopsis != null ->
+                                "当前生效：手动编辑（覆盖 DLsite 简介 " + autoSynopsis.value.length + " 字）"
+                            synopsis.isNotBlank() -> "当前生效：手动编辑（无自动简介可回退）"
+                            autoSynopsis != null -> "当前生效：DLsite 简介（" + autoSynopsis.value.length + " 字）"
+                            else -> "暂无自动简介，可手写；留空不显示"
+                        },
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (synopsis.isNotBlank()) {
+                        TextAction(text = "恢复自动", onClick = { synopsis = "" })
+                    }
+                }
                 Spacer(Modifier.height(Spacing.sm))
                 Text("系列（组曲名，留空不归类）", style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.height(Spacing.xs))

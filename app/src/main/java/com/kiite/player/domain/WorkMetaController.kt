@@ -154,6 +154,20 @@ class WorkMetaController(
         AppLog.log("简介：" + project.name + " → " + text.trim().take(30))
     }
 
+    /** 恢复自动标题：清掉手动标题，显示规则回到「DLsite 标题 > 文件夹名」。 */
+    fun clearWorkTitle(project: ProjectEntry) {
+        if (workMetaOf(project).title.isBlank()) return
+        putWorkMeta(project, workMetaOf(project).copy(title = ""))
+        AppLog.log("恢复自动标题：" + project.name)
+    }
+
+    /** 恢复自动简介：清掉手动简介，显示规则回到「DLsite 简介」。 */
+    fun clearSynopsis(project: ProjectEntry) {
+        if (workMetaOf(project).synopsis.isBlank()) return
+        putWorkMeta(project, workMetaOf(project).copy(synopsis = ""))
+        AppLog.log("恢复自动简介：" + project.name)
+    }
+
     // ---------- 系列（组曲） ----------
 
     /** 作品所属系列；空白 = 未归类。 */

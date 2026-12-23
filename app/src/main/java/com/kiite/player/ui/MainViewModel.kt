@@ -1058,6 +1058,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setSynopsis(project: ProjectEntry, text: String) = works.setSynopsis(project, text)
 
+    fun clearWorkTitle(project: ProjectEntry) = works.clearWorkTitle(project)
+
+    fun clearSynopsis(project: ProjectEntry) = works.clearSynopsis(project)
+
+    /**
+     * 解析后的标题与来源：手动编辑 > DLsite 抓取 > 文件夹名。
+     * 与 [MetadataPriority] 同一份规则，界面用它展示来源。
+     */
+    fun resolvedTitle(project: ProjectEntry): com.kiite.player.core.MetaField<String> =
+        com.kiite.player.core.MetadataPriority.title(
+            workMetaOf(project).title,
+            dlsiteOf(project.path)?.title,
+            project.name,
+        )
+
+    /** 解析后的简介与来源；手写与 DLsite 都为空时返回 null。 */
+    fun resolvedSynopsis(project: ProjectEntry): com.kiite.player.core.MetaField<String>? =
+        com.kiite.player.core.MetadataPriority.synopsis(
+            workMetaOf(project).synopsis,
+            dlsiteOf(project.path)?.synopsis,
+        )
+
     // ---------- 系列（组曲） ----------
 
     fun seriesOf(project: ProjectEntry): String = works.seriesOf(project)
