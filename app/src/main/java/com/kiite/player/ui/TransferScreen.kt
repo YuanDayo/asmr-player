@@ -221,9 +221,10 @@ fun TransferPage(vm: MainViewModel, settings: AppSettings) {
 
         is TransferUiState.Received -> TransferDonePanel(
             title = "接收完成",
-            lines = listOf(
+            lines = listOfNotNull(
                 "已从「${s.peerName}」收到 ${s.filesWritten} 个新文件${if (s.skipped > 0) "（跳过 ${s.skipped} 个已存在文件）" else ""}，共 ${SizeFormat.text(s.bytes)}。",
-                "已恢复应用设置、登录状态与 ${s.works} 部作品清单；曲库保存到 ${s.targetRoot}。",
+                if (s.warning.isNotBlank()) s.warning
+                else "已恢复应用设置、登录状态与 ${s.works} 部作品清单；曲库保存到 ${s.targetRoot}。",
                 "书签、听音进度、标签等数据已替换，需要重启应用后才会加载生效。",
             ),
             onPrimary = { vm.restartApp() },

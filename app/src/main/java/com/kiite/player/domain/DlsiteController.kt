@@ -784,6 +784,15 @@ class DlsiteController(
     }
 
     /**
+     * 备份恢复/回滚用：无条件按传入列表覆盖已购清单（空列表也落盘清空）。
+     * 与 [importPurchases] 的区别是允许恢复成空，便于「覆盖恢复」与失败回滚。
+     */
+    fun restorePurchases(list: List<DlsitePurchase>) {
+        _purchases.value = list
+        if (list.isEmpty()) store.clearPurchases() else runCatching { store.savePurchases(list) }
+    }
+
+    /**
      * 给已购条目补抓元数据（标题之外的封面 / 社团 / 简介），让主页「已购未下载」
      * 直接带封面显示。串行小步跑，避免并发把 DLsite 打挂；本地已有识别结果的跳过。
      */

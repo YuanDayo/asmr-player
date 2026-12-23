@@ -1179,22 +1179,25 @@ private fun DownloadTaskRow(
 @Composable
 private fun BackupRestorePage(vm: MainViewModel, settings: AppSettings) {
     val restored by vm.restoredWorks.collectAsStateWithLifecycle()
+    var exportWithCredentials by remember { mutableStateOf(false) }
     val createLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
-        if (uri != null) vm.exportBackup(uri)
+        if (uri != null) vm.exportBackup(uri, exportWithCredentials)
     }
     val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.importBackup(uri)
+        if (uri != null) vm.prepareBackupImport(uri)
     }
     var confirmExport by remember { mutableStateOf(false) }
 
     SectionCard("导出") {
-        FieldHint("把当前设置、DLsite 登录状态和作品清单写进一个本地文件，方便换手机或清数据后恢复。")
+        FieldHint(
+            "把当前设置、头像、已购清单、作品清单，以及播放历史 / 书签 / 续播进度 / 台本校准 / 标签 / 作品元数据等本地数据写进一个本地文件。登录状态默认不导出，可在弹窗里单独勾选。",
+        )
         Text(
-            "文件里含登录凭证，请当密码一样保管。",
+            "导出前会先在本地临时文件生成并回读校验；默认文件不含登录凭证。",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(Spacing.sm))
         PrimaryAction(
@@ -1207,15 +1210,16 @@ private fun BackupRestorePage(vm: MainViewModel, settings: AppSettings) {
     if (confirmExport) {
         BackupExportConfirmDialog(
             onDismiss = { confirmExport = false },
-            onConfirm = {
+            onConfirm = { includeCredentials ->
                 confirmExport = false
+                exportWithCredentials = includeCredentials
                 createLauncher.launch("kiite-backup.json")
             },
         )
     }
 
     SectionCard("导入") {
-        FieldHint("选一个之前导出的备份文件，恢复设置、登录状态与作品清单。")
+        FieldHint("选一个之前导出的备份文件，先查看内容、兼容性与覆盖范围，再选择合并或覆盖恢复；登录状态默认不写回。")
         Spacer(Modifier.height(Spacing.sm))
         SecondaryAction(
             text = "选择备份文件导入",

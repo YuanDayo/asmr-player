@@ -139,8 +139,54 @@ class HistoryController(
         play(track, queueFor(track, record.projectPath), HistoryMath.resumePositionOf(record))
     }
 
-    fun remove(trackPath: String) {
+    /**
+     * E4：曲目 / 作品文件夹移动后，把历史里的旧路径改写到新路径。
+     * 不删除记录；两条旧记录落到同一新路径时保留最近播放/次数更多的合并结果。
+     */
+    fun relocate(moves: Map<String, com.kiite.player.core.TrackMove>): Int {
+        if (moves.isEmpty()) return 0
         val state = _history.value
+        var changed = 0
+        val merged = LinkedHashMap<String, HistoryRecord>()
+        for (record in state.records) {
+            val move = moves[record.trackPath]
+            val next = if (move == null) {
+                val pm = moves.values.firstOrNull { it.oldProjectPath.isNotBlank() && it.oldProjectPath == record.projectPath }
+                if (pm != null && pm.newProjectPath.isNotBlank()) {
+                    record.copy(projectPath = pm.newProjectPath, projectName = pm.newProjectName.ifBlank { record.projectName })
+                } else {
+                    record
+                }
+            } else {
+                changed++
+                record.copy(
+                    trackPath = move.newPath,
+                    projectPath = move.newProjectPath.ifBlank { record.projectPath },
+                    projectName = move.newProjectName.ifBlank { record.projectName },
+                )
+            }
+            val old = merged[next.trackPath]
+            if (old == null) {
+                merged[next.trackPath] = next
+            } else {
+                // 同一新路径出现多条旧记录：保留最近播放的那条，次数合并
+                val keep = if (next.lastPlayedAtMs >= old.lastPlayedAtMs) next else old
+                val other = if (keep === next) old else next
+                merged[next.trackPath] = keep.copy(
+                    playedCount = keep.playedCount + other.playedCount,
+                    finishedAtMs = maxOf(keep.finishedAtMs, other.finishedAtMs),
+                )
+            }
+        }
+        val nextRecords = merged.values.toList()
+        if (changed > 0 || nextRecords != state.records) {
+            _history.value = state.copy(records = nextRecords)
+            save()
+        }
+        return changed
+    }
+
+    fun remove(trackPath: String) {        val state = _history.value
         val target = state.records.firstOrNull { it.trackPath == trackPath } ?: return
         _history.value = state.copy(records = HistoryMath.remove(state.records, trackPath))
         save()

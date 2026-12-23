@@ -163,6 +163,40 @@ class BookmarkController(
         )
     }
 
+    /** E4：曲目 / 作品路径变化后改写书签里的旧路径，不删除任何书签。 */
+    fun relocate(moves: Map<String, com.kiite.player.core.TrackMove>): Int {
+        if (moves.isEmpty()) return 0
+        val old = _bookmarks.value
+        var changed = 0
+        val next = old.map { bm ->
+            val move = moves[bm.trackPath]
+            if (move != null) {
+                changed++
+                bm.copy(
+                    trackPath = move.newPath,
+                    projectPath = move.newProjectPath.ifBlank { bm.projectPath },
+                    projectName = move.newProjectName.ifBlank { bm.projectName },
+                )
+            } else {
+                val pm = moves.values.firstOrNull { it.oldProjectPath.isNotBlank() && it.oldProjectPath == bm.projectPath }
+                if (pm != null && pm.newProjectPath.isNotBlank()) {
+                    changed++
+                    bm.copy(
+                        projectPath = pm.newProjectPath,
+                        projectName = pm.newProjectName.ifBlank { bm.projectName },
+                    )
+                } else {
+                    bm
+                }
+            }
+        }
+        if (changed > 0) {
+            _bookmarks.value = next
+            save()
+        }
+        return changed
+    }
+
     /** 点书签：同一集就跳过去；别的集先切歌再定位到那个时间点。 */
     fun open(bm: Bookmark) {
         val current = currentTrack()

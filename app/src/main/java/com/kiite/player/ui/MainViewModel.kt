@@ -41,7 +41,19 @@ import com.kiite.player.domain.PlaybackController
 import com.kiite.player.domain.ScriptController
 import com.kiite.player.domain.WorkMetaController
 import com.kiite.player.data.AppSettings
+import com.kiite.player.data.AppDataAssets
+import com.kiite.player.data.AtomicFiles
+import com.kiite.player.data.BackupFile
+import com.kiite.player.data.BackupPreview
+import com.kiite.player.data.BackupRestore
+import com.kiite.player.data.BackupRestoreResult
+import com.kiite.player.data.BackupStore
 import com.kiite.player.data.BookmarkStore
+import com.kiite.player.data.RestoreApplyResult
+import com.kiite.player.data.RestoreMode
+import com.kiite.player.data.clearDlsiteSession
+import com.kiite.player.data.dlsiteCookiesSnapshot
+import com.kiite.player.data.restoreDlsiteCookies
 import com.kiite.player.data.CacheManager
 import com.kiite.player.data.HistoryFile
 import com.kiite.player.data.HistoryStore
@@ -796,29 +808,81 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _restoredWorks = MutableStateFlow<List<com.kiite.player.data.BackupWork>>(emptyList())
     val restoredWorks: StateFlow<List<com.kiite.player.data.BackupWork>> = _restoredWorks.asStateFlow()
 
+    /** E2/E3：已解析、待用户确认的备份预览（null = 没有待确认的导入）。 */
+    private val _backupPreview = MutableStateFlow<BackupPreview?>(null)
+    val backupPreview: StateFlow<BackupPreview?> = _backupPreview.asStateFlow()
+
+    /** E3：最近一次恢复的结果（成功/失败、是否需要重启）。 */
+    private val _backupRestoreResult = MutableStateFlow<BackupRestoreResult?>(null)
+    val backupRestoreResult: StateFlow<BackupRestoreResult?> = _backupRestoreResult.asStateFlow()
+
+    /** 当前预览对应的已解码备份，确认恢复时使用。 */
+    private var pendingBackup: BackupFile? = null
+
     /**
-     * 导出备份到用户选的 SAF 文件位置。
-     * 内容 = 当前设置 + DLsite 登录 Cookie + 已购清单 + 「之前有哪些作品」。
-     * 文件里含登录态，界面文案已提示用户当密码一样保管。
+     * 导出备份到用户选的 SAF 文件位置（E2）。
+     *
+     * 内容 = 设置 + 头像 + 已购清单 + 作品清单 + 白名单内的本地数据文件（历史/书签/校准/元数据等）；
+     * DLsite 登录 Cookie **默认不写入**，只有用户明确勾选 [includeCredentials] 才带上。
+     * 写入顺序：先在本地临时文件完整生成并回读校验，再写到用户选的位置，最后尽可能回读比对，
+     * 避免半成品成为唯一备份。
      */
-    fun exportBackup(uri: Uri) {
+    fun exportBackup(uri: Uri, includeCredentials: Boolean = false) {
         viewModelScope.launch {
-            val backup = withContext(Dispatchers.IO) { runCatching { buildBackupFile() }.getOrThrow() }
-            withContext(Dispatchers.IO) {
-                val text = com.kiite.player.data.BackupStore.encode(backup)
-                val out = getApplication<Application>().contentResolver.openOutputStream(uri)
-                    ?: error("无法写入所选位置")
-                out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val app = getApplication<Application>()
+                    val backup = buildBackupFile(
+                        includeAppData = true,
+                        includeCredentials = includeCredentials,
+                    )
+                    val validation = BackupStore.validate(backup)
+                    if (!validation.compatible) {
+                        error(validation.errors.firstOrNull() ?: "生成的备份未通过自校验")
+                    }
+                    val text = BackupStore.encode(backup)
+                    val tmp = File(app.cacheDir, "kiite-backup-export.tmp")
+                    try {
+                        if (!AtomicFiles.writeText(tmp, text)) error("无法写入临时备份文件")
+                        val recheck = BackupStore.validate(BackupStore.decode(tmp.readText()))
+                        if (!recheck.compatible) error("临时备份回读校验失败")
+                        val bytes = tmp.readBytes()
+                        val resolver = app.contentResolver
+                        val out = resolver.openOutputStream(uri) ?: error("无法写入所选位置")
+                        out.use { it.write(bytes) }
+                        // 回读比对：部分 provider 不支持重新打开输入流，此时以写入成功为准
+                        val readBack = runCatching {
+                            resolver.openInputStream(uri)?.use { it.readBytes() }
+                        }.getOrNull()
+                        if (readBack != null && !readBack.contentEquals(bytes)) {
+                            error("写入后回读内容不一致，请重试")
+                        }
+                    } finally {
+                        runCatching { tmp.delete() }
+                    }
+                    backup
+                }
             }
-            say("备份已导出（设置、登录状态、" + backup.works.size + " 部作品清单）")
+            outcome.fold(
+                { backup ->
+                    val dataNote = if (backup.appData.isNotEmpty()) "、" + backup.appData.size + " 类本地数据" else ""
+                    val credNote = if (backup.dlsiteCookies.isNotEmpty()) "、登录状态" else "（未含登录状态）"
+                    say("备份已导出：设置" + dataNote + credNote + "、" + backup.works.size + " 部作品清单")
+                },
+                { e -> say("导出失败：" + (e.message ?: "未知错误")) },
+            )
         }
     }
 
     /**
      * 收集整份备份：设置 + 头像（base64）+ DLsite 登录 Cookie + 已购清单 + 作品清单。
-     * 导出备份与「一键换机」共用同一份口径，避免两边字段慢慢跑偏。
+     * 导出备份与「一键换机」共用同一份口径，避免两边字段慢慢跑偏；换机时应用数据文件由
+     * 传输通道单独复制，所以那边不重复塞进 [BackupFile.appData]（[includeAppData] = false）。
      */
-    private suspend fun buildBackupFile(): com.kiite.player.data.BackupFile = withContext(Dispatchers.IO) {
+    private suspend fun buildBackupFile(
+        includeAppData: Boolean = false,
+        includeCredentials: Boolean = true,
+    ): BackupFile = withContext(Dispatchers.IO) {
         runCatching {
             val projects = library.scan.value?.projects.orEmpty()
             val localCodes = projects.mapNotNull { dlsiteCodeOf(it)?.uppercase() }.toSet()
@@ -841,48 +905,187 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (f.isFile) Base64.encodeToString(f.readBytes(), Base64.NO_WRAP) else null
                 }.getOrNull()
             }
-            com.kiite.player.data.BackupFile(
+            val app = getApplication<Application>()
+            val appData = if (includeAppData) AppDataAssets.collect(app.filesDir) else emptyMap()
+            val cookies = if (includeCredentials) {
+                runCatching { dlsiteCookiesSnapshot() }.getOrDefault(emptyMap())
+            } else {
+                emptyMap()
+            }
+            BackupStore.buildV2(
                 exportedAt = System.currentTimeMillis(),
                 appVersion = AppInfo.VERSION_NAME,
                 settings = _settings.value,
                 avatarBase64 = avatarBase64,
-                dlsiteCookies = com.kiite.player.data.dlsiteCookiesSnapshot(),
+                dlsiteCookies = cookies,
+                includesCredentials = includeCredentials,
                 dlsitePurchases = dlsiteBox.purchases.value,
                 works = map.values.toList(),
+                appData = appData,
             )
         }.getOrThrow()
     }
 
     /**
-     * 从用户选的 SAF 文件导入备份：恢复设置、DLsite 登录态、已购清单与作品清单。
-     * 作品清单只记下来，是否批量补下由界面上的按钮决定（避免导入即猛下）。
+     * 选择备份文件后先解析、校验并生成预览（E3），不直接写任何本地数据。
+     * 真正的恢复在用户确认 [applyBackupImport] 后执行。
      */
-    fun importBackup(uri: Uri) {
+    fun prepareBackupImport(uri: Uri) {
         viewModelScope.launch {
-            val backup = withContext(Dispatchers.IO) {
+            val outcome = withContext(Dispatchers.IO) {
                 runCatching {
-                    val text = getApplication<Application>().contentResolver.openInputStream(uri)
+                    val app = getApplication<Application>()
+                    val text = app.contentResolver.openInputStream(uri)
                         ?.bufferedReader(Charsets.UTF_8)
                         ?.use { it.readText() }
                         ?: error("无法读取所选文件")
-                    com.kiite.player.data.BackupStore.decode(text)
-                }.getOrThrow()
-            }
-            settingsStore.overwriteAll(backup.settings)
-            var restored = backup.settings
-            backup.avatarBase64?.let { b64 ->
-                runCatching {
-                    val dest = File(getApplication<Application>().filesDir, "avatar.jpg")
-                    dest.writeBytes(Base64.decode(b64, Base64.DEFAULT))
-                    settingsStore.setAvatarPath(dest.absolutePath)
-                    restored = restored.copy(avatarPath = dest.absolutePath)
+                    val backup = BackupStore.decode(text)
+                    val name = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "备份文件"
+                    backup to BackupRestore.preview(backup, app.filesDir).copy(sourceName = name)
                 }
             }
+            outcome.fold(
+                { (backup, preview) ->
+                    pendingBackup = backup
+                    _backupRestoreResult.value = null
+                    _backupPreview.value = preview
+                },
+                { e -> say("无法读取备份：" + (e.message ?: "不是有效的备份文件")) },
+            )
+        }
+    }
+
+    /** 关闭恢复预览（不写入任何数据）。 */
+    fun dismissBackupImport() {
+        pendingBackup = null
+        _backupPreview.value = null
+    }
+
+    /** 关闭恢复结果提示。 */
+    fun dismissBackupRestoreResult() {
+        _backupRestoreResult.value = null
+    }
+
+    /**
+     * 按预览确认执行恢复：默认 [RestoreMode.MERGE] 只补缺失数据，REPLACE 才覆盖；
+     * 登录 Cookie 默认不写回，只有用户单独确认 [restoreCredentials] 才恢复。
+     * 本地数据文件在写入前自动快照，任何一步失败整体回滚。
+     */
+    fun applyBackupImport(mode: RestoreMode, restoreCredentials: Boolean) {
+        val backup = pendingBackup ?: return
+        val preview = _backupPreview.value ?: return
+        if (!preview.compatible) return
+        pendingBackup = null
+        _backupPreview.value = null
+        viewModelScope.launch {
+            val result = applyBackup(backup, mode, restoreCredentials)
+            _backupRestoreResult.value = result
+            if (result.ok) {
+                _restoredWorks.value = backup.works
+                val extra = buildString {
+                    append("已恢复设置与 ").append(result.written).append(" 个本地数据文件")
+                    if (result.credentialsRestored) append("、登录状态")
+                    if (result.needsRestart) append("；重启应用后生效")
+                }
+                say(extra)
+            } else {
+                say("恢复失败，已回滚：" + (result.error ?: "未知错误"))
+            }
+        }
+    }
+
+    private suspend fun applyBackup(
+        backup: BackupFile,
+        mode: RestoreMode,
+        restoreCredentials: Boolean,
+    ): BackupRestoreResult {
+        val app = getApplication<Application>()
+        val filesDir = app.filesDir
+        val oldSettings = _settings.value
+        val oldPurchases = dlsiteBox.purchases.value
+        val oldWorks = _restoredWorks.value
+        val oldCookies = runCatching { dlsiteCookiesSnapshot() }.getOrDefault(emptyMap())
+        val avatarFile = File(filesDir, "avatar.jpg")
+        val oldAvatarBytes = withContext(Dispatchers.IO) {
+            if (avatarFile.isFile) runCatching { avatarFile.readBytes() }.getOrNull() else null
+        }
+        val plan = withContext(Dispatchers.IO) { BackupRestore.plan(backup, filesDir, mode) }
+        val applied = withContext(Dispatchers.IO) {
+            runCatching { BackupRestore.applyAppData(backup, filesDir, plan) }
+                .getOrElse { RestoreApplyResult(false, 0, plan.skipped, it.message ?: "写入本地数据失败") }
+        }
+        if (!applied.ok) {
+            return BackupRestoreResult(
+                ok = false,
+                written = 0,
+                skipped = applied.skipped,
+                error = applied.error ?: "写入本地数据失败",
+                snapshotDir = applied.snapshotDir,
+                worksCount = oldWorks.size,
+            )
+        }
+        val store = com.kiite.player.data.DlsiteStore(app)
+        try {
+            settingsStore.overwriteAll(backup.settings)
+            var restored = backup.settings
+            if (backup.avatarBase64 != null) {
+                val bytes = Base64.decode(backup.avatarBase64, Base64.DEFAULT)
+                if (!AtomicFiles.writeBytes(avatarFile, bytes)) error("头像写入失败")
+                settingsStore.setAvatarPath(avatarFile.absolutePath)
+                restored = restored.copy(avatarPath = avatarFile.absolutePath)
+            } else {
+                settingsStore.setAvatarPath(null)
+                restored = restored.copy(avatarPath = null)
+            }
             _settings.value = restored
-            com.kiite.player.data.restoreDlsiteCookies(backup.dlsiteCookies)
-            dlsiteBox.importPurchases(backup.dlsitePurchases)
-            _restoredWorks.value = backup.works
-            say("已恢复设置、登录状态与 " + backup.works.size + " 部作品清单")
+            val restorePurchases = backup.dlsitePurchases.isNotEmpty() || mode == RestoreMode.REPLACE
+            if (restorePurchases) dlsiteBox.restorePurchases(backup.dlsitePurchases)
+            var creds = false
+            if (restoreCredentials && backup.dlsiteCookies.isNotEmpty()) {
+                restoreDlsiteCookies(backup.dlsiteCookies)
+                store.saveCookies(backup.dlsiteCookies)
+                creds = true
+            }
+            return BackupRestoreResult(
+                ok = true,
+                written = applied.written,
+                skipped = applied.skipped,
+                snapshotDir = applied.snapshotDir,
+                settingsRestored = true,
+                credentialsRestored = creds,
+                purchasesCount = if (restorePurchases) backup.dlsitePurchases.size else oldPurchases.size,
+                worksCount = backup.works.size,
+                needsRestart = applied.written > 0,
+            )
+        } catch (e: Exception) {
+            val snapshot = File(applied.snapshotDir ?: File(filesDir, BackupRestore.SNAPSHOT_DIR).absolutePath)
+            withContext(Dispatchers.IO) {
+                runCatching { BackupRestore.rollbackAppData(filesDir, snapshot) }
+            }
+            runCatching { settingsStore.overwriteAll(oldSettings) }
+            _settings.value = oldSettings
+            runCatching { dlsiteBox.restorePurchases(oldPurchases) }
+            runCatching {
+                clearDlsiteSession()
+                restoreDlsiteCookies(oldCookies)
+                if (oldCookies.isEmpty()) store.clearCookies() else store.saveCookies(oldCookies)
+            }
+            runCatching {
+                if (oldAvatarBytes != null) {
+                    AtomicFiles.writeBytes(avatarFile, oldAvatarBytes)
+                } else if (avatarFile.exists()) {
+                    avatarFile.delete()
+                }
+            }
+            runCatching { settingsStore.setAvatarPath(oldSettings.avatarPath) }
+            return BackupRestoreResult(
+                ok = false,
+                written = 0,
+                skipped = applied.skipped,
+                error = e.message ?: "恢复失败",
+                snapshotDir = applied.snapshotDir,
+                worksCount = oldWorks.size,
+            )
         }
     }
 
@@ -1033,38 +1236,80 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         if (cur is TransferUiState.Running && !cur.sending) _transfer.value = cur.copy(progress = p)
                     },
                 )
-                val backup = withContext(Dispatchers.IO) {
-                    runCatching { com.kiite.player.data.BackupStore.decode(result.manifest.backupJson) }.getOrNull()
+                val decoded = withContext(Dispatchers.IO) {
+                    if (result.manifest.backupJson.isBlank()) null
+                    else runCatching { BackupStore.decode(result.manifest.backupJson) }.getOrNull()
                 }
-                if (backup != null) {
+                val validation = decoded?.let { BackupStore.validate(it) }
+                var warning = ""
+                var restoredWorksCount = 0
+                if (decoded != null && validation?.compatible == true) {
                     // 旧机的 rootPath / 头像路径是旧机上的绝对路径：在新机上换成新选的目录。
-                    val patched = backup.settings.copy(rootPath = target.absolutePath)
-                    settingsStore.overwriteAll(patched)
-                    var restored = patched
-                    backup.avatarBase64?.let { b64 ->
-                        runCatching {
+                    val oldSettings = _settings.value
+                    val oldPurchases = dlsiteBox.purchases.value
+                    val oldWorks = _restoredWorks.value
+                    val oldCookies = runCatching { dlsiteCookiesSnapshot() }.getOrDefault(emptyMap())
+                    val avatarFile = File(app.filesDir, "avatar.jpg")
+                    val oldAvatar = withContext(Dispatchers.IO) {
+                        if (avatarFile.isFile) runCatching { avatarFile.readBytes() }.getOrNull() else null
+                    }
+                    val store = com.kiite.player.data.DlsiteStore(app)
+                    try {
+                        val patched = decoded.settings.copy(rootPath = target.absolutePath)
+                        settingsStore.overwriteAll(patched)
+                        var restored = patched
+                        decoded.avatarBase64?.let { b64 ->
                             val dest = File(app.filesDir, "avatar.jpg")
-                            dest.writeBytes(Base64.decode(b64, Base64.DEFAULT))
+                            if (!AtomicFiles.writeBytes(dest, Base64.decode(b64, Base64.DEFAULT))) error("头像写入失败")
                             settingsStore.setAvatarPath(dest.absolutePath)
                             restored = restored.copy(avatarPath = dest.absolutePath)
                         }
+                        _settings.value = restored
+                        clearDlsiteSession()
+                        restoreDlsiteCookies(decoded.dlsiteCookies)
+                        if (decoded.dlsiteCookies.isEmpty()) store.clearCookies() else store.saveCookies(decoded.dlsiteCookies)
+                        dlsiteBox.restorePurchases(decoded.dlsitePurchases)
+                        _restoredWorks.value = decoded.works
+                        restoredWorksCount = decoded.works.size
+                    } catch (e: Exception) {
+                        // 恢复设置中途失败：本机原有设置 / 头像 / 登录态 / 已购全部回滚，只保留新曲库目录
+                        runCatching { settingsStore.overwriteAll(oldSettings) }
+                        runCatching { dlsiteBox.restorePurchases(oldPurchases) }
+                        _restoredWorks.value = oldWorks
+                        runCatching {
+                            clearDlsiteSession()
+                            restoreDlsiteCookies(oldCookies)
+                            if (oldCookies.isEmpty()) store.clearCookies() else store.saveCookies(oldCookies)
+                        }
+                        runCatching {
+                            if (oldAvatar != null) AtomicFiles.writeBytes(avatarFile, oldAvatar)
+                            else if (avatarFile.exists()) avatarFile.delete()
+                        }
+                        runCatching { settingsStore.setAvatarPath(oldSettings.avatarPath) }
+                        runCatching { settingsStore.setRootPath(target.absolutePath) }
+                        _settings.value = oldSettings.copy(rootPath = target.absolutePath)
+                        warning = "旧手机发来的设置恢复失败，已回滚本机设置与登录状态：" + (e.message ?: "未知错误")
                     }
-                    _settings.value = restored
-                    com.kiite.player.data.restoreDlsiteCookies(backup.dlsiteCookies)
-                    dlsiteBox.importPurchases(backup.dlsitePurchases)
-                    _restoredWorks.value = backup.works
                 } else {
-                    // 老版本旧机没带备份 JSON：至少把曲库根目录指到新选的位置
+                    // 老版本旧机没带备份 JSON，或备份未通过校验：不覆盖本机设置，至少把曲库根目录指到新选的位置
                     settingsStore.setRootPath(target.absolutePath)
                     _settings.value = _settings.value.copy(rootPath = target.absolutePath)
+                    warning = when {
+                        decoded != null -> "旧手机发来的设置未通过校验（" +
+                            (validation?.errors?.firstOrNull() ?: "格式不识别") +
+                            "），已跳过设置恢复，仅保留本机设置并把曲库目录设为 " + target.absolutePath
+                        result.manifest.backupJson.isNotBlank() -> "旧手机发来的设置无法解析，已跳过设置恢复，仅保留本机设置并把曲库目录设为 " + target.absolutePath
+                        else -> ""
+                    }
                 }
                 _transfer.value = TransferUiState.Received(
                     peerName = result.manifest.deviceName.ifBlank { peerName },
                     filesWritten = result.filesWritten,
                     skipped = result.skippedFiles,
                     bytes = result.bytesWritten,
-                    works = backup?.works?.size ?: 0,
+                    works = restoredWorksCount,
                     targetRoot = target.absolutePath,
+                    warning = warning,
                 )
             } catch (e: CancellationException) {
                 _transfer.value = TransferUiState.Idle
@@ -2538,8 +2783,47 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         "台本关系未自动重新定位：" + result.skipped.joinToString("; "),
                     )
                 }
+                // E4：同一轮扫描后顺带修正历史 / 书签 / 续播进度里的旧曲目路径
+                relocatePlaybackPaths(scan)
             }
         }
+    }
+
+    /**
+     * E4：曲库扫描完成后，按新扫描结果重定位历史 / 书签 / 续播进度里的旧曲目路径。
+     * 对不上的旧记录保留原样（文件失效时界面已有「文件已失效」提示），不删除任何数据。
+     */
+    private suspend fun relocatePlaybackPaths(scan: ScanResult) {
+        val newPaths = HashSet<String>()
+        scan.tracks.forEach { t ->
+            newPaths.add(t.path)
+            newPaths.addAll(t.altPaths)
+        }
+        val requests = LinkedHashMap<String, String>()
+        historyLog.history.value.records.forEach { r ->
+            if (r.trackPath !in newPaths) requests.putIfAbsent(r.trackPath, r.projectPath)
+        }
+        marks.bookmarks.value.forEach { b ->
+            if (b.trackPath !in newPaths) requests.putIfAbsent(b.trackPath, b.projectPath)
+        }
+        playback.progress.value.keys.forEach { p ->
+            if (p !in newPaths) requests.putIfAbsent(p, "")
+        }
+        val stale = requests.filterKeys { !File(it).isFile }
+        if (stale.isEmpty()) return
+        val result = withContext(Dispatchers.IO) {
+            com.kiite.player.core.TrackPathRelocator.plan(stale, scan)
+        }
+        if (result.isEmpty) return
+        val movedHistory = historyLog.relocate(result.moves)
+        val movedBookmarks = marks.relocate(result.moves)
+        val movedProgress = playback.relocateProgress(result.moves)
+        val text = "检测到文件移动或重命名，已重新定位 " + result.moves.size + " 首曲目的播放记录（历史 " +
+            movedHistory + "、书签 " + movedBookmarks + "、续播进度 " + movedProgress + "）"
+        com.kiite.player.data.AppLog.log(
+            text + "：" + result.moves.values.joinToString("; ") { it.oldPath + " -> " + it.newPath },
+        )
+        say(text)
     }
 
     // ---------- 写入标签 ----------

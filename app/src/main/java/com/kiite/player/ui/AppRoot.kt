@@ -522,6 +522,9 @@ private fun MainScaffold(vm: MainViewModel) {
         )
     }
 
+    // 备份恢复：选完文件后的「内容预览 / 覆盖范围 / 失败回滚结果」全局只挂一份
+    BackupImportHost(vm)
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val wide = maxWidth >= WideScreenMinWidth
     // 悬浮玻璃底栏：不再用 Scaffold.bottomBar 占位，

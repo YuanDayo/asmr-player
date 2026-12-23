@@ -97,6 +97,26 @@ class PlaybackController(
     /** 某个曲目上次播放到的位置（毫秒）。 */
     fun progressOf(path: String): Long = _progress.value[path] ?: 0L
 
+    /** E4：曲目路径变化后把续播进度改写到新路径（不丢原进度）。 */
+    fun relocateProgress(moves: Map<String, com.kiite.player.core.TrackMove>): Int {
+        if (moves.isEmpty()) return 0
+        val map = _progress.value
+        var changed = 0
+        val next = LinkedHashMap<String, Long>()
+        for ((path, pos) in map) {
+            val move = moves[path]
+            val target = move?.newPath ?: path
+            if (move != null) changed++
+            val old = next[target]
+            next[target] = if (old == null) pos else maxOf(old, pos)
+        }
+        if (changed > 0 && next != map) {
+            _progress.value = next
+            progressStore.save(next)
+        }
+        return changed
+    }
+
     // ---------- 连接与事件 ----------
 
     fun attach(c: MediaController) {

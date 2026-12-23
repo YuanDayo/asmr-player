@@ -50,6 +50,8 @@ sealed interface TransferUiState {
         val bytes: Long,
         val works: Int,
         val targetRoot: String,
+        /** 设置恢复未完成时的提示（例如旧机备份校验不通过，只保留了曲库目录与本机设置）。 */
+        val warning: String = "",
     ) : TransferUiState
 
     /** 出错；[sending] 标明是哪一端的失败，界面给出重试入口。 */

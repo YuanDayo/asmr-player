@@ -130,6 +130,7 @@ fun HomeScreen(
     val currentTrack by vm.currentTrack.collectAsStateWithLifecycle()
     var scriptWizardOpen by remember { mutableStateOf(false) }
     var confirmExport by remember { mutableStateOf(false) }
+    var exportWithCredentials by remember { mutableStateOf(false) }
     // 首页内的二级页（整屏盖上来，返回键回首页）：
     // 历史 / 统计 / 已购作品都属于「首页这一支」，不值得单独占一个底部标签。
     var subPage by remember { mutableStateOf<HomeSubPage?>(null) }
@@ -153,9 +154,9 @@ fun HomeScreen(
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri -> if (uri != null) vm.exportBackup(uri) }
+    ) { uri -> if (uri != null) vm.exportBackup(uri, exportWithCredentials) }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.importBackup(uri)
+        if (uri != null) vm.prepareBackupImport(uri)
     }
 
     val records = history.records.sortedByDescending { it.lastPlayedAtMs }
@@ -200,8 +201,9 @@ fun HomeScreen(
     if (confirmExport) {
         BackupExportConfirmDialog(
             onDismiss = { confirmExport = false },
-            onConfirm = {
+            onConfirm = { includeCredentials ->
                 confirmExport = false
+                exportWithCredentials = includeCredentials
                 exportLauncher.launch("kiite-backup.json")
             },
         )
@@ -545,7 +547,7 @@ fun HomeScreen(
                         }
                         Spacer(Modifier.height(Spacing.xs))
                         Text(
-                            "把设置、DLsite 登录状态和作品清单存成本地文件；换机或清数据后导入恢复。",
+                            "把设置、本地数据与作品清单存成本地文件；换机或清数据后导入恢复。默认不含登录状态。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
