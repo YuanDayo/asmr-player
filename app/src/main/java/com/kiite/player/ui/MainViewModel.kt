@@ -120,6 +120,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val scanning: StateFlow<Boolean> = library.scanning
     val scanProgress: StateFlow<com.kiite.player.core.ScanProgress?> = library.scanProgress
     val scanError: StateFlow<String?> = library.scanError
+
+    /** 上次扫描后未见到的作品 / 疑似移动（只提示，不删除数据）。 */
+    val presence: StateFlow<com.kiite.player.core.PresenceReport> = library.presence
     val selectedProject: StateFlow<String?> = library.selectedProject
     val manualLinks: StateFlow<Map<String, String>> = library.manualLinks
 

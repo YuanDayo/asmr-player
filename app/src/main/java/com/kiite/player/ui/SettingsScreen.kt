@@ -503,6 +503,7 @@ private fun SettingsHome(vm: MainViewModel, settings: AppSettings, onOpen: (Sett
         LibraryAuditDialog(
             projects = scan?.projects ?: emptyList(),
             tracksOf = { vm.tracksOfProject(it) },
+            presence = vm.presence.value,
             onDismiss = { showAudit = false },
         )
     }

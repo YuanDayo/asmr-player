@@ -51,14 +51,16 @@ import com.kiite.player.ui.theme.Spacing
 fun LibraryAuditDialog(
     projects: List<ProjectEntry>,
     tracksOf: (String) -> List<TrackEntry>,
+    presence: com.kiite.player.core.PresenceReport? = null,
     onDismiss: () -> Unit,
 ) {
     val report = remember(projects) {
         LibraryAudit.audit(projects) { p -> tracksOf(p.path) }
     }
+    val presenceEmpty = presence == null || presence.empty
 
     AppDialog(onDismissRequest = onDismiss) {
-        if (report.empty) {
+        if (report.empty && presenceEmpty) {
             Column(
                 Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -93,48 +95,54 @@ fun LibraryAuditDialog(
                 )
             }
         } else {
+            val hasIssues = report.totalIssues > 0
             Column(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier
                             .size(ControlSize.action)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.14f)),
+                            .background(
+                                (if (hasIssues) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                                    .copy(alpha = 0.14f),
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            Icons.Default.Warning,
+                            if (hasIssues) Icons.Default.Warning else Icons.Default.CheckCircle,
                             null,
                             Modifier.size(IconSize.lg),
-                            tint = MaterialTheme.colorScheme.error,
+                            tint = if (hasIssues) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                         )
                     }
                     Spacer(Modifier.width(Spacing.md))
                     Text(
-                        "发现 " + report.totalIssues + " 处问题",
+                        if (hasIssues) "发现 " + report.totalIssues + " 处问题" else "曲库有变化（数据未删除）",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                     )
                 }
                 Spacer(Modifier.height(Spacing.md))
-                val counts = report.issues.groupingBy { it.type }.eachCount()
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.itemGap)) {
-                    counts.entries.take(3).forEach { (type, count) ->
-                        Box(
-                            Modifier
-                                .clip(asmrShape(Radius.pill))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .padding(horizontal = Spacing.md, vertical = Spacing.xs),
-                        ) {
-                            Text(
-                                type.label + " " + count,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                if (report.issues.isNotEmpty()) {
+                    val counts = report.issues.groupingBy { it.type }.eachCount()
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.itemGap)) {
+                        counts.entries.take(3).forEach { (type, count) ->
+                            Box(
+                                Modifier
+                                    .clip(asmrShape(Radius.pill))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .padding(horizontal = Spacing.md, vertical = Spacing.xs),
+                            ) {
+                                Text(
+                                    type.label + " " + count,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
+                    Spacer(Modifier.height(Spacing.sm))
                 }
-                Spacer(Modifier.height(Spacing.sm))
                 Column(
                     Modifier
                         .heightIn(max = Containers.scrollMaxHeight)
@@ -164,12 +172,47 @@ fun LibraryAuditDialog(
                             )
                         }
                     }
+                    // 上次扫描后未见到的作品：只报告，不删除任何按作品编号/路径保存的数据（C6）
+                    val p = presence
+                    if (p != null && !p.empty) {
+                        if (p.missing.isNotEmpty()) {
+                            Spacer(Modifier.height(Spacing.sm))
+                            Text(
+                                "上次扫描后未见到（" + p.missing.size + " 部，数据未删除）",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            p.missing.forEach { m ->
+                                Text(
+                                    "· " + m.name + " · " + m.path,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (p.moved.isNotEmpty()) {
+                            Spacer(Modifier.height(Spacing.sm))
+                            Text(
+                                "疑似移动了位置（" + p.moved.size + " 部，按作品编号/文件夹名匹配）",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            p.moved.forEach { mv ->
+                                Text(
+                                    "· " + mv.previous.name + " → " + mv.current.name + "（按" + mv.matchedBy + "）",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 }
                 if (report.duplicates.isNotEmpty()) {
                     Spacer(Modifier.height(Spacing.sm))
                     Text(
                         "重复组 " + report.duplicates.size + " 组；" +
-                            "「疑似重复」表示同名且同大小，几乎可断定是拷贝副本。",
+                            "「疑似重复」表示同名且同大小，几乎可断定是拷贝副本；" +
+                            "同名但大小不同只算候选，需人工确认。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

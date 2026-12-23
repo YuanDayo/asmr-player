@@ -59,6 +59,13 @@ class LibraryController(
     private val _scanError = MutableStateFlow<String?>(null)
     val scanError: StateFlow<String?> = _scanError.asStateFlow()
 
+    /** 上次扫描有、这次按原路径没见到的作品（路径变化/缺失的报告；只提示，不删任何数据）。 */
+    private val _presence = MutableStateFlow<com.kiite.player.core.PresenceReport>(com.kiite.player.core.PresenceReport())
+    val presence: StateFlow<com.kiite.player.core.PresenceReport> = _presence.asStateFlow()
+
+    /** 用户主动删除文件的路径：下一次扫描不要把它们误报成「缺失」。 */
+    private val expectedGone = java.util.Collections.synchronizedSet(HashSet<String>())
+
     private val _selectedProject = MutableStateFlow<String?>(null)
     val selectedProject: StateFlow<String?> = _selectedProject.asStateFlow()
 
@@ -88,6 +95,8 @@ class LibraryController(
         _scan.value = null
         rawScan = null
         _selectedProject.value = null
+        _presence.value = com.kiite.player.core.PresenceReport()
+        expectedGone.clear()
     }
 
     fun rescan() {
@@ -136,6 +145,22 @@ class LibraryController(
             outcome
                 .onSuccess { result ->
                     _scanError.value = null
+                    // 对比上一轮与本次扫描：报告缺失/疑似移动的作品（不修改任何数据）
+                    val prev = rawScan
+                    _presence.value = if (prev != null && prev.rootPath == result.rootPath) {
+                        val before = prev.projects.map { com.kiite.player.core.ProjectRef(it.path, it.name, it.code) }
+                        val after = result.projects.map { com.kiite.player.core.ProjectRef(it.path, it.name, it.code) }
+                        val raw = com.kiite.player.core.LibraryPresence.compare(before, after)
+                        val gone = expectedGone.toSet()
+                        expectedGone.removeAll(gone)
+                        com.kiite.player.core.PresenceReport(
+                            missing = raw.missing.filterNot { it.path in gone },
+                            moved = raw.moved.filterNot { it.previous.path in gone },
+                        )
+                    } else {
+                        expectedGone.clear()
+                        com.kiite.player.core.PresenceReport()
+                    }
                     rawScan = result
                     val merged = withManualLinks(result, _manualLinks.value)
                     _scan.value = merged
@@ -224,6 +249,7 @@ class LibraryController(
                     onDone(false)
                     return@launch
                 }
+                expectedGone.add(target.path)
                 if (target.path in _hidden.value) {
                     repo.saveHiddenProjects(_hidden.value - target.path)
                     _hidden.value = _hidden.value - target.path
@@ -279,6 +305,7 @@ class LibraryController(
                         failures.add(BatchDeleteFailure(target.path, target.name, "删除文件失败（文件可能被占用或没有写入权限）"))
                         continue
                     }
+                    expectedGone.add(target.path)
                     // 文件都没了，隐藏标记留着没有意义（重扫也不会再出现）
                     hidden = hidden - target.path
                 } else {

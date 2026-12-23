@@ -38,6 +38,15 @@ object LibraryAudit {
         val sizeBytes: Long,
     )
 
+    /** 重复判定依据：只看曲目文件（规范化文件名 + 大小），不按作品标题合并。 */
+    enum class DuplicateBasis(val label: String) {
+        /** 跨作品同名且同大小（>1MB）：几乎可以断定同一份音频被拷贝了两份。 */
+        STRONG_SAME_NAME_AND_SIZE("同名且同大小（强重复）"),
+
+        /** 跨作品同名但大小不同：只算候选，需要人工确认，不会自动合并。 */
+        CANDIDATE_SAME_NAME("同名但大小不同（弱候选）"),
+    }
+
     /** 一组跨作品重复：key 是「规范化文件名 + 扩展名」。 */
     data class DuplicateGroup(
         val key: String,
@@ -49,6 +58,9 @@ object LibraryAudit {
             get() = files.size > 1 &&
                 files.map { it.sizeBytes }.distinct().size == 1 &&
                 files.first().sizeBytes > 1_000_000L
+
+        val basis: DuplicateBasis
+            get() = if (strong) DuplicateBasis.STRONG_SAME_NAME_AND_SIZE else DuplicateBasis.CANDIDATE_SAME_NAME
     }
 
     data class Report(
