@@ -2,20 +2,23 @@ package com.kiite.player.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,15 +26,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kiite.player.core.ProjectEntry
 import com.kiite.player.core.ScriptCandidate
-import com.kiite.player.core.ScriptRef
-import com.kiite.player.core.ScriptWizard
+import com.kiite.player.core.ScriptReportEntry
+import com.kiite.player.core.ScriptReportPlan
+import com.kiite.player.core.ScriptReportPlanner
 import com.kiite.player.core.TrackEntry
 import com.kiite.player.domain.ScriptStatus
 import com.kiite.player.ui.components.AppBottomSheet
+import com.kiite.player.ui.components.InlineLoading
 import com.kiite.player.ui.components.PrimaryAction
 import com.kiite.player.ui.components.TextAction
+import com.kiite.player.ui.theme.Containers
 import com.kiite.player.ui.theme.Radius
 import com.kiite.player.ui.theme.Spacing
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 台本匹配向导：曲库页与设置页共用。
@@ -42,6 +50,9 @@ import com.kiite.player.ui.theme.Spacing
  * - 「其余 N 首套用同规则」把本作品剩下没台本的音频一次性按各自最优候选补上；
  * - 「无台本」只写忽略清单，不改任何文件，之后报告不再重复列出；
  * - 空状态 / 关闭照旧可用，底部可一键恢复已忽略的条目。
+ *
+ * 报告计算（全量候选 + 每条曲目的批量方案）在后台线程一次算完，列表按需组合，
+ * 几百首未匹配时打开弹层不再卡住主线程。
  */
 @Composable
 fun ScriptReportDialog(
@@ -53,115 +64,127 @@ fun ScriptReportDialog(
 ) {
     val scan by vm.scan.collectAsStateWithLifecycle()
     val ignored by vm.ignoredScriptTracks.collectAsStateWithLifecycle()
-    val rootPath = scan?.rootPath.orEmpty()
+    val latestScan by rememberUpdatedState(scan)
+    val latestTracksOf by rememberUpdatedState(tracksOf)
 
-    // 逐曲目判断而不是 project.scriptCount == 0：后者会把「5 首里缺 2 首」的
-    // 部分匹配作品漏掉，而那正是逐集配台本时最常见的形态
-    val allTracks = projects.flatMap { tracksOf(it.path) }
-    val pendingByProject = projects.mapNotNull { p ->
-        val missing = tracksOf(p.path).filter { !it.hasScript && it.path !in ignored }
-        if (missing.isEmpty()) null else p to missing
+    val plan by produceState<ScriptReportPlan?>(
+        initialValue = null,
+        key1 = projects,
+        key2 = scan?.orphanScripts,
+        key3 = ignored,
+    ) {
+        val current = latestScan
+        // tracksOf 在主线程先取好（只是列表查表），磁盘统计与打分放到 IO
+        val tracksByPath = HashMap<String, List<TrackEntry>>(projects.size)
+        for (p in projects) tracksByPath[p.path] = latestTracksOf(p.path)
+        value = withContext(Dispatchers.IO) {
+            ScriptReportPlanner.plan(
+                projects = projects,
+                tracksOf = { tracksByPath[it].orEmpty() },
+                ignored = ignored,
+                orphans = current?.orphanScripts.orEmpty(),
+                rootPath = current?.rootPath.orEmpty(),
+            )
+        }
     }
-    val pendingCount = pendingByProject.sumOf { it.second.size }
-    val allScripts = rememberScripts(allTracks, scan?.orphanScripts.orEmpty())
 
     // 整屏向导改底部弹层：候选多时自然滚动，不再挤在居中小对话框里
     AppBottomSheet(onDismissRequest = onDismiss, title = "台本匹配向导") {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.xl),
-        ) {
-            if (pendingCount == 0) {
-                Text(
-                    if (ignored.isEmpty()) {
-                        "全部音频都匹配到了台本，无需处理。"
-                    } else {
-                        "全部音频都已匹配或标记为无台本。"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                Text(
-                    "还有 " + pendingCount + " 首音频没匹配到台本。下面是按同目录 / 同编号 / 相似名称" +
-                        "排出的候选，点「采用」立即生效：",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                pendingByProject.forEach { (project, missing) ->
-                    missing.forEach { track ->
-                        key(track.path) {
+        val data = plan
+        if (data == null) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.xl, vertical = Spacing.xl),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                InlineLoading("正在分析台本匹配…")
+            }
+        } else {
+            LazyColumn(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = Containers.scrollMaxHeight),
+                contentPadding = PaddingValues(horizontal = Spacing.xl),
+            ) {
+                if (data.pendingCount == 0) {
+                    item(key = "empty") {
+                        Text(
+                            if (ignored.isEmpty()) {
+                                "全部音频都匹配到了台本，无需处理。"
+                            } else {
+                                "全部音频都已匹配或标记为无台本。"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    item(key = "summary") {
+                        Text(
+                            "还有 " + data.pendingCount + " 首音频没匹配到台本。下面是按同目录 / 同编号 / 相似名称" +
+                                "排出的候选，点「采用」立即生效：",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    items(data.entries, key = { it.track.path }) { entry ->
+                        key(entry.track.path) {
                             WizardTrackCard(
                                 vm = vm,
-                                projectName = project.name,
-                                track = track,
-                                projectPending = missing,
-                                allScripts = allScripts,
-                                rootPath = rootPath,
-                                onPickScript = { onPickTrack(track) },
+                                entry = entry,
+                                onPickScript = { onPickTrack(entry.track) },
                             )
                         }
                     }
                 }
-            }
-            if (ignored.isNotEmpty()) {
-                Spacer(Modifier.height(Spacing.sm))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "已标记「无台本」" + ignored.size + " 首",
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    TextAction(
-                        text = "恢复",
-                        onClick = { ignored.forEach { vm.setScriptIgnored(it, false) } },
-                    )
+                if (ignored.isNotEmpty()) {
+                    item(key = "ignored") {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = Spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "已标记「无台本」" + ignored.size + " 首",
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextAction(
+                                text = "恢复",
+                                onClick = { ignored.forEach { vm.setScriptIgnored(it, false) } },
+                            )
+                        }
+                    }
+                }
+                item(key = "done") {
+                    Column(Modifier.fillMaxWidth()) {
+                        Spacer(Modifier.height(Spacing.md))
+                        PrimaryAction(
+                            text = "完成",
+                            onClick = onDismiss,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(Spacing.sm))
+                    }
                 }
             }
-            Spacer(Modifier.height(Spacing.md))
-            PrimaryAction(
-                text = "完成",
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(Spacing.sm))
         }
     }
 }
-
-/**
- * 台本全集：孤儿台本 + 已挂在某条曲目上的台本，去重后再参与候选打分。
- * 用 [ScriptWizard.allScripts] 只是把「文件大小 / 修改时间」从磁盘补到 [ScriptRef] 上。
- */
-@Composable
-private fun rememberScripts(allTracks: List<TrackEntry>, orphans: List<ScriptRef>): List<ScriptRef> =
-    ScriptWizard.allScripts(allTracks, orphans)
 
 /** 一条未匹配音频的向导卡片：候选项 + 首句预览 + 置信度 + 批量套用 / 忽略。 */
 @Composable
 private fun WizardTrackCard(
     vm: MainViewModel,
-    projectName: String,
-    track: TrackEntry,
-    projectPending: List<TrackEntry>,
-    allScripts: List<ScriptRef>,
-    rootPath: String,
+    entry: ScriptReportEntry,
     onPickScript: () -> Unit,
 ) {
-    val candidates = ScriptWizard.rank(track, allScripts, rootPath)
-    // 「本作品其余音频套用同规则」：每条剩下没台本的音频各取最高分候选，低分不硬塞
-    val batch = ScriptWizard.batchPlan(
-        tracks = projectPending,
-        scripts = allScripts,
-        rootPath = rootPath,
-        alreadyChosen = mapOf(track.path to track.path),
-    )
+    val track = entry.track
+    val candidates = entry.candidates
+    val batch = entry.batch
 
     Column(
         Modifier
@@ -178,7 +201,7 @@ private fun WizardTrackCard(
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            projectName,
+            entry.projectName,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,

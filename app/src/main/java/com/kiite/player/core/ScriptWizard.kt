@@ -33,8 +33,34 @@ object ScriptWizard {
         scripts: List<ScriptRef>,
         rootPath: String,
         max: Int = MAX_CANDIDATES,
-    ): List<ScriptCandidate> {
+    ): List<ScriptCandidate> = rankWith(ScriptMatcher(), track, scripts, rootPath, max)
+
+    /**
+     * 一次给多条未匹配音频排候选：共用同一个 [ScriptMatcher]，报告页一次算几百首时
+     * 不必每条都新建打分器。返回值按曲目路径索引，顺序与 [tracks] 一致。
+     */
+    fun rankAll(
+        tracks: List<TrackEntry>,
+        scripts: List<ScriptRef>,
+        rootPath: String,
+        max: Int = MAX_CANDIDATES,
+    ): Map<String, List<ScriptCandidate>> {
+        if (tracks.isEmpty()) return emptyMap()
         val matcher = ScriptMatcher()
+        val out = LinkedHashMap<String, List<ScriptCandidate>>(tracks.size)
+        for (track in tracks) {
+            out[track.path] = rankWith(matcher, track, scripts, rootPath, max)
+        }
+        return out
+    }
+
+    private fun rankWith(
+        matcher: ScriptMatcher,
+        track: TrackEntry,
+        scripts: List<ScriptRef>,
+        rootPath: String,
+        max: Int,
+    ): List<ScriptCandidate> {
         val already = track.scripts.map { it.scriptPath }.toSet()
         val ordered = scripts.asSequence()
             .filter { it.path !in already }
