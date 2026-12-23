@@ -194,6 +194,7 @@ import com.kiite.player.core.ProjectEntry
 import com.kiite.player.core.ReadingPosition
 import com.kiite.player.core.ReadingState
 import com.kiite.player.core.TimedLine
+import com.kiite.player.core.TimeFormat
 import com.kiite.player.core.TrackEntry
 import com.kiite.player.ui.components.AppDialog
 import com.kiite.player.ui.components.AsmrSlider
@@ -1029,7 +1030,7 @@ fun PlayerScreen(
                 if (group == "播放") {
                     MenuLabel("播放倍数")
                     DropdownMenuItem(
-                        text = { Text("倍率 " + formatSpeed(ui.speed) + "（在「更多」里加减）") },
+                        text = { Text("倍率 " + TimeFormat.speed(ui.speed) + "（在「更多」里加减）") },
                         onClick = { onDone(); moreSheet = true },
                     )
                 }
@@ -2432,7 +2433,7 @@ private fun ReadModeBar(
             modifier = Modifier.weight(1f),
         )
         Text(
-            formatTime(positionMs) + " / " + formatTime(durationMs),
+            TimeFormat.clock(positionMs) + " / " + TimeFormat.clock(durationMs),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -2500,7 +2501,7 @@ private fun ReadThinBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                formatTime(positionMs) + " / " + formatTime(durationMs),
+                TimeFormat.clock(positionMs) + " / " + TimeFormat.clock(durationMs),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2682,20 +2683,6 @@ private fun SleepModeView(
 }
 
 /** 播放页头部：新版 = 大封面居中；经典 = 紧凑一行，可随时切换。 */
-/** 倍数显示：0.5 / 0.75 / 1.0 / 1.25 … */
-private fun formatSpeed(v: Float): String = when (v) {
-    0.5f -> "0.5"
-    0.75f -> "0.75"
-    1.0f -> "1.0"
-    1.25f -> "1.25"
-    1.5f -> "1.5"
-    1.75f -> "1.75"
-    2.0f -> "2.0"
-    2.5f -> "2.5"
-    3.0f -> "3.0"
-    else -> String.format(java.util.Locale.US, "%.2f", v)
-}
-
 /**
  * 曲目卡（参考图第一块）：封面 + 标题 / 编号 / 播放状态 + 收藏 + 更多。
  *
@@ -3191,7 +3178,7 @@ private fun WorkInfoSheet(
             InfoLine("文件", track.name)
             InfoLine("格式", track.formats.joinToString(" / "))
             InfoLine("大小", com.kiite.player.core.SizeFormat.text(track.sizeBytes))
-            InfoLine("时长", track.durationMs?.takeIf { it > 0 }?.let { formatTime(it) } ?: "—")
+            InfoLine("时长", track.durationMs?.takeIf { it > 0 }?.let { TimeFormat.clock(it) } ?: "—")
             InfoLine(
                 "台本",
                 when {
@@ -3545,7 +3532,7 @@ private fun SpeedStepper(speed: Float, onStep: (Int) -> Unit) {
             Icon(Icons.Default.Remove, contentDescription = "减慢")
         }
         Text(
-            text = formatSpeed(speed),
+            text = TimeFormat.speed(speed),
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.titleMedium,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -3978,12 +3965,6 @@ private fun installVideoGestures(
     }
 }
 
-/** mm:ss 时间文本。 */
-private fun fmtMs(ms: Long): String {
-    val total = (ms.coerceAtLeast(0L) / 1000).toInt()
-    return (total / 60).toString() + ":" + (total % 60).toString().padStart(2, '0')
-}
-
 /**
  * 独立的视频播放器（参考 PotPlayer 那种形态）：黑底大画面 + 走带 + 精简工具栏。
  * 和音频播放页是两条路：这里没有封面、没有台本/图片胶囊、没有大封面布局。
@@ -4093,8 +4074,8 @@ private fun VideoPlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
                 )
                 Text(
                     (if (index >= 0) "第 " + (index + 1) + " / " + playlist.size + " 集 · " else "") +
-                        (if (ui.durationMs > 0) fmtMs(ui.durationMs) else "--:--") +
-                        (vm.progressOf(track?.path.orEmpty()).takeIf { it > 4_000 }?.let { " · 上次看到 " + fmtMs(it) } ?: ""),
+                        (if (ui.durationMs > 0) TimeFormat.clock(ui.durationMs) else "--:--") +
+                        (vm.progressOf(track?.path.orEmpty()).takeIf { it > 4_000 }?.let { " · 上次看到 " + TimeFormat.clock(it) } ?: ""),
                     color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.7f),
                     style = MaterialTheme.typography.labelSmall,
                 )
@@ -4126,7 +4107,7 @@ private fun VideoPlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
                 .padding(horizontal = Spacing.gap10, vertical = Spacing.xs),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(fmtMs(dragging?.let { (it * duration).toLong() } ?: ui.positionMs), color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
+                Text(TimeFormat.clock(dragging?.let { (it * duration).toLong() } ?: ui.positionMs), color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
                 AsmrSlider(
                     value = sliderValue,
                     onValueChange = { dragging = it },
@@ -4136,7 +4117,7 @@ private fun VideoPlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
                     },
                     modifier = Modifier.weight(1f).padding(horizontal = Spacing.gap10),
                 )
-                Text(fmtMs(ui.durationMs), color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
+                Text(TimeFormat.clock(ui.durationMs), color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { vm.previous() }) {
@@ -4529,7 +4510,7 @@ private fun ImagePanel(images: List<String>, onOpen: (Int) -> Unit) {
                     ) {
                         SubcomposeAsyncImage(
                             model = File(path),
-                            contentDescription = null,
+                            contentDescription = "查看第 ${idx + 1} 张图片",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
                             loading = {
@@ -5244,7 +5225,7 @@ private fun PlayerControls(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                formatTime(positionMs),
+                TimeFormat.clock(positionMs),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -5281,7 +5262,7 @@ private fun PlayerControls(
                 )
             }
             Text(
-                formatTime(if (durationMs > 0) durationMs else 0L),
+                TimeFormat.clock(if (durationMs > 0) durationMs else 0L),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -5883,9 +5864,3 @@ private fun PlainScript(
     }
 }
 
-private fun formatTime(ms: Long): String {
-    val total = (ms / 1000).coerceAtLeast(0)
-    val m = total / 60
-    val s = total % 60
-    return "%d:%02d".format(m, s)
-}

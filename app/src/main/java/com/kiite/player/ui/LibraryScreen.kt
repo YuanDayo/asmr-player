@@ -150,8 +150,10 @@ import coil.compose.AsyncImage
 import com.kiite.player.core.LibraryFilterItem
 import com.kiite.player.core.LibraryFilterSpec
 import com.kiite.player.core.ProjectEntry
+import com.kiite.player.core.ProjectTexts
 import com.kiite.player.core.ScanResult
 import com.kiite.player.core.TrackEntry
+import com.kiite.player.core.TimeFormat
 import com.kiite.player.data.AppSettings
 import com.kiite.player.ui.components.AppBottomSheet
 import com.kiite.player.ui.components.AppDialog
@@ -2471,7 +2473,7 @@ private fun ProjectList(
                             batch = batch,
                             checked = selected.contains(project.path),
                             favorite = vm.isFavorite(project),
-                            meta = projectMeta(vm, project),
+                            meta = ProjectTexts.projectMeta(project, vm.ratingOf(project)),
                             onToggle = { toggle(project) },
                             onLongPress = { longPress(project) },
                         )
@@ -2494,7 +2496,7 @@ private fun ProjectList(
                                     batch = batch,
                                     checked = selected.contains(project.path),
                                     favorite = vm.isFavorite(project),
-                                    meta = projectMeta(vm, project),
+                                    meta = ProjectTexts.projectMeta(project, vm.ratingOf(project)),
                                     large = settings.projectLayout == "large",
                                     modifier = Modifier.weight(1f),
                                     onToggle = { toggle(project) },
@@ -3404,7 +3406,7 @@ private fun ProjectDetail(
                         if (heroCoverPath != null) {
                             TextButton(onClick = {
                                 coverMenu = false
-                                vm.saveImageToGallery(heroCoverPath, coverFileName(project, work))
+                                vm.saveImageToGallery(heroCoverPath, ProjectTexts.coverFileName(project, work))
                             }) { Text("保存到相册") }
                         }
                         TextButton(onClick = {
@@ -3500,7 +3502,7 @@ private fun ProjectDetail(
             if (eps.isEmpty() || eps.any { it.durationMs == null }) {
                 null
             } else {
-                formatTotalDuration(eps.sumOf { it.durationMs ?: 0L })
+                TimeFormat.duration(eps.sumOf { it.durationMs ?: 0L })
             }
         }
         // 头图按封面比例自适应：宽度 × (图高 ÷ 图宽)，再夹在上下限之间。
@@ -4076,22 +4078,13 @@ private fun ProjectDetail(
                 onSave = {
                     vm.saveImageToGallery(
                         revealCoverPath,
-                        coverFileName(revealProject, vm.dlsiteOf(revealProject.path)),
+                        ProjectTexts.coverFileName(revealProject, vm.dlsiteOf(revealProject.path)),
                     )
                 },
             )
         }
     }
 }
-/** 作品行的摘要文案：章节 / 曲目 / 台本 / 压缩包 / 分级。 */
-private fun projectMeta(vm: MainViewModel, project: ProjectEntry): String = buildString {
-    append(project.chapters.size).append(" 章 · ").append(project.trackCount)
-    append(" 首 · ").append(project.scriptCount).append(" 份台本")
-    if (project.archiveCount > 0) append(" · 含压缩包 ").append(project.archiveCount).append(" 个")
-    val r = vm.ratingOf(project)
-    if (r != com.kiite.player.core.WorkRating.UNKNOWN) append(" · ").append(r.label)
-}
-
 /**
  * 首屏错峰入场：让刚铺开的一屏有层次（一行比上一行晚 22ms 落位）。
  *
@@ -4656,18 +4649,6 @@ private fun projectTitle(vm: MainViewModel, p: ProjectEntry?): String = p?.let {
 /** 作品的 RJ 编号（用于标题下方的小字副行；没有编号返回 null）。 */
 private fun projectCode(p: ProjectEntry?): String? = p?.code
 
-/**
- * 保存头图到相册时的文件名：`RJ编号_作品名`，没有编号就用文件夹名。
- * 具体的非法字符过滤与扩展名在 [com.kiite.player.util.GallerySave] 里做。
- */
-private fun coverFileName(project: ProjectEntry?, work: com.kiite.player.core.DlsiteWork?): String {
-    val code = work?.code ?: project?.code
-    val title = work?.title?.takeIf { it.isNotBlank() }
-        ?: project?.let { java.io.File(it.path).name }
-        ?: "kiite-cover"
-    return listOfNotNull(code, title).joinToString("_")
-}
-
 /** 下拉式筛选项（社团 / 标签 / 声优）。 */
 @Composable
 private fun FilterMenu(label: String, options: List<String>, selected: String?, onSelect: (String?) -> Unit) {
@@ -4735,7 +4716,7 @@ private fun TrackRow(
     val strongActive = active && emphasizeActive
     TrackListItem(
         title = title,
-        subtitle = scriptSummary(track),
+        subtitle = ProjectTexts.scriptSummary(track),
         active = active,
         leadingIcon = {
             Box(
@@ -4806,24 +4787,6 @@ private fun TrackRow(
             }
         }
     }
-}
-
-/** 台本概要：曲目行的副标题文案（未匹配 / 格式 · 文件名 · 是否可逐句同步）。 */
-private fun scriptSummary(track: TrackEntry): String {
-    val primary = track.primaryScript ?: return "未匹配到台本"
-    val manual = if (primary.manual) "手动 · " else ""
-    val extra = if (track.scripts.size > 1) " 等 " + track.scripts.size + " 份" else ""
-    val timed = if (primary.format.isTimed) " · 可逐句同步" else ""
-    return manual + primary.format.label + " · " + primary.scriptName + extra + timed
-}
-
-/** 总时长文案：`h:mm:ss`，不足一小时就是 `mm:ss`。 */
-private fun formatTotalDuration(ms: Long): String {
-    val totalSeconds = (ms / 1000).coerceAtLeast(0)
-    val h = totalSeconds / 3600
-    val m = totalSeconds % 3600 / 60
-    val s = totalSeconds % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
 
 /**

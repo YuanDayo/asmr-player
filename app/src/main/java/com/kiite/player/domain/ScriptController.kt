@@ -8,6 +8,7 @@ import com.kiite.player.core.ScriptAttachment
 import com.kiite.player.core.ScriptCalibration
 import com.kiite.player.core.ScriptFormat
 import com.kiite.player.core.TimedLine
+import com.kiite.player.core.TimeFormat
 import com.kiite.player.core.TrackEntry
 import com.kiite.player.data.LibraryRepository
 import com.kiite.player.data.ScriptCalibrationStore
@@ -247,13 +248,13 @@ class ScriptController(
     fun alignLineStart(index: Int) {
         val pos = livePosition() ?: run { notify("先把这一集放起来，再校准"); return }
         editCalibration { cal, lines -> CalibrationMath.withLineStart(lines, cal, index, pos) }
-        notify("第 " + (index + 1) + " 句起点已对齐到 " + formatClock(pos))
+        notify("第 " + (index + 1) + " 句起点已对齐到 " + TimeFormat.clock(pos))
     }
 
     fun alignLineEnd(index: Int) {
         val pos = livePosition() ?: run { notify("先把这一集放起来，再校准"); return }
         editCalibration { cal, lines -> CalibrationMath.withLineEnd(lines, cal, index, pos) }
-        notify("第 " + (index + 1) + " 句终点已对齐到 " + formatClock(pos))
+        notify("第 " + (index + 1) + " 句终点已对齐到 " + TimeFormat.clock(pos))
     }
 
     fun nudgeLineStart(index: Int, deltaMs: Long) {
@@ -362,8 +363,4 @@ class ScriptController(
         republishScript()
     }
 
-    private fun formatClock(ms: Long): String {
-        val total = (ms / 1000).coerceAtLeast(0)
-        return "%d:%02d".format(total / 60, total % 60)
-    }
 }
