@@ -119,6 +119,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val scan: StateFlow<ScanResult?> = library.scan
     val scanning: StateFlow<Boolean> = library.scanning
     val scanProgress: StateFlow<com.kiite.player.core.ScanProgress?> = library.scanProgress
+    val scanError: StateFlow<String?> = library.scanError
     val selectedProject: StateFlow<String?> = library.selectedProject
     val manualLinks: StateFlow<Map<String, String>> = library.manualLinks
 

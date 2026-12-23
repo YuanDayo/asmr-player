@@ -17,10 +17,15 @@ import java.io.File
  */
 object ProjectGrouper {
 
+    /**
+     * @param coverOf 作品头图查找器。默认扫作品目录找图；增量重算（如只改了手动台本/隐藏）
+     *   时调用方可以传上一轮已知的 coverPath 查表，避免每次都把每个作品目录再扫一遍。
+     */
     fun group(
         rootPath: String,
         tracks: List<TrackEntry>,
         archives: List<ArchiveEntry> = emptyList(),
+        coverOf: (String) -> String? = { CoverArtFinder.find(File(it), 2) },
     ): List<ProjectEntry> {
         if (tracks.isEmpty() && archives.isEmpty()) return emptyList()
         val root = rootPath.trimEnd(File.separatorChar)
@@ -57,7 +62,7 @@ object ProjectGrouper {
                 code = TextUtils.workCode(projectName),
                 trackCount = list.size,
                 scriptCount = list.mapNotNull { it.primaryScript?.scriptPath }.distinct().size,
-                coverPath = coverCache.getOrPut(path) { CoverArtFinder.find(File(path), 2) },
+                coverPath = coverCache.getOrPut(path) { coverOf(path) },
                 chapters = chapters,
                 archiveCount = archives.count { projectRootOf(root, it.folderPath) == path },
             )

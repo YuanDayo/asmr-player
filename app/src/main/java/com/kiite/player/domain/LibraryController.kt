@@ -52,6 +52,10 @@ class LibraryController(
     private val _scanProgress = MutableStateFlow<ScanProgress?>(null)
     val scanProgress: StateFlow<ScanProgress?> = _scanProgress.asStateFlow()
 
+    /** 上一次扫描失败的原因（取消不算失败）；成功后清空。界面据此给可见的失败报告与重试入口。 */
+    private val _scanError = MutableStateFlow<String?>(null)
+    val scanError: StateFlow<String?> = _scanError.asStateFlow()
+
     private val _selectedProject = MutableStateFlow<String?>(null)
     val selectedProject: StateFlow<String?> = _selectedProject.asStateFlow()
 
@@ -97,6 +101,7 @@ class LibraryController(
         scanJob = scope.launch {
             _scanning.value = true
             _scanProgress.value = null
+            _scanError.value = null
             setBusy("scan", "正在扫描…")
             var lastEmit = 0L
             val onProgress: (ScanProgress) -> Unit = { p ->
@@ -127,6 +132,7 @@ class LibraryController(
             setBusy("scan", null)
             outcome
                 .onSuccess { result ->
+                    _scanError.value = null
                     rawScan = result
                     val merged = withManualLinks(result, _manualLinks.value)
                     _scan.value = merged
@@ -139,11 +145,15 @@ class LibraryController(
                 }
                 .onFailure {
                     when (it) {
-                        is ScanCancelledException, is CancellationException ->
+                        is ScanCancelledException, is CancellationException -> {
+                            _scanError.value = null
                             notify("扫描已取消，已有曲库保持不变")
+                        }
                         else -> {
-                            AppLog.log("扫描失败：" + it.message)
-                            notify("扫描失败：${it.message}")
+                            val message = it.message?.takeIf { m -> m.isNotBlank() } ?: "未知错误"
+                            _scanError.value = message
+                            AppLog.log("扫描失败：" + message)
+                            notify("扫描失败：$message")
                         }
                     }
                 }
@@ -362,10 +372,14 @@ class LibraryController(
         // 先过滤曲目/压缩包，再按剩下的重新分组，项目数、集数才不会算进已移除的作品。
         val tracks = ManualLinks.apply(scan.tracks, links).filterNot { hiddenFolder(it.folderPath) }
         val archives = scan.archives.filterNot { hiddenFolder(it.folderPath) }
+        // 重算头图时优先复用上轮结果：改一条手动台本/隐藏一部作品不该把每个作品目录都重新扫一遍。
+        val knownCovers = scan.projects.associate { it.path to it.coverPath }
         return scan.copy(
             tracks = tracks,
             archives = archives,
-            projects = ProjectGrouper.group(scan.rootPath, tracks, archives),
+            projects = ProjectGrouper.group(scan.rootPath, tracks, archives) { path ->
+                knownCovers[path] ?: com.kiite.player.core.CoverArtFinder.find(File(path), 2)
+            },
         )
     }
 

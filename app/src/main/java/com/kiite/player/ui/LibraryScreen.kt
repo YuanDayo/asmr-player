@@ -956,6 +956,8 @@ private fun ProjectList(
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val scanning by vm.scanning.collectAsStateWithLifecycle()
+    // 扫描失败原因：不再只靠一闪而过的提示，列表顶部保留可见的报告与重试入口
+    val scanError by vm.scanError.collectAsStateWithLifecycle()
     // 扫描实时进度：大曲库扫描期间给个递增计数，用户知道没有卡住
     val scanProgress by vm.scanProgress.collectAsStateWithLifecycle()
     // 手动分级 / DLsite 识别结果变化时，列表里的分级标签与「成人/全年龄」筛选也要刷新
@@ -1807,6 +1809,43 @@ private fun ProjectList(
         } else if (h != null) {
             item(key = "root-header", contentType = "header") { h() }
             item(key = "filter-header", contentType = "filter") { filterBlock() }
+        }
+        // 扫描失败报告：失败后保留在列表顶部，给出原因与原地重试，不会静默停在旧列表
+        if (!searchOnly && scanError != null && !scanning) {
+            item(key = "scan-error", contentType = "error") {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Spacing.md, vertical = Spacing.itemGap)
+                        .clip(asmrShape(Radius.md))
+                        .background(asmrRowColor())
+                        .then(asmrBorder(asmrShape(Radius.md)))
+                        .padding(horizontal = Spacing.gap14, vertical = Spacing.gap10),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Default.Refresh,
+                        null,
+                        Modifier.size(IconSize.md),
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                    Spacer(Modifier.width(Spacing.sm))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "上次扫描失败，当前显示的是上次结果",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            scanError.orEmpty(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    TextAction(text = "重试", onClick = { vm.rescan() })
+                }
+            }
         }
         // 全局下载条：asmr.one 下载在后台跑，切回曲库也能看到进度、随手取消
         asmrDl?.takeIf { it.running }?.let { d ->
