@@ -26,12 +26,10 @@ class SearchHistoryStore(context: Context) {
     private val file = File(context.filesDir, "search_history.json")
 
     fun load(): List<String> =
-        runCatching {
-            if (!file.isFile) emptyList()
-            else json.decodeFromString<SearchHistoryFile>(file.readText()).queries
-        }.getOrDefault(emptyList())
+        AtomicFiles.readOrQuarantine(file) { json.decodeFromString<SearchHistoryFile>(it).queries }
+            ?: emptyList()
 
     fun save(queries: List<String>) {
-        runCatching { file.writeText(json.encodeToString(SearchHistoryFile(queries))) }
+        AtomicFiles.writeText(file, json.encodeToString(SearchHistoryFile(queries)))
     }
 }

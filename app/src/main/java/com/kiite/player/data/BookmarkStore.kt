@@ -16,12 +16,10 @@ class BookmarkStore(context: Context) {
     private val file = File(context.filesDir, "bookmarks.json")
 
     fun load(): List<Bookmark> =
-        runCatching {
-            if (!file.isFile) emptyList()
-            else json.decodeFromString<List<Bookmark>>(file.readText())
-        }.getOrDefault(emptyList())
+        AtomicFiles.readOrQuarantine(file) { json.decodeFromString<List<Bookmark>>(it) }
+            ?: emptyList()
 
     fun save(list: List<Bookmark>) {
-        runCatching { file.writeText(json.encodeToString(list)) }
+        AtomicFiles.writeText(file, json.encodeToString(list))
     }
 }

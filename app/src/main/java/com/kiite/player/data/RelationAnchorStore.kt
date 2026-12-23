@@ -21,22 +21,17 @@ class RelationAnchorStore(context: Context) {
     }
     private val file = File(context.filesDir, "script_relation_anchors.json")
 
-    fun load(): RelationAnchors = runCatching {
-        if (!file.isFile) RelationAnchors()
-        else json.decodeFromString<RelationAnchors>(file.readText())
-    }.getOrDefault(RelationAnchors())
+    fun load(): RelationAnchors =
+        AtomicFiles.readOrQuarantine(file) { json.decodeFromString<RelationAnchors>(it) }
+            ?: RelationAnchors()
 
     fun save(anchors: RelationAnchors) {
-        runCatching {
-            val next = json.encodeToString(anchors)
-            if (file.isFile) {
-                val prev = file.readText()
-                if (prev == next) return
-                File(file.parentFile, file.name + ".bak").writeText(prev)
-            } else {
-                file.parentFile?.mkdirs()
-            }
-            file.writeText(next)
+        val next = json.encodeToString(anchors)
+        if (file.isFile) {
+            val prev = runCatching { file.readText() }.getOrNull()
+            if (prev == next) return
+            if (prev != null) AtomicFiles.writeText(File(file.parentFile, file.name + ".bak"), prev)
         }
+        AtomicFiles.writeText(file, next)
     }
 }

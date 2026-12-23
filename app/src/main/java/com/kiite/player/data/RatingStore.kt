@@ -8,13 +8,20 @@ class RatingStore(context: Context) {
     private val file = File(context.filesDir, "ratings.txt")
 
     fun load(): Map<String, String> =
-        runCatching {
-            file.readLines()
-                .mapNotNull { line -> line.split('=').takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() } }
+        AtomicFiles.readOrQuarantine(file) { text ->
+            val parsed = text.lines()
+                .filter { it.isNotBlank() }
+                .mapNotNull { line ->
+                    val parts = line.split('=')
+                    if (parts.size == 2 && parts[0].isNotBlank()) parts[0].trim() to parts[1].trim() else null
+                }
                 .toMap()
-        }.getOrDefault(emptyMap())
+            // 非空文件却一行都解析不出来：视为损坏，隔离留证而不是当空表继续用
+            if (text.isNotBlank() && parsed.isEmpty()) throw IllegalArgumentException("ratings.txt 内容无法解析")
+            parsed
+        } ?: emptyMap()
 
     fun save(map: Map<String, String>) {
-        runCatching { file.writeText(map.entries.joinToString("\n") { it.key + "=" + it.value }) }
+        AtomicFiles.writeText(file, map.entries.joinToString("\n") { it.key + "=" + it.value })
     }
 }

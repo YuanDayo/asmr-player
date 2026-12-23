@@ -36,12 +36,10 @@ class SmartCollectionStore(context: Context) {
     private val file = File(context.filesDir, "smart-collections.json")
 
     fun load(): List<SmartCollection> =
-        runCatching {
-            if (!file.isFile) emptyList()
-            else json.decodeFromString<List<SmartCollection>>(file.readText())
-        }.getOrDefault(emptyList())
+        AtomicFiles.readOrQuarantine(file) { json.decodeFromString<List<SmartCollection>>(it) }
+            ?: emptyList()
 
     fun save(list: List<SmartCollection>) {
-        runCatching { file.writeText(json.encodeToString(list)) }
+        AtomicFiles.writeText(file, json.encodeToString(list))
     }
 }

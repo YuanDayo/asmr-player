@@ -15,12 +15,10 @@ class ProgressStore(context: Context) {
     private val file = File(context.filesDir, "progress.json")
 
     fun load(): Map<String, Long> =
-        runCatching {
-            if (!file.isFile) emptyMap()
-            else json.decodeFromString<Map<String, Long>>(file.readText())
-        }.getOrDefault(emptyMap())
+        AtomicFiles.readOrQuarantine(file) { json.decodeFromString<Map<String, Long>>(it) }
+            ?: emptyMap()
 
     fun save(map: Map<String, Long>) {
-        runCatching { file.writeText(json.encodeToString(map)) }
+        AtomicFiles.writeText(file, json.encodeToString(map))
     }
 }

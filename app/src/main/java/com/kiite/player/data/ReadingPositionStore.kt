@@ -27,35 +27,17 @@ class ReadingPositionStore(private val file: File) {
         encodeDefaults = true
     }
 
-    fun load(): Map<String, ReadingPosition> = runCatching {
-        if (!file.isFile) {
-            emptyMap()
-        } else {
-            json.decodeFromString<ReadingPositionFile>(file.readText()).positions
+    fun load(): Map<String, ReadingPosition> =
+        AtomicFiles.readOrQuarantine(file) {
+            json.decodeFromString<ReadingPositionFile>(it).positions
                 .mapValues { (key, value) -> value.copy(key = key) }
-        }
-    }.getOrDefault(emptyMap())
+        } ?: emptyMap()
 
     fun save(positions: Map<String, ReadingPosition>) {
-        runCatching {
-            if (positions.isEmpty()) {
-                if (file.isFile) file.delete()
-                return
-            }
-            file.parentFile?.mkdirs()
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(json.encodeToString(ReadingPositionFile(positions)))
-            try {
-                Files.move(
-                    tmp.toPath(),
-                    file.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE,
-                )
-            } catch (_: Exception) {
-                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
-            if (tmp.isFile) tmp.delete()
+        if (positions.isEmpty()) {
+            runCatching { if (file.isFile) file.delete() }
+            return
         }
+        AtomicFiles.writeText(file, json.encodeToString(ReadingPositionFile(positions)))
     }
 }

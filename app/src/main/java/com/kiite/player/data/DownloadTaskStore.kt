@@ -29,30 +29,15 @@ class DownloadTaskStore(private val file: File) {
         classDiscriminator = "type"
     }
 
-    fun load(): List<DownloadTask> = runCatching {
-        if (!file.isFile) emptyList() else json.decodeFromString<DownloadTaskFile>(file.readText()).tasks
-    }.getOrDefault(emptyList())
+    fun load(): List<DownloadTask> =
+        AtomicFiles.readOrQuarantine(file) { json.decodeFromString<DownloadTaskFile>(it).tasks }
+            ?: emptyList()
 
     fun save(tasks: List<DownloadTask>) {
-        runCatching {
-            if (tasks.isEmpty()) {
-                if (file.isFile) file.delete()
-                return
-            }
-            file.parentFile?.mkdirs()
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(json.encodeToString(DownloadTaskFile(tasks = tasks)))
-            try {
-                Files.move(
-                    tmp.toPath(),
-                    file.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE,
-                )
-            } catch (_: Exception) {
-                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
-            if (tmp.isFile) tmp.delete()
+        if (tasks.isEmpty()) {
+            runCatching { if (file.isFile) file.delete() }
+            return
         }
+        AtomicFiles.writeText(file, json.encodeToString(DownloadTaskFile(tasks = tasks)))
     }
 }

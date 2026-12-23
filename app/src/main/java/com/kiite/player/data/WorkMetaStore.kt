@@ -38,12 +38,10 @@ class WorkMetaStore(context: Context) {
     private val file = File(context.filesDir, "work-meta.json")
 
     fun load(): Map<String, WorkMeta> =
-        runCatching {
-            if (!file.isFile) emptyMap()
-            else json.decodeFromString<Map<String, WorkMeta>>(file.readText())
-        }.getOrDefault(emptyMap())
+        AtomicFiles.readOrQuarantine(file) { json.decodeFromString<Map<String, WorkMeta>>(it) }
+            ?: emptyMap()
 
     fun save(map: Map<String, WorkMeta>) {
-        runCatching { file.writeText(json.encodeToString(map)) }
+        AtomicFiles.writeText(file, json.encodeToString(map))
     }
 }

@@ -15,12 +15,10 @@ class TagStore(context: Context) {
     private val file = File(context.filesDir, "tags.json")
 
     fun load(): Map<String, List<String>> =
-        runCatching {
-            if (!file.isFile) emptyMap()
-            else json.decodeFromString<Map<String, List<String>>>(file.readText())
-        }.getOrDefault(emptyMap())
+        AtomicFiles.readOrQuarantine(file) { json.decodeFromString<Map<String, List<String>>>(it) }
+            ?: emptyMap()
 
     fun save(map: Map<String, List<String>>) {
-        runCatching { file.writeText(json.encodeToString(map)) }
+        AtomicFiles.writeText(file, json.encodeToString(map))
     }
 }

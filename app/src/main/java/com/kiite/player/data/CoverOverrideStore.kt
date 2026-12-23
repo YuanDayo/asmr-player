@@ -25,22 +25,21 @@ class CoverOverrideStore(context: Context) {
     private val dir = File(context.filesDir, "custom-covers")
     private val file = File(context.filesDir, "custom-covers.json")
 
-    fun load(): Map<String, String> = runCatching {
-        if (!file.isFile) emptyMap()
-        else json.decodeFromString<Map<String, String>>(file.readText())
+    fun load(): Map<String, String> =
+        (AtomicFiles.readOrQuarantine(file) { json.decodeFromString<Map<String, String>>(it) }
+            ?: emptyMap())
             // 文件被清掉（清数据/手动删）时不要留下指向空气的映射
             .filterValues { File(it).isFile }
-    }.getOrDefault(emptyMap())
 
     fun save(map: Map<String, String>) {
-        runCatching { file.writeText(json.encodeToString(map)) }
+        AtomicFiles.writeText(file, json.encodeToString(map))
     }
 
     /** 把选中的图片复制进应用目录，返回新文件路径；失败返回 null。 */
     fun importBytes(key: String, bytes: ByteArray, ext: String = "jpg"): String? = runCatching {
         dir.mkdirs()
         val out = File(dir, fileNameOf(key, ext))
-        out.writeBytes(bytes)
+        if (!AtomicFiles.writeBytes(out, bytes)) return null
         if (out.length() > 0) out.absolutePath else null
     }.getOrNull()
 

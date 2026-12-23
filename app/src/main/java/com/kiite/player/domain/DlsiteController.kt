@@ -11,6 +11,7 @@ import com.kiite.player.data.dlsiteCookieHeader
 import com.kiite.player.data.dlsiteCookieCount
 import com.kiite.player.data.dlsiteCookiesSnapshot
 import com.kiite.player.data.restoreDlsiteCookies
+import com.kiite.player.data.AtomicFiles
 import com.kiite.player.data.DlsiteClient
 import com.kiite.player.data.DlsiteStore
 import com.kiite.player.data.LibraryRepository
@@ -839,7 +840,7 @@ class DlsiteController(
             _downloaded.value = adopted
             if (adopted != parsed) {
                 runCatching {
-                    downloadedCodesFile.writeText(com.kiite.player.core.DownloadedLedger.render(adopted))
+                    AtomicFiles.writeText(downloadedCodesFile, com.kiite.player.core.DownloadedLedger.render(adopted))
                 }
             }
         }
@@ -914,7 +915,7 @@ class DlsiteController(
         next[key] = (next[key].orEmpty() + paths.filter { it.isNotBlank() }).distinct()
         _downloaded.value = next
         runCatching {
-            downloadedCodesFile.writeText(com.kiite.player.core.DownloadedLedger.render(next))
+            AtomicFiles.writeText(downloadedCodesFile, com.kiite.player.core.DownloadedLedger.render(next))
         }
     }
 

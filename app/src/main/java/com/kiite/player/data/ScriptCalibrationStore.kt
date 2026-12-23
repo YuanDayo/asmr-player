@@ -22,23 +22,23 @@ class ScriptCalibrationStore(context: Context) {
     private val file = File(context.filesDir, "script_calibration.json")
 
     fun load(): Map<String, ScriptCalibration> =
-        runCatching {
-            if (!file.isFile) emptyMap()
-            else json.decodeFromString<Map<String, ScriptCalibration>>(file.readText())
-        }.getOrDefault(emptyMap())
+        AtomicFiles.readOrQuarantine(file) { json.decodeFromString<Map<String, ScriptCalibration>>(it) }
+            ?: emptyMap()
 
     fun save(map: Map<String, ScriptCalibration>) {
         // 全空的校准没有保留价值，顺手剔掉，免得文件里堆一堆空对象
         val kept = map.filterValues { !it.isEmpty }
-        runCatching {
-            if (kept.isEmpty()) file.delete() else file.writeText(json.encodeToString(kept))
+        if (kept.isEmpty()) {
+            runCatching { if (file.isFile) file.delete() }
+        } else {
+            AtomicFiles.writeText(file, json.encodeToString(kept))
         }
     }
 
     /** 路径重新定位改写前先留一份上一版原文（*.bak），需要时可手工恢复。 */
     fun backup() {
         runCatching {
-            if (file.isFile) File(file.parentFile, file.name + ".bak").writeBytes(file.readBytes())
+            if (file.isFile) AtomicFiles.writeBytes(File(file.parentFile, file.name + ".bak"), file.readBytes())
         }
     }
 }

@@ -39,12 +39,10 @@ class HistoryStore(context: Context) {
     private val file = File(context.filesDir, "history.json")
 
     fun load(): HistoryFile =
-        runCatching {
-            if (!file.isFile) HistoryFile()
-            else json.decodeFromString<HistoryFile>(file.readText())
-        }.getOrDefault(HistoryFile())
+        AtomicFiles.readOrQuarantine(file) { json.decodeFromString<HistoryFile>(it) }
+            ?: HistoryFile()
 
     fun save(state: HistoryFile) {
-        runCatching { file.writeText(json.encodeToString(state)) }
+        AtomicFiles.writeText(file, json.encodeToString(state))
     }
 }

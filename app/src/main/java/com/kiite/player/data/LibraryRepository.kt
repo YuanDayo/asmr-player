@@ -92,13 +92,12 @@ class LibraryRepository(private val context: Context) : LibraryDataSource {
     ): ScanResult = withContext(Dispatchers.IO) {
         val prev = previous ?: loadCache()?.takeIf { it.rootPath == root.absolutePath }
         val result = LibraryScanner().scan(root, isCancelled, onProgress, prev)
-        runCatching { cacheFile.writeText(json.encodeToString(ScanResult.serializer(), result)) }
+        AtomicFiles.writeText(cacheFile, json.encodeToString(ScanResult.serializer(), result))
         result
     }
 
     override suspend fun loadCache(): ScanResult? = withContext(Dispatchers.IO) {
-        if (!cacheFile.isFile) return@withContext null
-        runCatching { json.decodeFromString(ScanResult.serializer(), cacheFile.readText()) }.getOrNull()
+        AtomicFiles.readOrQuarantine(cacheFile) { json.decodeFromString(ScanResult.serializer(), it) }
     }
 
     suspend fun clearCache() = withContext(Dispatchers.IO) {
@@ -107,34 +106,29 @@ class LibraryRepository(private val context: Context) : LibraryDataSource {
     }
 
     override suspend fun loadHiddenProjects(): Set<String> = withContext(Dispatchers.IO) {
-        if (!hiddenFile.isFile) return@withContext emptySet()
-        runCatching {
-            json.decodeFromString(ListSerializer(String.serializer()), hiddenFile.readText()).toSet()
-        }.getOrDefault(emptySet())
+        AtomicFiles.readOrQuarantine(hiddenFile) {
+            json.decodeFromString(ListSerializer(String.serializer()), it).toSet()
+        } ?: emptySet()
     }
 
     override suspend fun saveHiddenProjects(paths: Set<String>) = withContext(Dispatchers.IO) {
-        runCatching {
-            hiddenFile.writeText(json.encodeToString(ListSerializer(String.serializer()), paths.toList()))
-        }
+        AtomicFiles.writeText(hiddenFile, json.encodeToString(ListSerializer(String.serializer()), paths.toList()))
         Unit
     }
 
     private val ignoredScriptFile: File get() = File(context.filesDir, "ignored-script-tracks.json")
 
     override suspend fun loadIgnoredScriptTracks(): Set<String> = withContext(Dispatchers.IO) {
-        if (!ignoredScriptFile.isFile) return@withContext emptySet()
-        runCatching {
-            json.decodeFromString(ListSerializer(String.serializer()), ignoredScriptFile.readText()).toSet()
-        }.getOrDefault(emptySet())
+        AtomicFiles.readOrQuarantine(ignoredScriptFile) {
+            json.decodeFromString(ListSerializer(String.serializer()), it).toSet()
+        } ?: emptySet()
     }
 
     override suspend fun saveIgnoredScriptTracks(paths: Set<String>) = withContext(Dispatchers.IO) {
-        runCatching {
-            ignoredScriptFile.writeText(
-                json.encodeToString(ListSerializer(String.serializer()), paths.toList()),
-            )
-        }
+        AtomicFiles.writeText(
+            ignoredScriptFile,
+            json.encodeToString(ListSerializer(String.serializer()), paths.toList()),
+        )
         Unit
     }
 
@@ -212,12 +206,10 @@ class LibraryRepository(private val context: Context) : LibraryDataSource {
     @Serializable
     private data class TagBackupManifest(val entries: Map<String, String> = emptyMap())
 
-    private fun loadTagBackupManifest(): Map<String, String> {
-        if (!tagBackupManifest.isFile) return emptyMap()
-        return runCatching {
-            json.decodeFromString(TagBackupManifest.serializer(), tagBackupManifest.readText()).entries
-        }.getOrDefault(emptyMap())
-    }
+    private fun loadTagBackupManifest(): Map<String, String> =
+        AtomicFiles.readOrQuarantine(tagBackupManifest) {
+            json.decodeFromString(TagBackupManifest.serializer(), it).entries
+        } ?: emptyMap()
 
     /**
      * 首次改写某个音频文件前，把原始文件备份到应用内部存储。
@@ -234,7 +226,8 @@ class LibraryRepository(private val context: Context) : LibraryDataSource {
             if (backup.isFile) return@runCatching
             file.copyTo(backup, overwrite = false)
             manifest[key] = file.absolutePath
-            tagBackupManifest.writeText(
+            AtomicFiles.writeText(
+                tagBackupManifest,
                 json.encodeToString(TagBackupManifest.serializer(), TagBackupManifest(manifest)),
             )
         }
@@ -328,40 +321,41 @@ class LibraryRepository(private val context: Context) : LibraryDataSource {
     private val manualFile: File get() = File(context.filesDir, "manual-links.json")
 
     override suspend fun loadManualLinks(): Map<String, String> = withContext(Dispatchers.IO) {
-        if (!manualFile.isFile) return@withContext emptyMap()
-        runCatching {
-            json.decodeFromString(ManualLinkStore.serializer(), manualFile.readText()).links
-        }.getOrDefault(emptyMap())
+        loadManualLinksInner()
     }
 
     override suspend fun saveManualLink(trackPath: String, scriptPath: String) = withContext(Dispatchers.IO) {
-        val links = (loadManualLinksInner()).toMutableMap()
+        val links = loadManualLinksInner().toMutableMap()
         links[trackPath] = scriptPath
-        manualFile.writeText(json.encodeToString(ManualLinkStore.serializer(), ManualLinkStore(links)))
+        AtomicFiles.writeText(manualFile, json.encodeToString(ManualLinkStore.serializer(), ManualLinkStore(links)))
+        Unit
     }
 
     override suspend fun clearManualLink(trackPath: String) = withContext(Dispatchers.IO) {
-        val links = (loadManualLinksInner()).toMutableMap()
+        val links = loadManualLinksInner().toMutableMap()
         links.remove(trackPath)
-        manualFile.writeText(json.encodeToString(ManualLinkStore.serializer(), ManualLinkStore(links)))
+        if (links.isEmpty()) {
+            runCatching { if (manualFile.isFile) manualFile.delete() }
+        } else {
+            AtomicFiles.writeText(manualFile, json.encodeToString(ManualLinkStore.serializer(), ManualLinkStore(links)))
+        }
+        Unit
     }
 
-    private fun loadManualLinksInner(): Map<String, String> {
-        if (!manualFile.isFile) return emptyMap()
-        return runCatching {
-            json.decodeFromString(ManualLinkStore.serializer(), manualFile.readText()).links
-        }.getOrDefault(emptyMap())
-    }
+    private fun loadManualLinksInner(): Map<String, String> =
+        AtomicFiles.readOrQuarantine(manualFile) {
+            json.decodeFromString(ManualLinkStore.serializer(), it).links
+        } ?: emptyMap()
 
     override suspend fun replaceManualLinks(links: Map<String, String>) = withContext(Dispatchers.IO) {
         runCatching {
             if (manualFile.isFile) {
-                File(manualFile.parentFile, manualFile.name + ".bak").writeBytes(manualFile.readBytes())
+                AtomicFiles.writeBytes(File(manualFile.parentFile, manualFile.name + ".bak"), manualFile.readBytes())
             }
             if (links.isEmpty()) {
-                manualFile.delete()
+                if (manualFile.isFile) manualFile.delete()
             } else {
-                manualFile.writeText(json.encodeToString(ManualLinkStore.serializer(), ManualLinkStore(links)))
+                AtomicFiles.writeText(manualFile, json.encodeToString(ManualLinkStore.serializer(), ManualLinkStore(links)))
             }
         }
         Unit

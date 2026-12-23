@@ -19,18 +19,16 @@ class DlsiteStore(context: Context) {
     /** 登录态快照：见 [loadCookies] 上的说明。 */
     private val cookiesFile = File(context.filesDir, "dlsite-cookies.json")
 
-    fun load(): Map<String, DlsiteWork> {
-        if (!file.isFile) return emptyMap()
-        return runCatching {
-            json.decodeFromString(ListSerializer(DlsiteWork.serializer()), file.readText())
-                .associateBy { it.code }
-        }.getOrDefault(emptyMap())
-    }
+    fun load(): Map<String, DlsiteWork> =
+        AtomicFiles.readOrQuarantine(file) {
+            json.decodeFromString(ListSerializer(DlsiteWork.serializer()), it).associateBy { w -> w.code }
+        } ?: emptyMap()
 
     fun save(works: Map<String, DlsiteWork>) {
-        runCatching {
-            file.writeText(json.encodeToString(ListSerializer(DlsiteWork.serializer()), works.values.toList()))
-        }
+        AtomicFiles.writeText(
+            file,
+            json.encodeToString(ListSerializer(DlsiteWork.serializer()), works.values.toList()),
+        )
     }
 
     /**
@@ -38,38 +36,29 @@ class DlsiteStore(context: Context) {
      *
      * 不记项目路径：用户整理文件夹时目录会移动/改名，只要文件夹标题还在就能继续认出来。
      */
-    fun loadTitleLinks(): Map<String, String> {
-        if (!titleLinksFile.isFile) return emptyMap()
-        return runCatching {
-            json.decodeFromString(
-                MapSerializer(String.serializer(), String.serializer()),
-                titleLinksFile.readText(),
-            )
-        }.getOrDefault(emptyMap())
-    }
+    fun loadTitleLinks(): Map<String, String> =
+        AtomicFiles.readOrQuarantine(titleLinksFile) {
+            json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), it)
+        } ?: emptyMap()
 
     fun saveTitleLinks(links: Map<String, String>) {
-        runCatching {
-            titleLinksFile.writeText(
-                json.encodeToString(MapSerializer(String.serializer(), String.serializer()), links),
-            )
-        }
+        AtomicFiles.writeText(
+            titleLinksFile,
+            json.encodeToString(MapSerializer(String.serializer(), String.serializer()), links),
+        )
     }
 
     /** 已购列表持久化：重启后主页能直接显示「已购未下载」，不用每次手动同步。 */
-    fun loadPurchases(): List<DlsitePurchase> {
-        if (!purchasesFile.isFile) return emptyList()
-        return runCatching {
-            json.decodeFromString(ListSerializer(DlsitePurchase.serializer()), purchasesFile.readText())
-        }.getOrDefault(emptyList())
-    }
+    fun loadPurchases(): List<DlsitePurchase> =
+        AtomicFiles.readOrQuarantine(purchasesFile) {
+            json.decodeFromString(ListSerializer(DlsitePurchase.serializer()), it)
+        } ?: emptyList()
 
     fun savePurchases(list: List<DlsitePurchase>) {
-        runCatching {
-            purchasesFile.writeText(
-                json.encodeToString(ListSerializer(DlsitePurchase.serializer()), list),
-            )
-        }
+        AtomicFiles.writeText(
+            purchasesFile,
+            json.encodeToString(ListSerializer(DlsitePurchase.serializer()), list),
+        )
     }
 
     fun clearPurchases() {
@@ -88,23 +77,17 @@ class DlsiteStore(context: Context) {
      *
      * 只存 dlsite.com 及其子域的 Cookie，和备份导出用的是同一份结构。
      */
-    fun loadCookies(): Map<String, String> {
-        if (!cookiesFile.isFile) return emptyMap()
-        return runCatching {
-            json.decodeFromString(
-                MapSerializer(String.serializer(), String.serializer()),
-                cookiesFile.readText(),
-            )
-        }.getOrDefault(emptyMap())
-    }
+    fun loadCookies(): Map<String, String> =
+        AtomicFiles.readOrQuarantine(cookiesFile) {
+            json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), it)
+        } ?: emptyMap()
 
     fun saveCookies(snapshot: Map<String, String>) {
         if (snapshot.isEmpty()) return
-        runCatching {
-            cookiesFile.writeText(
-                json.encodeToString(MapSerializer(String.serializer(), String.serializer()), snapshot),
-            )
-        }
+        AtomicFiles.writeText(
+            cookiesFile,
+            json.encodeToString(MapSerializer(String.serializer(), String.serializer()), snapshot),
+        )
     }
 
     fun clearCookies() {
