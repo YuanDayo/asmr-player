@@ -52,6 +52,10 @@ class PlaybackService : MediaSessionService() {
     /** 播完这一首就停（按 mediaId 记，队列被改动也不会串位）。 */
     private var stopAtMediaId: String? = null
 
+    /** 睡眠定时规则仲裁（D6）：代际号防止旧倒计时/旧「播完停」收尾覆盖新规则。 */
+    private val sleepArbiter = SleepArbiter()
+    private var stopAtGeneration: Int = 0
+
     /** 上次 A-B 跳回的时间，用于 seek 冷却。 */
     private var lastAbSeekAt = 0L
 
@@ -253,6 +257,11 @@ class PlaybackService : MediaSessionService() {
             if (playbackState == Player.STATE_ENDED && stopAtMediaId != null) {
                 finishStopAtItem()
             }
+            // D6：停止/放完后把不再使用的音效处理资源释放掉；重新开始播放时再按原设置挂回
+            when (playbackState) {
+                Player.STATE_IDLE, Player.STATE_ENDED -> audioFx.setPlaybackActive(false)
+                Player.STATE_BUFFERING, Player.STATE_READY -> audioFx.setPlaybackActive(true)
+            }
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -304,6 +313,11 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun finishStopAtItem() {
+        // 已被新的定时规则取代：只清掉旧的 stopAt 目标，不能动音量/睡眠状态（D6）
+        if (!sleepArbiter.finish(stopAtGeneration)) {
+            stopAtMediaId = null
+            return
+        }
         stopAtMediaId = null
         exoPlayer?.let {
             it.pauseAtEndOfMediaItems = false
@@ -321,6 +335,7 @@ class PlaybackService : MediaSessionService() {
             runCatching { it.volume = 1f }
         }
         val player = exoPlayer ?: return
+        val generation = sleepArbiter.armDuration(totalMs, fadeMs)
         _sleep.value = SleepState(
             mode = SleepStopMode.DURATION,
             remainingMs = totalMs,
@@ -333,9 +348,13 @@ class PlaybackService : MediaSessionService() {
             // 通知正文只显示到秒：同一秒内不重复重建，省得每秒做好几次通知布局
             var lastNotifiedSecond = -1L
             while (remaining > 0L) {
-                delay(TICK_MS)
-                val step = SleepMath.step(remaining, TICK_MS, fadeMs)
+                // D6：渐停区用更细的 tick（50ms），音量台阶更小、渐弱更平顺
+                val tick = SleepMath.tickIntervalMs(remaining, fadeMs)
+                delay(tick)
+                val step = SleepMath.step(remaining, tick, fadeMs)
                 remaining = step.remainingMs
+                // 期间规则被替换/清除：旧协程安静退出，别改动新规则的状态与音量
+                if (sleepArbiter.current.generation != generation) return@launch
                 // 暂停期间不压低音量（否则用户中途恢复播放会先听到一小段极小声）
                 if (player.isPlaying) {
                     runCatching { player.volume = step.volume }
@@ -355,8 +374,12 @@ class PlaybackService : MediaSessionService() {
                 }
                 if (step.done) break
             }
-            runCatching { player.volume = 1f }
+            // 只有当前规则还是这一代时才允许收尾；否则说明用户已经设了新的定时
+            if (!sleepArbiter.finish(generation)) return@launch
+            // 先把音量收到 0 再暂停，避免在非零音量上硬停产生「啪」声；暂停后再恢复满音量
+            runCatching { player.volume = 0f }
             runCatching { player.pause() }
+            runCatching { player.volume = 1f }
             _sleep.value = SleepState.IDLE
             // 定时结束后把「· 定时 0:00」从通知里摘掉
             refreshNotification()
@@ -378,6 +401,7 @@ class PlaybackService : MediaSessionService() {
             postNotice("「播完就停」与 A-B 循环冲突，已暂停 A-B")
             AppLog.log("A-B 循环因设置播完停止而暂停")
         }
+        stopAtGeneration = sleepArbiter.armStopAtItem(mode)
         stopAtMediaId = target
         _sleep.value = SleepState(mode = mode)
         syncPauseAtEnd()
@@ -398,6 +422,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun clearSleep() {
         cancelCountdown()
+        sleepArbiter.clear()
         stopAtMediaId = null
         exoPlayer?.pauseAtEndOfMediaItems = false
         _sleep.value = SleepState.IDLE

@@ -27,6 +27,9 @@ class AudioFxEngine {
 
     private var lastApplied: AudioFxSettings = AudioFxSettings.DEFAULT
 
+    /** 播放是否处于活跃（缓冲/可播放）。停止/放完后为 false：此时不持有任何效果器资源。 */
+    private var playbackActive: Boolean = true
+
     /** 挂到指定会话；已有会话则迁移。 */
     fun attach(sessionId: Int) {
         detachAll()
@@ -34,14 +37,27 @@ class AudioFxEngine {
         apply(lastApplied)
     }
 
+    /**
+     * 播放状态变化（D6）：停止/放完（active=false）释放全部处理资源；
+     * 重新缓冲/可播放（active=true）且音效开关仍开着时，按上次设置把效果器挂回来。
+     */
+    fun setPlaybackActive(active: Boolean) {
+        if (playbackActive == active) return
+        playbackActive = active
+        if (!active) {
+            detachAll()
+        } else if (AudioFxLifecycle.shouldHold(lastApplied.enabled, sessionId, true)) {
+            apply(lastApplied)
+        }
+    }
+
     /** 应用一份设置。settings.disabled 时释放全部效果器。 */
     fun apply(settings: AudioFxSettings) {
         lastApplied = AudioFx.sanitize(settings)
-        if (!lastApplied.enabled) {
+        if (!AudioFxLifecycle.shouldHold(lastApplied.enabled, sessionId, playbackActive)) {
             detachAll()
             return
         }
-        if (sessionId == 0) return
         runCatching { applyEqualizer(lastApplied.gains) }
             .onFailure { AppLog.log("EQ 应用失败：" + it.message) }
         runCatching { applyBass(lastApplied.bassBoost) }

@@ -79,6 +79,28 @@ object SleepMath {
         return (hours * 60 + minutes).takeIf { it in CUSTOM_MIN_MINUTES..CUSTOM_MAX_MINUTES }
     }
 
+    /** 普通倒计时刷新间隔（非渐停区）。 */
+    const val TICK_MS: Long = 200L
+
+    /** 渐停区的刷新间隔：更细的步进让音量曲线平滑，避免可听见的台阶/爆音（D6）。 */
+    const val FADE_TICK_MS: Long = 50L
+
+    /** 最小渐停档位（毫秒），用于校验单步音量变化足够小。 */
+    const val MIN_FADE_FOR_SMOOTHNESS_MS: Long = 5_000L
+
+    /**
+     * 下一次 tick 的间隔：进入渐停区后用更细的 [FADE_TICK_MS]，
+     * 其余时候用 [TICK_MS] 省电。
+     */
+    fun tickIntervalMs(remainingMs: Long, fadeMs: Long): Long =
+        if (fadeMs > 0L && remainingMs <= fadeMs) FADE_TICK_MS else TICK_MS
+
+    /** 单次 tick 的音量变化幅度（0..1），用来验证渐停足够平滑。 */
+    fun maxVolumeStep(fadeMs: Long, tickMs: Long = FADE_TICK_MS): Float {
+        if (fadeMs <= 0L) return 0f
+        return (tickMs.toFloat() / fadeMs.toFloat()).coerceIn(0f, 1f)
+    }
+
     /**
      * 线性衰减的音量曲线。
      *
@@ -139,5 +161,50 @@ object SleepMath {
                 formatRemaining(state.remainingMs)
         SleepStopMode.END_OF_TRACK -> "本章后停"
         SleepStopMode.END_OF_WORK -> "本作品后停"
+    }
+}
+
+/**
+ * 睡眠定时的规则仲裁（D6）：用代际号保证「不同停止规则不互相覆盖」。
+ *
+ * 场景：旧的倒计时协程刚好走到最后一步时，用户新设了「播完本章停」——
+ * 旧协程若不加判断地 pause + 把状态清成 OFF，就会把刚设好的新规则吞掉。
+ * 这里每次设定/清除规则都递增代际；只有与当前规则代际一致的完成回调才算数。
+ */
+class SleepArbiter {
+
+    data class Rule(val mode: SleepStopMode = SleepStopMode.OFF, val generation: Int = 0)
+
+    private var nextGeneration: Int = 0
+    var current: Rule = Rule()
+        private set
+
+    fun armDuration(totalMs: Long, fadeMs: Long): Int {
+        val gen = ++nextGeneration
+        current = Rule(if (totalMs <= 0L) SleepStopMode.OFF else SleepStopMode.DURATION, gen)
+        return gen
+    }
+
+    fun armStopAtItem(mode: SleepStopMode): Int {
+        require(mode == SleepStopMode.END_OF_TRACK || mode == SleepStopMode.END_OF_WORK) {
+            "播完停只支持 END_OF_TRACK / END_OF_WORK"
+        }
+        val gen = ++nextGeneration
+        current = Rule(mode, gen)
+        return gen
+    }
+
+    fun clear(): Int {
+        val gen = ++nextGeneration
+        current = Rule(SleepStopMode.OFF, gen)
+        return gen
+    }
+
+    /** 某一代规则正常结束：只有它仍是当前规则时才清空并返回 true（可以去做暂停/恢复音量）。 */
+    fun finish(generation: Int): Boolean {
+        if (current.generation != generation || current.mode == SleepStopMode.OFF) return false
+        val gen = ++nextGeneration
+        current = Rule(SleepStopMode.OFF, gen)
+        return true
     }
 }
