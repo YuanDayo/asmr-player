@@ -2,7 +2,11 @@ package com.kiite.player.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -51,6 +55,44 @@ class PlaybackService : MediaSessionService() {
     /** 上次 A-B 跳回的时间，用于 seek 冷却。 */
     private var lastAbSeekAt = 0L
 
+    /** 耳机/蓝牙按键去抖（D4）：同一次按压被重复上报时不重复切换播放/暂停。 */
+    private val mediaKeyGate = MediaKeyGate()
+
+    private var audioManager: AudioManager? = null
+
+    /**
+     * 音频输出设备变化（D4）：蓝牙断连/耳机拔出/设备移除时若正在播放就暂停一次，不自动恢复；
+     * 设备接入/重连只记日志，不擅自继续播放。
+     */
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            if (addedDevices.isNullOrEmpty()) return
+            AppLog.log("音频输出设备接入，不自动恢复播放：" + addedDevices.joinToString { it.type.toString() })
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            if (removedDevices.isNullOrEmpty()) return
+            val kinds = removedDevices.map { kindOf(it.type) }.toSet()
+            val playing = exoPlayer?.isPlaying == true
+            if (PlaybackPolicy.shouldPauseOnDeviceRemoved(kinds, playing)) {
+                runCatching { exoPlayer?.pause() }
+                postNotice("音频输出设备已断开，已暂停播放")
+                AppLog.log("音频输出设备移除，已暂停：" + kinds.joinToString())
+            } else {
+                AppLog.log("音频输出设备移除（未播放或仅内置设备），不干预：" + kinds.joinToString())
+            }
+        }
+    }
+
+    private fun kindOf(type: Int): AudioOutputKind = when (type) {
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> AudioOutputKind.BUILTIN_SPEAKER
+        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> AudioOutputKind.BUILTIN_EARPIECE
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> AudioOutputKind.WIRED
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> AudioOutputKind.BLUETOOTH
+        AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> AudioOutputKind.USB
+        else -> AudioOutputKind.OTHER
+    }
+
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this)
@@ -94,10 +136,38 @@ class PlaybackService : MediaSessionService() {
 
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivity)
+            .setCallback(object : MediaSession.Callback {
+                override fun onMediaButtonEvent(
+                    mediaSession: MediaSession,
+                    controllerInfo: MediaSession.ControllerInfo,
+                    intent: Intent,
+                ): Boolean {
+                    // 同一次耳机/蓝牙按键被重复上报时吞掉多余的 ACTION_DOWN
+                    val event = androidx.core.content.IntentCompat.getParcelableExtra(
+                        intent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java,
+                    )
+                    if (event != null && event.action == KeyEvent.ACTION_DOWN &&
+                        !mediaKeyGate.shouldAccept(event.keyCode, SystemClock.elapsedRealtime())
+                    ) {
+                        AppLog.log("忽略重复的媒体按键：" + event.keyCode)
+                        return true
+                    }
+                    return super.onMediaButtonEvent(mediaSession, controllerInfo, intent)
+                }
+            })
             .build()
 
         // 通知副标题后面挂定时说明（没有定时时文案与原来完全一致）
         setMediaNotificationProvider(SleepNotificationProvider(this))
+
+        // 输出设备变化监听（D4）：设备断开时兜底暂停，避免声音突然切到扬声器
+        runCatching {
+            val am = getSystemService(AudioManager::class.java)
+            if (am != null) {
+                am.registerAudioDeviceCallback(audioDeviceCallback, null)
+                audioManager = am
+            }
+        }.onFailure { AppLog.log("注册音频设备回调失败：" + it.message) }
 
         instance = this
     }
@@ -106,10 +176,16 @@ class PlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaSession?.player
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) stopSelf()
+        if (player == null ||
+            PlaybackPolicy.shouldStopOnTaskRemoved(player.playWhenReady, player.mediaItemCount)
+        ) {
+            stopSelf()
+        }
     }
 
     override fun onDestroy() {
+        runCatching { audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback) }
+        audioManager = null
         countdownJob?.cancel()
         countdownJob = null
         abJob?.cancel()
@@ -189,6 +265,16 @@ class PlaybackService : MediaSessionService() {
                 finishStopAtItem()
                 postNotice("已播完$label，按定时停止")
                 AppLog.log("睡眠定时：$label 已播完，已暂停播放")
+                return
+            }
+            // D3：音频焦点被抢占 / 耳机蓝牙断开时记录原因并给用户一句提示；
+            // 短暂打断由 ExoPlayer 在焦点恢复后自动继续，永久丢失与拔出设备保持暂停。
+            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
+                postNotice("被其他应用或通话抢占，已暂停；短暂打断结束后会自动恢复")
+                AppLog.log("播放被音频焦点打断，已暂停")
+            } else if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) {
+                postNotice("耳机或蓝牙已断开，已暂停播放")
+                AppLog.log("耳机/蓝牙断开（becoming noisy），已暂停")
             }
         }
     }
