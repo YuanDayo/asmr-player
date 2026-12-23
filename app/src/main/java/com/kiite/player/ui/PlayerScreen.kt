@@ -133,6 +133,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -181,6 +184,8 @@ import coil.request.ImageRequest
 import com.kiite.player.ui.components.AsmrFilterChip
 import com.kiite.player.core.ParsedScript
 import com.kiite.player.core.ProjectEntry
+import com.kiite.player.core.ReadingPosition
+import com.kiite.player.core.ReadingState
 import com.kiite.player.core.TimedLine
 import com.kiite.player.core.TrackEntry
 import com.kiite.player.ui.components.AppDialog
@@ -222,6 +227,10 @@ import com.kiite.player.util.Permissions
 import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -1186,6 +1195,11 @@ fun PlayerScreen(
         // 内容卡换页（台本 / 播放列表 / 图片）原来是同一帧硬切：标题换了、面板也换了，
         // 中间没有任何过渡。这三块都是不透明卡片，交叉淡变不会叠出灰块
         // （整页切换不行，见 MotionTransitions 里的注释），150ms 足够把「换页」讲清楚。
+        // B4：阅读位置按「曲目 + 台本来源」存；切换台本后键不同，旧位置不会套到新台本上
+        val readingKey = remember(current.path, script.attachment?.scriptPath, script.fromEmbedded) {
+            ReadingState.key(current.path, script.attachment?.scriptPath, script.fromEmbedded)
+        }
+        val savedReading = vm.readingPosition(readingKey)
         val contentKind = when {
             showImages -> 2
             showPlaylist -> 1
@@ -1239,6 +1253,9 @@ fun PlayerScreen(
                             else -> FontFamily.SansSerif
                         },
                         theme = ScriptReadTheme.of(settings.scriptTheme),
+                        readingKey = readingKey,
+                        savedReading = savedReading,
+                        onSaveReading = { vm.saveReadingPosition(it) },
                     )
                 }
                 else -> {
@@ -5086,27 +5103,42 @@ private fun ScriptPanel(
     lineHeightScale: Float = 1f,
     fontFamily: FontFamily = FontFamily.SansSerif,
     theme: ScriptReadTheme = ScriptReadTheme.FOLLOW,
+    readingKey: String? = null,
+    savedReading: ReadingPosition? = null,
+    onSaveReading: (ReadingPosition) -> Unit = {},
 ) {
     val colors = scriptThemeColors(theme)
+    // 换台本时换 key：滚动容器与暂停状态一起重置，旧台本的行号/比例不会串过来
+    val groupKey = readingKey ?: "script"
     if (parsed.timedLines.isNotEmpty()) {
-        TimedScript(
-            parsed.timedLines,
-            positionMs,
-            autoScroll,
-            fontScale,
-            onSeek,
-            onLongPressLine,
-            bookmarkedLines,
-            onToggleLineBookmark,
-            lineHeightScale,
-            fontFamily,
-            colors,
-        )
+        key(groupKey) {
+            TimedScript(
+                parsed.timedLines,
+                positionMs,
+                autoScroll,
+                fontScale,
+                onSeek,
+                onLongPressLine,
+                bookmarkedLines,
+                onToggleLineBookmark,
+                lineHeightScale,
+                fontFamily,
+                colors,
+                readingKey,
+                savedReading,
+                onSaveReading,
+            )
+        }
     } else {
-        PlainScript(
-            parsed.plainText, positionMs, durationMs, autoScroll, speed, fontScale,
-            lineHeightScale, fontFamily, colors,
-        )
+        key(groupKey) {
+            PlainScript(
+                parsed.plainText, positionMs, durationMs, autoScroll, speed, fontScale,
+                lineHeightScale, fontFamily, colors,
+                readingKey,
+                savedReading,
+                onSaveReading,
+            )
+        }
     }
 }
 
@@ -5179,8 +5211,8 @@ private class TimedIndex(lines: List<TimedLine>) {
  * 松手 [FOLLOW_RESUME_DELAY] 毫秒后恢复。动画滚动不会触发 DragInteraction，不受影响。
  */
 @Composable
-private fun rememberFollowState(source: InteractionSource): FollowState {
-    val state = remember { FollowState() }
+private fun rememberFollowState(source: InteractionSource, initialPaused: Boolean = false): FollowState {
+    val state = remember { FollowState().also { if (initialPaused) it.paused = true } }
     val scope = rememberCoroutineScope()
     LaunchedEffect(source) {
         source.interactions.collect { interaction ->
@@ -5231,13 +5263,70 @@ private fun TimedScript(
     lineHeightScale: Float = 1f,
     fontFamily: FontFamily = FontFamily.SansSerif,
     themeColors: ScriptThemeColors = ScriptThemeColors(Color.Transparent, null, null),
+    readingKey: String? = null,
+    savedReading: ReadingPosition? = null,
+    onSaveReading: (ReadingPosition) -> Unit = {},
 ) {
-    val listState = rememberLazyListState()
-    val follow = rememberFollowState(listState.interactionSource)
+    val lineFingerprint = remember(lines) { ReadingState.fingerprintTimed(lines) }
+    val restored = remember(lines, savedReading) {
+        ReadingState.validTimed(savedReading, lines.size, lineFingerprint)
+    }
     // 二分查找当前句：台本可能几百行，逐行扫描每次重组都全量比对不值得
     val index = remember(lines) { TimedIndex(lines) }.indexOf(positionMs)
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = restored?.lineIndex ?: 0,
+        initialFirstVisibleItemScrollOffset = restored?.lineOffset ?: 0,
+    )
+    // 恢复的是「离开时读到的位置」而不是当前播放句时，先暂停自动跟随（显示回到当前进度按钮），
+    // 否则一进来就被 LaunchedEffect 拉回当前句，恢复阅读位置等于没恢复。
+    val follow = rememberFollowState(
+        listState.interactionSource,
+        initialPaused = restored != null && restored.lineIndex != index,
+    )
     LaunchedEffect(index, autoScroll, follow.paused) {
         if (autoScroll && !follow.paused && index < lines.size) listState.animateScrollToItem(index)
+    }
+    DisposableEffect(listState, readingKey, lineFingerprint) {
+        onDispose {
+            if (readingKey != null && lines.isNotEmpty()) {
+                onSaveReading(
+                    ReadingPosition(
+                        key = readingKey,
+                        fingerprint = lineFingerprint,
+                        lineCount = lines.size,
+                        lineIndex = listState.firstVisibleItemIndex.coerceIn(0, lines.size - 1),
+                        lineOffset = listState.firstVisibleItemScrollOffset.coerceAtLeast(0),
+                        manual = follow.paused,
+                        updatedAt = System.currentTimeMillis(),
+                    ),
+                )
+            }
+        }
+    }
+    LaunchedEffect(listState, readingKey, lineFingerprint) {
+        if (readingKey == null || lines.isEmpty()) return@LaunchedEffect
+        snapshotFlow {
+            Triple(
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset,
+                follow.paused,
+            )
+        }
+            .distinctUntilChanged()
+            .collectLatest { (idx, off, paused) ->
+                delay(450)
+                onSaveReading(
+                    ReadingPosition(
+                        key = readingKey,
+                        fingerprint = lineFingerprint,
+                        lineCount = lines.size,
+                        lineIndex = idx.coerceIn(0, lines.size - 1),
+                        lineOffset = off.coerceAtLeast(0),
+                        manual = paused,
+                        updatedAt = System.currentTimeMillis(),
+                    ),
+                )
+            }
     }
     val activeColor = themeColors.active ?: MaterialTheme.colorScheme.primary
     val idleColor = themeColors.text ?: MaterialTheme.colorScheme.onSurfaceVariant
@@ -5326,9 +5415,22 @@ private fun PlainScript(
     lineHeightScale: Float = 1f,
     fontFamily: FontFamily = FontFamily.SansSerif,
     themeColors: ScriptThemeColors = ScriptThemeColors(Color.Transparent, null, null),
+    readingKey: String? = null,
+    savedReading: ReadingPosition? = null,
+    onSaveReading: (ReadingPosition) -> Unit = {},
 ) {
+    val textFingerprint = remember(text) { ReadingState.fingerprintPlain(text) }
+    val restored = remember(text, savedReading) { ReadingState.validPlain(savedReading, textFingerprint) }
     val scrollState = rememberScrollState()
-    val follow = rememberFollowState(scrollState.interactionSource)
+    val follow = rememberFollowState(
+        scrollState.interactionSource,
+        initialPaused = restored != null && restored.ratio > 0.02f,
+    )
+    LaunchedEffect(text, restored) {
+        if (restored == null) return@LaunchedEffect
+        val max = snapshotFlow { scrollState.maxValue }.filter { it > 0 }.first()
+        scrollState.scrollTo((max * restored.ratio).toInt().coerceIn(0, max))
+    }
     val progress = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     // 动画滚动代替瞬时跳转：跟随是连续平滑的，不再一格一格地「跳」。
     // 目标几乎没动（<2px）时不重启动画，避免每 400ms 一次的无谓动画重启
@@ -5337,6 +5439,47 @@ private fun PlainScript(
             val target = (scrollState.maxValue * progress * speed).toInt().coerceIn(0, scrollState.maxValue)
             if (kotlin.math.abs(target - scrollState.value) >= 2) scrollState.animateScrollTo(target)
         }
+    }
+    DisposableEffect(scrollState, readingKey, textFingerprint) {
+        onDispose {
+            val max = scrollState.maxValue
+            if (readingKey != null && max > 0) {
+                onSaveReading(
+                    ReadingPosition(
+                        key = readingKey,
+                        fingerprint = textFingerprint,
+                        lineCount = text.length,
+                        ratio = (scrollState.value.toFloat() / max).coerceIn(0f, 1f),
+                        manual = follow.paused,
+                        updatedAt = System.currentTimeMillis(),
+                    ),
+                )
+            }
+        }
+    }
+    LaunchedEffect(scrollState, readingKey, textFingerprint) {
+        if (readingKey == null) return@LaunchedEffect
+        snapshotFlow {
+            val max = scrollState.maxValue
+            val ratio = if (max > 0) scrollState.value.toFloat() / max else -1f
+            ratio to follow.paused
+        }
+            .distinctUntilChanged()
+            .collectLatest { (ratio, paused) ->
+                delay(450)
+                if (ratio >= 0f) {
+                    onSaveReading(
+                        ReadingPosition(
+                            key = readingKey,
+                            fingerprint = textFingerprint,
+                            lineCount = text.length,
+                            ratio = ratio.coerceIn(0f, 1f),
+                            manual = paused,
+                            updatedAt = System.currentTimeMillis(),
+                        ),
+                    )
+                }
+            }
     }
     Box(
         Modifier

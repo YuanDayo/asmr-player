@@ -15,6 +15,8 @@ import com.kiite.player.core.HistoryRecord
 import com.kiite.player.core.ParsedScript
 import com.kiite.player.core.ProjectEntry
 import com.kiite.player.core.ProjectGrouper
+import com.kiite.player.core.ReadingPosition
+import com.kiite.player.core.ReadingState
 import com.kiite.player.core.ScanResult
 import com.kiite.player.core.ScriptAttachment
 import com.kiite.player.core.TagWriteResult
@@ -37,6 +39,7 @@ import com.kiite.player.data.HistoryFile
 import com.kiite.player.data.HistoryStore
 import com.kiite.player.data.LibraryRepository
 import com.kiite.player.data.ProgressStore
+import com.kiite.player.data.ReadingPositionStore
 import com.kiite.player.data.SettingsStore
 import com.kiite.player.playback.PlayerConnection
 import com.kiite.player.transfer.TransferEngine
@@ -73,6 +76,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** B3：台本关系锚点（文件内容指纹 + 相对路径），路径变化后据它安全重定位。 */
     private val relationAnchorStore = com.kiite.player.data.RelationAnchorStore(app)
     private val anchorMutex = Mutex()
+
+    /** B4：台本阅读位置（曲目 + 台本来源 -> 行号/比例）。文件很小，启动时同步读入。 */
+    private val readingPositionStore = ReadingPositionStore(File(app.filesDir, "reading_positions.json"))
+    private val readingPositions = MutableStateFlow(
+        runCatching { readingPositionStore.load() }.getOrDefault(emptyMap()),
+    )
+    private var readingSaveJob: Job? = null
+    private val readingSaveLock = Mutex()
 
     private val _settings = MutableStateFlow(AppSettings())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
@@ -1406,6 +1417,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (_playerExpanded.value != v) _playerExpanded.value = v
     }
 
+    // ---------- 台本阅读位置（B4） ----------
+
+    /** 当前键对应的上次阅读位置；找不到或尚未加载完成时返回 null。 */
+    fun readingPosition(key: String): ReadingPosition? = readingPositions.value[key]
+
+    /**
+     * 记录阅读位置：内存立即生效（同一帧内重建的台本面板能马上恢复），
+     * 磁盘延后合并写入，避免逐句跟随时频繁写文件。
+     */
+    fun saveReadingPosition(pos: ReadingPosition) {
+        if (pos.key.isBlank()) return
+        readingPositions.value = ReadingState.put(readingPositions.value, pos)
+        readingSaveJob?.cancel()
+        readingSaveJob = viewModelScope.launch {
+            delay(800)
+            flushReadingPositions()
+        }
+    }
+
+    private suspend fun flushReadingPositions() {
+        val snapshot = readingPositions.value
+        readingSaveLock.withLock {
+            withContext(Dispatchers.IO) { readingPositionStore.save(snapshot) }
+        }
+    }
+
     /** 台本全屏阅读中：这时顶部应该由阅读条自己管，AppRoot 那颗 ⌄ 要藏起来。 */
     private val _readerMode = MutableStateFlow(false)
     val readerMode: StateFlow<Boolean> = _readerMode.asStateFlow()
@@ -2374,6 +2411,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         lyricOverlay.hide()
         connection.release()
+        readingSaveJob?.cancel()
+        runCatching { readingPositionStore.save(readingPositions.value) }
         super.onCleared()
     }
 
