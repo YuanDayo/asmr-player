@@ -1,6 +1,8 @@
 package com.kiite.player.domain
 
 import android.app.Application
+import com.kiite.player.core.DownloadErrorKind
+import com.kiite.player.core.DownloadErrors
 import com.kiite.player.core.SizeFormat
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
@@ -45,7 +47,13 @@ class DlsiteDownloader(
         val running: Boolean = true,
         val completed: Boolean = false,
         val failed: Boolean = false,
+        /** 用户取消（不保留半截文件，要重下从头来）。 */
         val cancelled: Boolean = false,
+        /** 用户暂停（保留 `.kiite-part`，继续时从断点接着下）。 */
+        val paused: Boolean = false,
+        /** 失败分类（网络/登录/空间不足/权限…），界面按它给出下一步。 */
+        val errorKind: DownloadErrorKind? = null,
+        val errorHint: String? = null,
         /** 落盘完整路径（完成后才有值）。 */
         val savedPath: String? = null,
         /** 一次任务里下到的全部文件（分卷作品会有多个）。 */
@@ -138,8 +146,13 @@ class DlsiteDownloader(
     @Volatile
     private var job: Job? = null
 
+    /** 请求停止当前下载（暂停与取消共用）：连接立刻断开，下载循环退出。 */
     @Volatile
-    private var cancelled = false
+    private var stopRequested = false
+
+    /** 停止时是否丢弃半截文件：取消 = true（重下从头来），暂停 = false（保留 `.part` 续传）。 */
+    @Volatile
+    private var discardPartial = true
 
     /** 正在读的连接：取消时直接 disconnect，read 立刻抛错，不必等这批数据读完。 */
     @Volatile
@@ -156,6 +169,9 @@ class DlsiteDownloader(
     private var onCompleted: ((String?, List<String>) -> Unit)? = null
 
     val running: Boolean get() = job?.isActive == true
+
+    /** 下载协程是否还没收尾（暂停/取消后可能还在断开连接、清理半截文件）。 */
+    val isBusy: Boolean get() = job?.isActive == true
 
     /**
      * 开始下载一个直链（WebView 兜底路径用）。
@@ -213,7 +229,8 @@ class DlsiteDownloader(
             _events.tryEmit("已有下载在进行中，请等它完成")
             return
         }
-        cancelled = false
+        stopRequested = false
+        discardPartial = false
         this.onCompleted = onCompleted
         // 先同步置为「进行中」再起协程：DownloadService 起来时读到的第一帧就是 running，
         // 否则它可能先看到上一轮的结束态而立刻 stopSelf。
@@ -231,7 +248,7 @@ class DlsiteDownloader(
                 return@launch
             }
             _state.value = _state.value?.copy(fileCount = files.size)
-            // downloadAll 在取消时返回 null（状态已经由 downloadFile 写成「已暂停」），
+            // downloadAll 在暂停/取消时返回 null（状态已经由 downloadFile 写好），
             // 其它失败一律抛异常，这里统一转成可读的失败态 —— 别让界面停在「进行中」。
             val result = withContext(Dispatchers.IO) {
                 runCatching { downloadAll(files, code, rootDir) }
@@ -239,7 +256,7 @@ class DlsiteDownloader(
             this@DlsiteDownloader.onCompleted = null
             val saved = result.getOrNull()
             if (saved == null) {
-                if (!cancelled) fail(code, result.exceptionOrNull()?.message ?: "下载失败")
+                if (!stopRequested) fail(code, result.exceptionOrNull()?.message ?: "下载失败")
                 return@launch
             }
             if (saved.isNotEmpty()) {
@@ -267,28 +284,58 @@ class DlsiteDownloader(
         }
     }
 
-    /** 失败收尾：状态 + 提示一起给，界面不用再自己拼。 */
-    private fun fail(code: String?, message: String) {
+    /** 失败收尾：状态 + 分类 + 提示一起给，界面不用再自己拼。 */
+    private fun fail(code: String?, message: String, cause: Throwable? = null) {
         this.onCompleted = null
+        val classified = DownloadErrors.classify(message, error = cause)
         _state.value = (_state.value ?: State(code = code, running = false)).copy(
             status = message,
             running = false,
             failed = true,
+            paused = false,
+            cancelled = false,
+            errorKind = classified.kind,
+            errorHint = classified.hint,
             speedBps = 0L,
         )
         _events.tryEmit("DLsite 下载失败：" + message)
     }
 
-    /** 取消：立刻断开当前连接，半截文件删掉，状态停在「已暂停」。 */
-    fun cancel() {
-        cancelled = true
+    /**
+     * 暂停：断开当前连接、保留半截 `.kiite-part`，下次开始同一任务时按 Range 续传。
+     * 状态立刻落到 `paused=true`，界面与任务看板都能区分「暂停」和「取消」。
+     */
+    fun pause() {
+        if (job?.isActive != true) return
+        discardPartial = false
+        stopRequested = true
         runCatching { activeConn?.disconnect() }
         val st = _state.value
         if (st != null && st.running) {
             _state.value = st.copy(
-                status = "已暂停（已下 " + SizeFormat.text(st.doneBytes) + "）",
+                status = "已暂停（已下 " + SizeFormat.text(st.doneBytes) + "，可继续）",
+                running = false,
+                paused = true,
+                cancelled = false,
+                speedBps = 0L,
+            )
+        }
+    }
+
+    /** 取消：立刻断开当前连接，半截文件删掉，状态停在「已取消」。 */
+    fun cancel() {
+        if (job?.isActive != true) return
+        discardPartial = true
+        stopRequested = true
+        runCatching { activeConn?.disconnect() }
+        val st = _state.value
+        if (st != null && st.running) {
+            _state.value = st.copy(
+                status = "已取消（已下 " + SizeFormat.text(st.doneBytes) + "，半截文件已删除）",
                 running = false,
                 cancelled = true,
+                paused = false,
+                speedBps = 0L,
             )
         }
     }
@@ -310,7 +357,7 @@ class DlsiteDownloader(
         val dir = targetDir(base).apply { mkdirs() }
         val saved = ArrayList<java.io.File>(files.size)
         files.forEachIndexed { i, f ->
-            if (cancelled) return null
+            if (stopRequested) return null
             _state.value = _state.value?.copy(
                 fileIndex = i + 1,
                 fileCount = files.size,
@@ -333,64 +380,83 @@ class DlsiteDownloader(
 
     /**
      * 单个文件：`<rootDir>/DLsite/<文件名>.kiite-part` → 完成后改名。
-     * 被取消时返回 null；断流会重试一次（大文件在网络抖动时很常见）。
+     *
+     * 暂停/失败时保留 `.kiite-part`，下次带 `Range: bytes=<已下>-` 续传；服务端不支持 Range 回 200 时
+     * 从头覆盖。取消会删掉半截文件。输出文件重名时自动加 ` (2)` 后缀，绝不覆盖已有文件（D2）。
      */
     private fun downloadFile(f: RemoteFile, dir: java.io.File, code: String?): java.io.File? {
-        val fileName = f.fileName?.takeIf { it.isNotBlank() }
+        val desired = f.fileName?.takeIf { it.isNotBlank() }
             ?: guessFileName(f.contentDisposition, f.url)
-        val out = java.io.File(dir, fileName)
+        val out = com.kiite.player.core.DownloadFiles.uniqueFile(dir, desired)
+        val fileName = out.name
         val part = java.io.File(out.path + PART_SUFFIX)
-        runCatching { part.delete() }
+        if (discardPartial) runCatching { part.delete() }
 
         var lastError: Exception? = null
         for (attempt in 1..MAX_ATTEMPTS) {
-            if (cancelled) break
+            if (stopRequested) break
             _state.value = _state.value?.copy(attempt = attempt, fileName = fileName)
             try {
-                downloadOnce(f, code, fileName, part)
+                // 每次尝试都按磁盘上的实际 .part 长度决定续传起点（上一步可能已写入一部分）
+                val existing = if (!discardPartial && part.isFile) part.length() else 0L
+                downloadOnce(f, code, fileName, part, existing)
                 val written = part.length()
                 if (written <= 0L) throw java.io.IOException("服务器返回了空文件")
-                runCatching { out.delete() }
+                if (out.exists()) {
+                    // 理论上 uniqueFile 已避开；万一并发冒出来，也不覆盖已有文件
+                    throw java.io.IOException("目标文件已存在，拒绝覆盖：" + out.name)
+                }
                 if (!part.renameTo(out)) throw java.io.IOException("保存失败：无法写入 " + out.name)
                 _state.value = _state.value?.copy(doneBytes = written)
                 return out
             } catch (e: Exception) {
                 lastError = e
-                if (cancelled) break
-                // 还有机会就等一下重试（先清半成品，避免续写成错位的文件）
-                runCatching { part.delete() }
-                if (attempt < MAX_ATTEMPTS) {
+                if (stopRequested) break
+                // 保留 .part（已写入的字节可作为下次续传起点）；只有可重试的失败才自动再试一次
+                if (attempt < MAX_ATTEMPTS && DownloadErrors.classify(e.message, error = e).retryable) {
                     _state.value = _state.value?.copy(
                         status = "网络中断，正在重试…",
-                        doneBytes = 0L,
                         speedBps = 0L,
                     )
                     runCatching { Thread.sleep(RETRY_DELAY_MS) }
                 }
             }
         }
-        runCatching { part.delete() }
-        if (cancelled) {
+        if (stopRequested) {
+            if (discardPartial) runCatching { part.delete() }
             val st = _state.value
-            if (st != null) {
-                _state.value = st.copy(
-                    status = "已暂停（已下 " + SizeFormat.text(st.doneBytes) + "，半截文件已删除）",
-                    running = false,
-                    cancelled = true,
-                    speedBps = 0L,
-                )
+            if (st != null && st.running) {
+                _state.value = if (discardPartial) {
+                    st.copy(
+                        status = "已取消（已下 " + SizeFormat.text(st.doneBytes) + "，半截文件已删除）",
+                        running = false,
+                        cancelled = true,
+                        paused = false,
+                        speedBps = 0L,
+                    )
+                } else {
+                    st.copy(
+                        status = "已暂停（已下 " + SizeFormat.text(st.doneBytes) + "，可继续）",
+                        running = false,
+                        paused = true,
+                        cancelled = false,
+                        speedBps = 0L,
+                    )
+                }
             }
             return null
         }
+        // 最后一次失败：保留 .part 供「重试」续传（若根本没开始写，目录里本来也没有它）
         throw java.io.IOException(lastError?.message ?: "未知错误")
     }
 
-    /** 单次尝试：读流写 part，边写边更新进度（节流）。 */
+    /** 单次尝试：读流写 part，边写边更新进度（节流）。支持从已有 `.part` 的 Range 续传。 */
     private fun downloadOnce(
         f: RemoteFile,
         code: String?,
         fileName: String,
         part: java.io.File,
+        existingBytes: Long,
     ) {
         val conn = (java.net.URL(f.url).openConnection() as java.net.HttpURLConnection).apply {
             connectTimeout = 15_000
@@ -400,10 +466,16 @@ class DlsiteDownloader(
             if (!f.cookie.isNullOrBlank()) setRequestProperty("Cookie", f.cookie)
             // DLsite 的直链会看 Referer：缺了会被 CDN 当成盗链直接 403
             if (!f.referer.isNullOrBlank()) setRequestProperty("Referer", f.referer)
+            if (existingBytes > 0L) setRequestProperty("Range", "bytes=" + existingBytes + "-")
         }
         activeConn = conn
         try {
             val response = conn.responseCode
+            if (response == 416 && existingBytes > 0L) {
+                // 续传位置超出文件长度（例如服务端换了文件）：丢掉半截从头来
+                runCatching { part.delete() }
+                throw java.io.IOException("续传位置已失效，已清除半截文件，请重试")
+            }
             if (response !in 200..299) {
                 // 403 基本只有两种：直链过期（DLsite 的签名/令牌是有时效的），或者令牌没带上。
                 // 两种情况都是「重新点一次下载」能解决，所以提示必须能照着做。
@@ -412,16 +484,29 @@ class DlsiteDownloader(
                     else "HTTP " + response + "（下载链接可能已过期，回下载页重新点一次）",
                 )
             }
-            val total = runCatching { conn.contentLengthLong }.getOrDefault(-1L)
+            val append = existingBytes > 0L && response == 206
+            val startOffset = if (append) existingBytes else 0L
+            val contentLength = runCatching { conn.contentLengthLong }.getOrDefault(-1L)
+            val total = if (contentLength > 0L) startOffset + contentLength else -1L
+
+            // 空间预检（D2）：剩余不足就不写盘，直接给出可读原因
+            if (contentLength > 0L) {
+                val usable = runCatching { part.parentFile?.usableSpace ?: -1L }.getOrDefault(-1L)
+                if (usable > 0L) {
+                    val check = com.kiite.player.core.DownloadFiles.checkSpace(usable, contentLength)
+                    if (!check.ok) throw java.io.IOException(check.message ?: "存储空间不足")
+                }
+            }
+
             var read = 0L
             var lastEmit = 0L
             val startedAt = android.os.SystemClock.elapsedRealtime()
             part.parentFile?.mkdirs()
             conn.inputStream.use { input ->
-                java.io.FileOutputStream(part).use { output ->
+                java.io.FileOutputStream(part, append).use { output ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
-                        if (cancelled) throw java.io.IOException("已取消")
+                        if (stopRequested) throw java.io.IOException("已暂停")
                         val n = input.read(buf)
                         if (n <= 0) break
                         output.write(buf, 0, n)
@@ -441,7 +526,7 @@ class DlsiteDownloader(
                             _state.value = prev?.copy(
                                 code = code,
                                 fileName = fileName,
-                                doneBytes = read,
+                                doneBytes = startOffset + read,
                                 totalBytes = total,
                                 speedBps = speed,
                                 status = "正在下载 " + fileName,
@@ -455,7 +540,7 @@ class DlsiteDownloader(
             _state.value = _state.value?.copy(
                 code = code,
                 fileName = fileName,
-                doneBytes = read,
+                doneBytes = startOffset + read,
                 totalBytes = total,
                 speedBps = 0L,
             )

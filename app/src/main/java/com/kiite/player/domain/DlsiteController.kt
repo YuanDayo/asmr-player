@@ -1116,6 +1116,12 @@ class DlsiteController(
     /** 取消当前下载（连接立刻断开，半截文件删掉）。 */
     fun cancelDownload() = downloads.cancel()
 
+    /** 暂停当前下载（保留半截文件，继续时按 Range 续传）。 */
+    fun pauseDownload() = downloads.pause()
+
+    /** 下载协程是否还在收尾（暂停/取消后的清理阶段）：调度器等它彻底结束再启动下一个。 */
+    val isBusy: Boolean get() = downloads.isBusy
+
     /** 下载的是压缩包，就地解压（复用已有的 zip 解压），全程对外报进度。 */
     fun extractDownloaded() {
         if (_extract.value.running) return

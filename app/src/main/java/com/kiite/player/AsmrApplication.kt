@@ -13,6 +13,8 @@ class AsmrApplication : Application(), coil.ImageLoaderFactory {
         runCatching { PDFBoxResourceLoader.init(applicationContext) }
         // asmr.one 下载跑在应用级作用域，页面销毁/切后台都继续（前台通知见 DownloadService）
         com.kiite.player.domain.AsmrOneDownloads.init(this)
+        // 下载任务队列（D1）：应用重启后恢复上次的任务状态
+        com.kiite.player.domain.DownloadTasks.init(this)
     }
 
     /**

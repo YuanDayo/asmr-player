@@ -83,6 +83,68 @@ class DlsiteDownloadFlowTest {
     }
 
     @Test
+    fun `暂停保留半截文件 继续时按 Range 从断点续传`() {
+        val payload = ByteArray(400_000) { (it % 251).toByte() }
+        val srv = TinyServer(200, payload, chunkDelayMs = 15L)
+        server = srv
+        val dir = Files.createTempDirectory("dlsite-dl-pause").toFile()
+        val dl = DlsiteDownloader(scope)
+
+        dl.start(srv.url("/dl"), null, "attachment; filename=\"RJ000010.zip\"", "RJ000010", dir.absolutePath)
+        val outDir = java.io.File(dir, "DLsite")
+        val part = java.io.File(outDir, "RJ000010.zip.kiite-part")
+        // 等服务器确实开始往 .kiite-part 写数据（不依赖 SystemClock，单测环境里它恒为 0）
+        val started = System.currentTimeMillis() + 3_000
+        while ((!part.isFile || part.length() <= 0L) && System.currentTimeMillis() < started) {
+            Thread.sleep(20)
+        }
+        assertTrue("应在暂停前已开始下载", part.isFile && part.length() > 0L)
+        dl.pause()
+        val paused = awaitTerminal(dl)
+        assertTrue("应该停在暂停：" + paused.status, paused.paused)
+        assertFalse(paused.cancelled)
+        assertFalse(paused.completed)
+        assertFalse(paused.failed)
+        // 等协程彻底收尾后，半截文件应当保留（不是 0 字节）
+        assertTrue("暂停应保留 .kiite-part", part.isFile)
+        val kept = part.length()
+        assertTrue("半截文件应有已下内容，实际 $kept", kept > 0L)
+
+        // 继续：重新开始同一任务，带 Range 续传；服务端只回剩余部分
+        srv.resetRangeLog()
+        dl.start(srv.url("/dl"), null, "attachment; filename=\"RJ000010.zip\"", "RJ000010", dir.absolutePath)
+        val done = awaitTerminal(dl)
+        assertTrue("应该完成：" + done.status, done.completed)
+        assertEquals(payload.size.toLong(), done.totalBytes)
+        assertEquals(payload.size.toLong(), done.doneBytes)
+        val saved = java.io.File(done.savedPath!!)
+        assertTrue(saved.isFile)
+        assertEquals(payload.size.toLong(), saved.length())
+        assertTrue("续传应发出 Range 请求：${srv.rangeHeaders}", srv.rangeHeaders.any { it.startsWith("bytes=") })
+        assertEquals(emptyList<String>(), outDir.listFiles().orEmpty().map { it.name }.filter { it.endsWith(".kiite-part") })
+    }
+
+    @Test
+    fun `已有同名文件时另存为副本不覆盖旧文件`() {
+        val payload = ByteArray(20_000) { (it % 200).toByte() }
+        val srv = TinyServer(200, payload, headers = listOf("Content-Disposition" to "attachment; filename=\"RJ000011.zip\""))
+        server = srv
+        val dir = Files.createTempDirectory("dlsite-dl-dup").toFile()
+        val outDir = java.io.File(dir, "DLsite").apply { mkdirs() }
+        val old = java.io.File(outDir, "RJ000011.zip")
+        old.writeBytes("old-content".toByteArray())
+        val dl = DlsiteDownloader(scope)
+
+        dl.start(srv.url("/dl"), null, "attachment; filename=\"RJ000011.zip\"", "RJ000011", dir.absolutePath)
+        val st = awaitTerminal(dl)
+
+        assertTrue("应该完成：" + st.status, st.completed)
+        assertEquals("RJ000011 (2).zip", java.io.File(st.savedPath!!).name)
+        assertEquals("旧文件不能被覆盖", "old-content", old.readText())
+        assertEquals(payload.size.toLong(), java.io.File(st.savedPath!!).length())
+    }
+
+    @Test
     fun `服务端报错时标记失败且不留半截文件`() {
         val srv = TinyServer(status = 404, body = ByteArray(0))
         server = srv
@@ -161,6 +223,13 @@ class DlsiteDownloadFlowTest {
         @Volatile
         private var closed = false
 
+        /** 记下每次请求里的 Range 头，验证续传确实带了断点。 */
+        val rangeHeaders: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+
+        fun resetRangeLog() {
+            rangeHeaders.clear()
+        }
+
         init {
             Thread {
                 while (!closed) {
@@ -179,26 +248,41 @@ class DlsiteDownloadFlowTest {
         }
 
         private fun respond(client: java.net.Socket) {
-            // 读掉请求头（到空行为止），我们不需要请求内容
+            // 读掉请求头（到空行为止）；顺手记录 Range（续传测试用）
             val input = client.getInputStream().buffered()
+            var rangeStart = -1L
             while (true) {
                 val line = readLine(input) ?: return
                 if (line.isEmpty()) break
+                if (line.startsWith("Range:", ignoreCase = true)) {
+                    val value = line.substringAfter(':').trim()
+                    rangeHeaders.add(value)
+                    val m = Regex("bytes=(\\d+)-").find(value)
+                    if (m != null) rangeStart = m.groupValues[1].toLong()
+                }
             }
+            val partial = status == 200 && rangeStart in 0 until body.size.toLong()
+            val start = if (partial) rangeStart.toInt() else 0
+            val length = body.size - start
             val out = BufferedOutputStream(client.getOutputStream())
-            val reason = when (status) {
-                200 -> "OK"
-                404 -> "Not Found"
+            val reason = when {
+                status == 200 -> "OK"
+                status == 404 -> "Not Found"
                 else -> "Error"
             }
             val sb = StringBuilder()
-            sb.append("HTTP/1.1 ").append(status).append(' ').append(reason).append("\r\n")
+            sb.append("HTTP/1.1 ").append(if (partial) 206 else status).append(' ')
+                .append(if (partial) "Partial Content" else reason).append("\r\n")
             headers.forEach { (k, v) -> sb.append(k).append(": ").append(v).append("\r\n") }
             if (status == 200) {
                 if (chunked) {
                     sb.append("Transfer-Encoding: chunked\r\n")
                 } else {
-                    sb.append("Content-Length: ").append(body.size).append("\r\n")
+                    sb.append("Content-Length: ").append(length).append("\r\n")
+                }
+                if (partial) {
+                    sb.append("Content-Range: bytes ").append(start).append("-").append(body.size - 1)
+                        .append("/").append(body.size).append("\r\n")
                 }
             }
             sb.append("Connection: close\r\n\r\n")
@@ -209,7 +293,7 @@ class DlsiteDownloadFlowTest {
                     out.write(body)
                     out.write("\r\n0\r\n\r\n".toByteArray())
                 } else if (chunkDelayMs > 0L) {
-                    var off = 0
+                    var off = start
                     while (off < body.size) {
                         val n = minOf(8192, body.size - off)
                         out.write(body, off, n)
@@ -218,7 +302,7 @@ class DlsiteDownloadFlowTest {
                         Thread.sleep(chunkDelayMs)
                     }
                 } else {
-                    out.write(body)
+                    out.write(body, start, length)
                 }
             }
             out.flush()

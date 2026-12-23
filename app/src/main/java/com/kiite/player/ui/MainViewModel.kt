@@ -11,6 +11,9 @@ import androidx.media3.common.Player
 import com.kiite.player.AppInfo
 import com.kiite.player.core.Bookmark
 import com.kiite.player.core.ChapterEntry
+import com.kiite.player.core.DownloadJobSpec
+import com.kiite.player.core.DownloadTask
+import com.kiite.player.core.DownloadTaskKind
 import com.kiite.player.core.HistoryRecord
 import com.kiite.player.core.ParsedScript
 import com.kiite.player.core.ProjectEntry
@@ -476,11 +479,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         cookie: String? = null,
         referer: String? = null,
     ) {
-        dlsiteBox.startDownload(url, userAgent, contentDisposition, code, cookie, referer)
-        // 拉成前台服务：通知栏出进度、锁屏/切后台都不断（与 asmr.one 共用同一个服务）
-        if (dlsiteBox.downloadState.value?.running == true) {
-            runCatching { com.kiite.player.download.DownloadService.start(getApplication()) }
+        // 从网页捕获的直链各不相同（分卷作品可能连点几次），按 URL 去重；
+        // Cookie/令牌不落盘，只在这里的临时表里等待调度器启动时取用。
+        val key = code?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+        val urlKey = "dlsite:url:" + url.hashCode()
+        val result = downloadBoard.submit(
+            kind = DownloadTaskKind.DLSITE,
+            title = "DLsite · " + (key ?: url.substringBefore('?').substringAfterLast('/').take(40)),
+            dedupeKey = urlKey,
+            spec = DownloadJobSpec.DlsiteDirect(
+                url = url,
+                code = key,
+                userAgent = userAgent,
+                contentDisposition = contentDisposition,
+                referer = referer,
+            ),
+        )
+        if (!result.added) {
+            if (result.task.status == com.kiite.player.core.DownloadTaskStatus.PAUSED) {
+                downloadBoard.resume(result.task.id)
+                say("继续之前暂停的下载：" + result.task.title)
+            } else {
+                say(result.message)
+            }
+            return
         }
+        cookie?.takeIf { it.isNotBlank() }?.let { transientDirectCookies[result.task.id] = it }
     }
 
     /**
@@ -488,11 +512,136 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * 入口页会 302 到 CDN 并下发临时令牌，拿不到时状态里会给出可照做的原因。
      */
     fun downloadDlsiteOwned(code: String) {
-        dlsiteBox.startPurchasedDownload(code)
-        if (dlsiteBox.downloadState.value?.running == true) {
-            runCatching { com.kiite.player.download.DownloadService.start(getApplication()) }
+        val key = code.trim().uppercase()
+        val result = downloadBoard.submit(
+            kind = DownloadTaskKind.DLSITE,
+            title = "DLsite · " + key,
+            dedupeKey = "dlsite:" + key,
+            spec = DownloadJobSpec.DlsiteOwned(key),
+        )
+        if (!result.added) {
+            if (result.task.status == com.kiite.player.core.DownloadTaskStatus.PAUSED) {
+                downloadBoard.resume(result.task.id)
+                say("继续之前暂停的下载：" + result.task.title)
+            } else {
+                say(result.message)
+            }
         }
     }
+
+    // ---------- 下载任务队列（D1：排队 / 暂停 / 继续 / 取消 / 重试 / 重启恢复） ----------
+
+    private val downloadBoard: com.kiite.player.domain.DownloadTaskBoard
+        get() = com.kiite.player.domain.DownloadTasks.get()
+
+    /** 任务列表（新任务在前）；应用重启后也能看到上次未完成的任务。 */
+    val downloadTasks: StateFlow<List<com.kiite.player.core.DownloadTask>>
+        get() = downloadBoard.tasks
+
+    /** 当前正在执行的 DLsite / asmr.one 任务 id（下载器状态回写看板用）。 */
+    private var activeDlsiteTaskId: String? = null
+    private var activeAsmrTaskId: String? = null
+
+    /** 网页捕获的直链专用 Cookie：只在内存里等调度器取用，不写盘。 */
+    private val transientDirectCookies = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** 调度循环：一次只跑一个任务，按提交先后（先进先出）启动下一个。 */
+    private fun startDownloadScheduler() {
+        viewModelScope.launch {
+            while (true) {
+                runCatching {
+                    val board = com.kiite.player.domain.DownloadTasks.getOrNull()
+                    if (board != null) {
+                        val next = board.nextQueued()
+                        val busy = activeDlsiteTaskId != null || activeAsmrTaskId != null ||
+                            dlsiteBox.downloadState.value?.running == true ||
+                            asmrBox.state.value?.running == true ||
+                            dlsiteBox.isBusy || asmrBox.isBusy ||
+                            updateDownloader.state.value.running
+                        if (next != null && !busy) launchDownloadTask(next)
+                    }
+                }
+                delay(120)
+            }
+        }
+    }
+
+    private fun launchDownloadTask(task: com.kiite.player.core.DownloadTask) {
+        val board = downloadBoard
+        board.start(task.id)
+        when (val spec = task.spec) {
+            is com.kiite.player.core.DownloadJobSpec.DlsiteOwned -> {
+                activeDlsiteTaskId = task.id
+                dlsiteBox.startPurchasedDownload(spec.code)
+                runCatching { com.kiite.player.download.DownloadService.start(getApplication()) }
+            }
+            is com.kiite.player.core.DownloadJobSpec.DlsiteDirect -> {
+                activeDlsiteTaskId = task.id
+                dlsiteBox.startDownload(
+                    url = spec.url,
+                    userAgent = spec.userAgent,
+                    contentDisposition = spec.contentDisposition,
+                    code = spec.code,
+                    cookie = transientDirectCookies.remove(task.id),
+                    referer = spec.referer,
+                )
+                runCatching { com.kiite.player.download.DownloadService.start(getApplication()) }
+            }
+            is com.kiite.player.core.DownloadJobSpec.AsmrOne -> {
+                activeAsmrTaskId = task.id
+                asmrBox.download(spec.work, spec.files, spec.rootName)
+                if (asmrBox.running) {
+                    runCatching { com.kiite.player.download.DownloadService.start(getApplication()) }
+                }
+            }
+            null -> board.fail(task.id, com.kiite.player.core.DownloadErrors.classify("任务缺少执行信息"))
+        }
+    }
+
+    /** 暂停：进行中的任务通知下载器保留半截材料；还没启动的排队任务直接改成暂停。 */
+    fun pauseDownloadTask(id: String) {
+        val task = downloadBoard.find(id) ?: return
+        when {
+            task.kind == DownloadTaskKind.DLSITE && activeDlsiteTaskId == id -> dlsiteBox.pauseDownload()
+            task.kind == DownloadTaskKind.ASMRONE && activeAsmrTaskId == id -> asmrBox.pause()
+            task.status == com.kiite.player.core.DownloadTaskStatus.QUEUED -> downloadBoard.pause(id)
+        }
+    }
+
+    /** 继续 / 重试：把任务放回队列，由调度器在空闲时启动（从断点续传）。 */
+    fun resumeDownloadTask(id: String) {
+        val task = downloadBoard.find(id) ?: return
+        when (task.status) {
+            com.kiite.player.core.DownloadTaskStatus.PAUSED -> downloadBoard.resume(id)
+            com.kiite.player.core.DownloadTaskStatus.FAILED,
+            com.kiite.player.core.DownloadTaskStatus.CANCELLED,
+            -> downloadBoard.retry(id)
+            else -> {}
+        }
+    }
+
+    /** 取消：进行中的任务断开连接并丢弃半截文件；其余排队/暂停任务直接取消。 */
+    fun cancelDownloadTask(id: String) {
+        val task = downloadBoard.find(id) ?: return
+        when {
+            task.kind == DownloadTaskKind.DLSITE && activeDlsiteTaskId == id -> dlsiteBox.cancelDownload()
+            task.kind == DownloadTaskKind.ASMRONE && activeAsmrTaskId == id -> asmrBox.cancel()
+            else -> downloadBoard.cancel(id)
+        }
+    }
+
+    /** 移除任务记录（只允许移除已结束/暂停的任务；正在下载的先暂停或取消）。 */
+    fun removeDownloadTask(id: String) {
+        val task = downloadBoard.find(id) ?: return
+        if (task.status == com.kiite.player.core.DownloadTaskStatus.RUNNING) {
+            say("任务正在下载，先暂停或取消再移除")
+            return
+        }
+        downloadBoard.remove(id)
+    }
+
+    /** 启动时是否有被上次退出打断/排队的任务（界面提示用）。 */
+    fun interruptedDownloadCount(): Int = downloadBoard.tasks.value.count { it.interrupted }
 
 
     // ---------- 社团 / 标签 / 声优 ----------
@@ -969,13 +1118,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 等 DLsite 单部作品下载结束；成功落盘才返回 true。 */
     private suspend fun recoverDlsite(code: String): Boolean {
-        dlsiteBox.startPurchasedDownload(code)
-        var guard = 0
-        while (dlsiteBox.downloadState.value?.running == true && guard < 1200) {
-            delay(1000)
-            guard++
-        }
-        return dlsiteBox.downloadState.value?.completed == true
+        val key = code.trim().uppercase()
+        val r = downloadBoard.submit(
+            kind = DownloadTaskKind.DLSITE,
+            title = "DLsite · " + key,
+            dedupeKey = "dlsite:" + key,
+            spec = DownloadJobSpec.DlsiteOwned(key),
+        )
+        return awaitTaskTerminal(r.task.id, r.added)
     }
 
     /** 用编号在 asmr.one 搜到作品后整部下载；成功才返回 true。 */
@@ -985,13 +1135,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 com.kiite.player.data.AsmrOneClient.search(code).getOrThrow().first.firstOrNull()
             }.getOrNull()
         } ?: return false
-        asmrBox.download(work)
+        val title = work.title ?: work.sourceId ?: ("#" + work.id)
+        val r = downloadBoard.submit(
+            kind = DownloadTaskKind.ASMRONE,
+            title = "ASMR One · " + title,
+            dedupeKey = "asmrone:" + work.id,
+            spec = DownloadJobSpec.AsmrOne(work),
+        )
+        return awaitTaskTerminal(r.task.id, r.added)
+    }
+
+    /** 等任务到终态：完成 true；失败/取消/超时 false。重复提交时按已有任务状态判断。 */
+    private suspend fun awaitTaskTerminal(taskId: String, added: Boolean): Boolean {
+        if (!added) {
+            // 已存在的任务（已完成/下载中/暂停）不再重复下载：批量恢复只把「已完成」算成功
+            return downloadBoard.find(taskId)?.status == com.kiite.player.core.DownloadTaskStatus.COMPLETED
+        }
         var guard = 0
-        while (asmrBox.state.value?.running == true && guard < 3600) {
-            delay(1000)
+        while (guard < 3600) {
+            when (downloadBoard.find(taskId)?.status) {
+                com.kiite.player.core.DownloadTaskStatus.COMPLETED -> return true
+                com.kiite.player.core.DownloadTaskStatus.FAILED,
+                com.kiite.player.core.DownloadTaskStatus.CANCELLED,
+                null,
+                -> return false
+                else -> Unit
+            }
+            delay(500)
             guard++
         }
-        return asmrBox.state.value?.completed == true
+        return false
     }
 
 
@@ -1725,15 +1898,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         files: List<com.kiite.player.core.AsmrOneTreeNode>? = null,
         rootName: String? = null,
     ) {
-        asmrBox.download(work, files, rootName)
-        // 拉成前台服务：通知栏出进度、锁屏/切后台都不断。
-        // 只有确实开始下载（状态为 running）才启动，避免「已有下载在进行中」时多起一个空服务。
-        if (asmrBox.running) {
-            runCatching { com.kiite.player.download.DownloadService.start(getApplication()) }
+        val title = work.title ?: work.sourceId ?: ("#" + work.id)
+        val result = downloadBoard.submit(
+            kind = DownloadTaskKind.ASMRONE,
+            title = "ASMR One · " + title,
+            dedupeKey = "asmrone:" + work.id,
+            spec = DownloadJobSpec.AsmrOne(work = work, files = files, rootName = rootName),
+        )
+        if (!result.added) {
+            if (result.task.status == com.kiite.player.core.DownloadTaskStatus.PAUSED) {
+                downloadBoard.resume(result.task.id)
+                say("继续之前暂停的下载：" + result.task.title)
+            } else {
+                say(result.message)
+            }
         }
     }
 
-    fun cancelAsmrDownload() = asmrBox.cancel()
+    fun cancelAsmrDownload() {
+        // 老页面上的「取消」：如果正在跑 asmr 任务，走任务队列取消；否则直接叫停下载器
+        val active = activeAsmrTaskId
+        if (active != null) cancelDownloadTask(active) else asmrBox.cancel()
+    }
+
+    fun pauseAsmrDownload() {
+        val active = activeAsmrTaskId
+        if (active != null) pauseDownloadTask(active) else asmrBox.pause()
+    }
 
     fun clearAsmrDownload() = asmrBox.clear()
 
@@ -2765,6 +2956,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (wasRunning && st?.running == false) {
                     if (st.completed || st.okCount > 0) library.rescan()
                 }
+                // 把下载器状态回写到任务看板（D1）
+                val board = com.kiite.player.domain.DownloadTasks.getOrNull()
+                val taskId = activeAsmrTaskId
+                if (board != null && taskId != null && st != null) {
+                    when {
+                        st.running -> board.progress(
+                            id = taskId,
+                            doneBytes = st.doneBytes + st.fileDoneBytes.coerceAtLeast(0L),
+                            totalBytes = -1L,
+                            fileIndex = st.index,
+                            fileCount = st.total,
+                            fileName = st.fileName,
+                            speedBps = st.speedBps,
+                        )
+                        st.completed -> {
+                            board.complete(taskId, listOfNotNull(st.savedDir))
+                            activeAsmrTaskId = null
+                        }
+                        st.paused -> {
+                            board.pause(taskId)
+                            activeAsmrTaskId = null
+                        }
+                        st.cancelled -> {
+                            board.cancel(taskId)
+                            activeAsmrTaskId = null
+                        }
+                        st.failed -> {
+                            board.fail(taskId, com.kiite.player.core.DownloadErrors.classify(st.status))
+                            activeAsmrTaskId = null
+                        }
+                    }
+                }
             }
         }
         // DLsite 下载同理：跑在应用级作用域，这里只转发提示与（非压缩包的）重扫
@@ -2777,8 +3000,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val wasRunning = prevRunning
                 prevRunning = st?.running == true
                 if (wasRunning && st?.completed == true) library.rescan()
+                val board = com.kiite.player.domain.DownloadTasks.getOrNull()
+                val taskId = activeDlsiteTaskId
+                if (board != null && taskId != null && st != null) {
+                    when {
+                        st.running -> board.progress(
+                            id = taskId,
+                            doneBytes = st.doneBytes,
+                            totalBytes = st.totalBytes,
+                            fileIndex = st.fileIndex,
+                            fileCount = st.fileCount,
+                            fileName = st.fileName,
+                            speedBps = st.speedBps,
+                        )
+                        st.completed -> {
+                            board.complete(
+                                taskId,
+                                st.savedPaths.ifEmpty { listOfNotNull(st.savedPath) },
+                            )
+                            activeDlsiteTaskId = null
+                        }
+                        st.paused -> {
+                            board.pause(taskId)
+                            activeDlsiteTaskId = null
+                        }
+                        st.cancelled -> {
+                            board.cancel(taskId)
+                            activeDlsiteTaskId = null
+                        }
+                        st.failed -> {
+                            board.fail(taskId, com.kiite.player.core.DownloadErrors.classify(st.status))
+                            activeDlsiteTaskId = null
+                        }
+                    }
+                }
             }
         }
+        // 任务队列调度：一次只跑一个任务，按提交顺序自动接着跑下一个
+        startDownloadScheduler()
         // 更新包下载完成并通过 SHA-256 校验：若弹窗此前被「稍后」关掉，重新弹出来给安装入口
         viewModelScope.launch {
             var prev = updateDownloader.state.value

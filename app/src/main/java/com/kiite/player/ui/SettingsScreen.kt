@@ -933,50 +933,38 @@ private fun DownloadsPage(vm: MainViewModel, settings: AppSettings) {
         }
     }
 
-    SectionCard("进行中的下载") {
-        val d = dl
-        val a = am
-        if (d == null && a == null) {
+    SectionCard("下载任务（排队 / 暂停 / 失败重试）") {
+        val tasks by vm.downloadTasks.collectAsStateWithLifecycle()
+        if (tasks.isEmpty()) {
             EmptyState(
                 title = "现在没有下载任务",
-                description = "在 DLsite 作品页点「下载」，或在 ASMR One 选好作品点下载，任务都会出现在这里；切页、退到后台都不中断。",
+                description = "在 DLsite 作品页点「下载」，或在 ASMR One 选好作品点下载，任务都会出现在这里；一次只跑一个，其余自动排队。",
                 icon = Icons.Default.Download,
                 modifier = Modifier.fillMaxWidth(),
             )
+        } else {
+            tasks.forEachIndexed { index, task ->
+                if (index > 0) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = Spacing.sm)
+                            .height(Stroke.thin)
+                            .background(MaterialTheme.colorScheme.outlineVariant),
+                    )
+                }
+                DownloadTaskRow(
+                    task = task,
+                    onPause = { vm.pauseDownloadTask(task.id) },
+                    onResume = { vm.resumeDownloadTask(task.id) },
+                    onCancel = { vm.cancelDownloadTask(task.id) },
+                    onRemove = { vm.removeDownloadTask(task.id) },
+                    onExtract = { vm.extractDownloaded() },
+                )
+            }
         }
-        if (d != null) {
-            DownloadTaskBlock(
-                title = "DLsite · " + (d.code ?: "作品"),
-                subtitle = d.fileName.ifBlank { "等待响应" },
-                progressText = d.progressText,
-                status = d.status,
-                progress = d.progress,
-                running = d.running,
-                failed = d.failed,
-                canExtract = d.completed && d.savedPaths.isNotEmpty() && !extract.running,
-                extractHint = "已存 " + d.savedPaths.size + " 个文件",
-                onExtract = { vm.extractDownloaded() },
-                onCancel = { vm.cancelDlsiteDownload() },
-                onClear = { vm.clearDownloadStatus() },
-            )
-        }
-        if (a != null) {
-            DownloadTaskBlock(
-                title = "ASMR One · " + a.title,
-                subtitle = a.fileName.ifBlank { "等待响应" },
-                progressText = a.countText + " · " + a.percent + "%" +
-                    (a.speedText.takeIf { it.isNotBlank() }?.let { " · " + it } ?: "") +
-                    (a.etaText.takeIf { it.isNotBlank() }?.let { " · " + it } ?: ""),
-                status = a.status,
-                progress = a.progress,
-                running = a.running,
-                failed = a.failed,
-                canExtract = false,
-                extractHint = "",
-                onExtract = {},
-                onCancel = { vm.cancelAsmrDownload() },
-                onClear = { vm.clearAsmrDownload() },
-            )
+        if (d0?.paused == true || a0?.paused == true) {
+            FieldHint("已暂停的任务保留已下载的部分：点「继续」从断点接着下。")
         }
     }
 
@@ -1021,6 +1009,147 @@ private fun DownloadsPage(vm: MainViewModel, settings: AppSettings) {
 
     if (running) {
         FieldHint("同一时刻只跑一个任务：现在取消，下一个排队的任务会接着开始。")
+    }
+}
+
+/**
+ * 下载任务行（D1）：状态、进度、失败原因 + 可执行操作。
+ * 排队 / 暂停 / 继续 / 取消 / 重试 / 移除都在这里；解压入库只对已完成的 zip 出现。
+ */
+@Composable
+private fun DownloadTaskRow(
+    task: com.kiite.player.core.DownloadTask,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onCancel: () -> Unit,
+    onRemove: () -> Unit,
+    onExtract: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val statusLabel = when (task.status) {
+        com.kiite.player.core.DownloadTaskStatus.QUEUED -> "排队中"
+        com.kiite.player.core.DownloadTaskStatus.RUNNING -> "下载中"
+        com.kiite.player.core.DownloadTaskStatus.PAUSED ->
+            if (task.interrupted) "已中断（可继续）" else "已暂停"
+        com.kiite.player.core.DownloadTaskStatus.COMPLETED ->
+            if (task.imported) "已完成 · 已导入" else "已完成"
+        com.kiite.player.core.DownloadTaskStatus.FAILED ->
+            "失败 · " + (task.errorKind?.label ?: "未知错误")
+        com.kiite.player.core.DownloadTaskStatus.CANCELLED -> "已取消"
+    }
+    Column(Modifier.fillMaxWidth().padding(vertical = Spacing.xs)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                task.title,
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.width(Spacing.sm))
+            Text(
+                statusLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = when (task.status) {
+                    com.kiite.player.core.DownloadTaskStatus.RUNNING,
+                    com.kiite.player.core.DownloadTaskStatus.QUEUED,
+                    -> scheme.primary
+                    com.kiite.player.core.DownloadTaskStatus.FAILED -> scheme.error
+                    else -> scheme.onSurfaceVariant
+                },
+            )
+        }
+        val inProgress = task.status == com.kiite.player.core.DownloadTaskStatus.RUNNING ||
+            task.status == com.kiite.player.core.DownloadTaskStatus.PAUSED ||
+            task.status == com.kiite.player.core.DownloadTaskStatus.QUEUED
+        if (inProgress) {
+            Spacer(Modifier.height(Spacing.xs))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(Stroke.thin)
+                    .clip(RoundedCornerShape(Radius.xs))
+                    .background(scheme.surfaceVariant),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(task.progress.coerceIn(0f, 1f))
+                        .height(Stroke.thin)
+                        .clip(RoundedCornerShape(Radius.xs))
+                        .background(if (task.status == com.kiite.player.core.DownloadTaskStatus.PAUSED) scheme.outline else scheme.primary),
+                )
+            }
+            Spacer(Modifier.height(Spacing.xs))
+            val detail = buildString {
+                if (task.fileCount > 1) {
+                    append("第 ").append(task.fileIndex.coerceAtLeast(1)).append("/").append(task.fileCount).append(" 个 · ")
+                }
+                if (task.hasTotal) append(task.percent).append("% · ")
+                append(com.kiite.player.core.SizeFormat.text(task.doneBytes))
+                if (task.hasTotal) append(" / ").append(com.kiite.player.core.SizeFormat.text(task.totalBytes))
+                task.fileName.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
+                if (task.attempt > 1 && task.status == com.kiite.player.core.DownloadTaskStatus.RUNNING) {
+                    append(" · 第 ").append(task.attempt).append(" 次尝试")
+                }
+            }
+            if (detail.isNotBlank()) {
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        task.error?.takeIf { it.isNotBlank() }?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (task.status == com.kiite.player.core.DownloadTaskStatus.FAILED) scheme.error else scheme.onSurfaceVariant,
+            )
+            task.errorHint?.takeIf { hint -> hint.isNotBlank() }?.let { hint ->
+                Text(hint, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+            }
+        }
+        if (task.status == com.kiite.player.core.DownloadTaskStatus.COMPLETED && task.savedPaths.isNotEmpty()) {
+            Text(
+                task.savedPaths.first(),
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            when (task.status) {
+                com.kiite.player.core.DownloadTaskStatus.RUNNING,
+                com.kiite.player.core.DownloadTaskStatus.QUEUED,
+                -> {
+                    TextButton(onClick = onPause) { Text("暂停") }
+                    TextButton(onClick = onCancel) { Text("取消", color = scheme.error) }
+                }
+                com.kiite.player.core.DownloadTaskStatus.PAUSED -> {
+                    TextButton(onClick = onResume) { Text("继续") }
+                    TextButton(onClick = onCancel) { Text("取消", color = scheme.error) }
+                    TextButton(onClick = onRemove) { Text("移除") }
+                }
+                com.kiite.player.core.DownloadTaskStatus.FAILED,
+                com.kiite.player.core.DownloadTaskStatus.CANCELLED,
+                -> {
+                    if (task.retryable) TextButton(onClick = onResume) { Text("重试") }
+                    TextButton(onClick = onRemove) { Text("移除") }
+                }
+                com.kiite.player.core.DownloadTaskStatus.COMPLETED -> {
+                    val zip = task.savedPaths.any { it.endsWith(".zip", ignoreCase = true) }
+                    if (zip && !task.imported) {
+                        TextButton(onClick = onExtract) { Text("解压入库") }
+                    }
+                    TextButton(onClick = onRemove) { Text("移除") }
+                }
+            }
+        }
     }
 }
 

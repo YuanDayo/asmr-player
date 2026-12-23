@@ -54,7 +54,10 @@ class AsmrOneController(
         val failed: Boolean = false,
         /** 正常跑完（用于把进度条画满，取消/失败不算）。 */
         val completed: Boolean = false,
+        /** 用户取消（不保留当前半截文件；已下好的文件保留，重新开始时跳过）。 */
         val cancelled: Boolean = false,
+        /** 用户暂停（与取消同样断开当前文件；区别在状态表达与可点「继续」）。 */
+        val paused: Boolean = false,
         /** 当前第几个文件（1 起，0 = 还在登录/拉列表）。 */
         val index: Int = 0,
         val total: Int = 0,
@@ -68,6 +71,8 @@ class AsmrOneController(
         val speedBps: Long = 0L,
         val okCount: Int = 0,
         val skipCount: Int = 0,
+        /** 完成后的落盘目录（整部作品的文件夹），任务记录用它标记产物位置。 */
+        val savedDir: String? = null,
     ) {
         /** 0..1 总进度：已完成文件数 + 当前文件内部进度。 */
         val progress: Float
@@ -134,9 +139,17 @@ class AsmrOneController(
     @Volatile
     private var job: Job? = null
 
-    /** 取消标记：逐文件下载之间检查；当前连接会被立刻断开。 */
+    /** 取消/暂停标记：逐文件下载之间检查；当前连接会被立刻断开。 */
     @Volatile
     private var cancelled = false
+
+    /** 本次停止是「暂停」（true）还是「取消」（false）：只用于状态文案与标志。 */
+    @Volatile
+    private var pauseRequested = false
+
+    /** 最近一个文件失败的可读原因（空间不足/权限…），用于替代笼统的「下载中断」。 */
+    @Volatile
+    private var lastFileError: String? = null
 
     /** 正在读的连接：取消时直接 disconnect，让 read 立刻抛错，不必等下完一个文件。 */
     @Volatile
@@ -147,6 +160,9 @@ class AsmrOneController(
             "Chrome/120.0 Mobile Safari/537.36"
 
     val running: Boolean get() = job?.isActive == true
+
+    /** 下载协程是否还没收尾（暂停/取消后可能还在断开连接、清理半截文件）。 */
+    val isBusy: Boolean get() = job?.isActive == true
 
     /** 取一个可用 token；缓存失效（401）时 force 重新登录。 */
     private suspend fun ensureToken(force: Boolean = false): String {
@@ -245,6 +261,8 @@ class AsmrOneController(
             return
         }
         cancelled = false
+        pauseRequested = false
+        lastFileError = null
         val workId = work.id
         val title = work.title ?: work.sourceId ?: ("#" + workId)
         // 先同步置为「进行中」再起协程：DownloadService 启动时读到的第一帧就是 running，
@@ -284,11 +302,7 @@ class AsmrOneController(
 
                 filesToFetch.forEachIndexed { i, file ->
                     if (cancelled) {
-                        _state.value = _state.value?.copy(
-                            status = "已暂停（已保存 " + ok + " 个文件）",
-                            running = false,
-                            cancelled = true,
-                        )
+                        _state.value = stoppedState(_state.value, ok)
                         return@launch
                     }
                     val source = file.source ?: return@forEachIndexed
@@ -338,6 +352,7 @@ class AsmrOneController(
 
                     var fetched = false
                     var lastError: Exception? = null
+                    lastFileError = null
                     for (cand in candidates) {
                         if (cancelled) break
                         var attempt = withContext(Dispatchers.IO) {
@@ -353,15 +368,11 @@ class AsmrOneController(
                         if (attempt == NOT_FOUND) continue
                         if (attempt == CANCELLED) {
                             runCatching { part.delete() }
-                            _state.value = _state.value?.copy(
-                                status = "已暂停（已保存 " + ok + " 个文件）",
-                                running = false,
-                                cancelled = true,
-                            )
+                            _state.value = stoppedState(_state.value, ok)
                             return@launch
                         }
                         if (attempt < 0) {
-                            lastError = java.io.IOException("下载中断：" + out.name)
+                            lastError = java.io.IOException(lastFileError ?: ("下载中断：" + out.name))
                             continue
                         }
                         fetched = true
@@ -369,11 +380,7 @@ class AsmrOneController(
                     }
                     if (cancelled) {
                         runCatching { part.delete() }
-                        _state.value = _state.value?.copy(
-                            status = "已暂停（已保存 " + ok + " 个文件）",
-                            running = false,
-                            cancelled = true,
-                        )
+                        _state.value = stoppedState(_state.value, ok)
                         return@launch
                     }
                     if (!fetched) {
@@ -399,7 +406,10 @@ class AsmrOneController(
                     )
                 }
 
-                if (cancelled) return@launch
+                if (cancelled) {
+                    _state.value = stoppedState(_state.value, ok)
+                    return@launch
+                }
                 val done = _state.value ?: DownloadState(workId, title, "")
                 publish(
                     done.copy(
@@ -412,16 +422,13 @@ class AsmrOneController(
                         fileDoneBytes = 1,
                         fileTotalBytes = 1,
                         speedBps = 0,
+                        savedDir = baseDir.absolutePath,
                     ),
                 )
                 _events.tryEmit("asmr.one 下载完成：" + title + "，曲库正在刷新")
             } catch (e: Exception) {
                 if (cancelled) {
-                    _state.value = _state.value?.copy(
-                        status = "已暂停（已保存 " + (_state.value?.okCount ?: 0) + " 个文件）",
-                        running = false,
-                        cancelled = true,
-                    )
+                    _state.value = stoppedState(_state.value, _state.value?.okCount ?: 0)
                     return@launch
                 }
                 finish("下载失败：" + (e.message ?: e.javaClass.simpleName), failed = true)
@@ -429,10 +436,49 @@ class AsmrOneController(
         }
     }
 
-    /** 取消当前下载（当前文件立刻断开，半截文件会删掉）。 */
-    fun cancel() {
+    /**
+     * 暂停当前下载：断开当前文件，已下好的文件保留；下次开始同一作品会跳过已下好的文件接着下。
+     * 状态立刻落到 `paused=true`，与「取消」区分开。
+     */
+    fun pause() {
+        if (job?.isActive != true) return
+        pauseRequested = true
         cancelled = true
         runCatching { activeConn?.disconnect() }
+        val st = _state.value
+        if (st != null && st.running) {
+            _state.value = st.copy(
+                status = "已暂停（已保存 " + st.okCount + " 个文件，可继续）",
+                running = false,
+                paused = true,
+                cancelled = false,
+                speedBps = 0L,
+            )
+        }
+    }
+
+    /** 取消当前下载（当前文件立刻断开，半截文件会删掉；已下好的文件保留）。 */
+    fun cancel() {
+        if (job?.isActive != true) return
+        pauseRequested = false
+        cancelled = true
+        runCatching { activeConn?.disconnect() }
+    }
+
+    private fun stoppedState(base: DownloadState?, savedCount: Int): DownloadState? {
+        if (base == null) return null
+        val paused = pauseRequested
+        return base.copy(
+            status = if (paused) {
+                "已暂停（已保存 " + savedCount + " 个文件，可继续）"
+            } else {
+                "已暂停（已保存 " + savedCount + " 个文件）"
+            },
+            running = false,
+            paused = paused,
+            cancelled = !paused,
+            speedBps = 0L,
+        )
     }
 
     /** 清掉结束状态，让按钮恢复可点。 */
@@ -477,8 +523,23 @@ class AsmrOneController(
             val code = conn.responseCode
             if (code == 401) return RETRY_AUTH
             if (code == 404) return NOT_FOUND
-            if (code !in 200..299) return FAILED
+            if (code !in 200..299) {
+                lastFileError = if (code == 403) {
+                    "HTTP 403（下载地址已过期或缺少令牌），请重新点下载"
+                } else {
+                    "HTTP " + code + "（下载地址可能已过期）"
+                }
+                return FAILED
+            }
             val expected = conn.contentLengthLong
+            // 空间预检（D2）：不够就不开始写，给出可读原因
+            if (expected > 0L) {
+                val usable = runCatching { part.parentFile?.usableSpace ?: -1L }.getOrDefault(-1L)
+                if (usable > 0L) {
+                    val check = com.kiite.player.core.DownloadFiles.checkSpace(usable, expected)
+                    if (!check.ok) throw java.io.IOException(check.message ?: "存储空间不足")
+                }
+            }
             part.parentFile?.mkdirs()
             val baseBytes = _state.value?.doneBytes ?: 0L
             var read = 0L
@@ -522,6 +583,10 @@ class AsmrOneController(
             return if (read > 0) read else FAILED
         } catch (e: Exception) {
             if (cancelled) return CANCELLED
+            // 保留最近一次失败的具体原因（空间不足 / 写入被拒 / 断流），别让上层只剩一句「下载中断」
+            lastFileError = com.kiite.player.core.DownloadFiles.describeWriteFailure(e)
+                ?: e.message?.takeIf { it.isNotBlank() }
+                ?: lastFileError
             return FAILED
         } finally {
             activeConn = null

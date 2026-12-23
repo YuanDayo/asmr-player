@@ -225,13 +225,21 @@ fun DlsiteDownloadScreen(
                 )
                 if (s.cancelled) {
                     Text(
-                        "已停在 " + SizeFormat.text(s.doneBytes) + "（半截文件已删除）",
+                        "已取消，半截文件已删除；需要的话可从头重下",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else if (s.paused) {
+                    Text(
+                        "已保留已下载的部分：点「继续」从断点接着下",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    TextButton(onClick = { vm.downloadDlsiteOwned(code); web = false }) { Text("重试") }
+                    TextButton(onClick = { vm.downloadDlsiteOwned(code); web = false }) {
+                        Text(if (s.paused) "继续" else "重试")
+                    }
                     if (!web) {
                         TextButton(onClick = { web = true }) { Text("在网页里打开") }
                     }
