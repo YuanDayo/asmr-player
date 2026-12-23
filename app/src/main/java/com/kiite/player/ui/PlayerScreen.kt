@@ -5638,8 +5638,11 @@ private fun TimedScript(
     onSaveReading: (ReadingPosition) -> Unit = {},
 ) {
     val lineFingerprint = remember(lines) { ReadingState.fingerprintTimed(lines) }
-    val restored = remember(lines, savedReading) {
-        ReadingState.validTimed(savedReading, lines.size, lineFingerprint)
+    // 只在进入这个台本时取一次「上次位置」：之后播放 tick / 自动保存会不断传新的 savedReading，
+    // 若跟着重算 restored，会把恢复逻辑和自动跟随反复重启（PlainScript 尤其明显）。
+    val initialSaved = remember(readingKey) { savedReading }
+    val restored = remember(lines, initialSaved) {
+        ReadingState.validTimed(initialSaved, lines.size, lineFingerprint)
     }
     // 二分查找当前句：台本可能几百行，逐行扫描每次重组都全量比对不值得
     val index = remember(lines) { TimedIndex(lines) }.indexOf(positionMs)
@@ -5790,7 +5793,9 @@ private fun PlainScript(
     onSaveReading: (ReadingPosition) -> Unit = {},
 ) {
     val textFingerprint = remember(text) { ReadingState.fingerprintPlain(text) }
-    val restored = remember(text, savedReading) { ReadingState.validPlain(savedReading, textFingerprint) }
+    // 与 TimedScript 同理：冻结进入时的位置，避免后续保存回写触发重复 scrollTo
+    val initialSaved = remember(readingKey) { savedReading }
+    val restored = remember(text, initialSaved) { ReadingState.validPlain(initialSaved, textFingerprint) }
     val scrollState = rememberScrollState()
     val follow = rememberFollowState(
         scrollState.interactionSource,
