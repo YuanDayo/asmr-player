@@ -677,6 +677,14 @@ private fun SettingsSubPage(
     if (isDownloads) {
         // 主按钮吸底但停在迷你播放器 / 胶囊底栏 / 系统手势区之上
         val extract by vm.extractState.collectAsStateWithLifecycle()
+        val tasks by vm.downloadTasks.collectAsStateWithLifecycle()
+        // 解压入库的目标：最近一个「已完成但还没导入」的 DLsite zip 任务
+        val importable = tasks.firstOrNull { t ->
+            t.kind == com.kiite.player.core.DownloadTaskKind.DLSITE &&
+                t.status == com.kiite.player.core.DownloadTaskStatus.COMPLETED &&
+                !t.imported &&
+                t.savedPaths.any { it.endsWith(".zip", ignoreCase = true) }
+        }
         val target = downloadsTarget(settings)
         Box(
             Modifier
@@ -688,8 +696,8 @@ private fun SettingsSubPage(
         ) {
             PrimaryAction(
                 text = if (extract.running) "正在解压…" else "解压并入库",
-                onClick = { vm.extractDownloaded() },
-                enabled = !extract.running && target != null,
+                onClick = { importable?.let { vm.extractDownloaded(it.id) } ?: vm.extractDownloaded() },
+                enabled = !extract.running && target != null && importable != null,
                 icon = Icons.Default.Unarchive,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -959,7 +967,7 @@ private fun DownloadsPage(vm: MainViewModel, settings: AppSettings) {
                     onResume = { vm.resumeDownloadTask(task.id) },
                     onCancel = { vm.cancelDownloadTask(task.id) },
                     onRemove = { vm.removeDownloadTask(task.id) },
-                    onExtract = { vm.extractDownloaded() },
+                    onExtract = { vm.extractDownloaded(task.id) },
                 )
             }
         }

@@ -316,7 +316,7 @@ class AsmrOneController(
                         .filter { it.isNotBlank() && it != "." && it != ".." }
                         .joinToString(java.io.File.separator)
                         .ifEmpty { file.displayName.ifEmpty { "track" } }
-                    val out = java.io.File(baseDir, relative)
+                    var out = java.io.File(baseDir, relative)
                     if (out.isFile && out.length() > 0) {
                         skip++
                         bytes += out.length()
@@ -329,6 +329,10 @@ class AsmrOneController(
                             status = "已跳过已有文件 " + (i + 1) + "/" + total,
                         )
                         return@forEachIndexed
+                    }
+                    // 不覆盖已有文件（D2）：0 字节残留/同名占位换个未占用的名字
+                    if (out.exists()) {
+                        out = com.kiite.player.core.DownloadFiles.uniqueFile(baseDir, relative)
                     }
                     // 先写 .part，下完再改名：中断/取消不会留下「看起来完整」的半截文件，
                     // 下次重下也不会被「已存在且非空」误判成下好了。
@@ -388,7 +392,9 @@ class AsmrOneController(
                         throw lastError ?: java.io.IOException("媒体不存在（404）：" + candidates.first())
                     }
                     val written = part.length()
-                    runCatching { out.delete() }
+                    if (out.exists()) {
+                        throw java.io.IOException("目标文件已存在，拒绝覆盖：" + out.name)
+                    }
                     if (!part.renameTo(out)) {
                         throw java.io.IOException("保存失败：无法写入 " + out.name)
                     }

@@ -80,7 +80,7 @@ object DownloadFiles {
             ).any { combined.contains(it) } -> DownloadErrorKind.DISK_FULL
             error is SecurityException || listOf(
                 "permission denied", "eacces", "eperm", "read-only file system", "no write permission",
-                "没有写入权限", "无法写入",
+                "accessdeniedexception", "没有写入权限", "无法写入",
             ).any { combined.contains(it) } -> DownloadErrorKind.PERMISSION
             else -> null
         }

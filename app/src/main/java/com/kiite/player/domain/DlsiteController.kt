@@ -1122,16 +1122,35 @@ class DlsiteController(
     /** 下载协程是否还在收尾（暂停/取消后的清理阶段）：调度器等它彻底结束再启动下一个。 */
     val isBusy: Boolean get() = downloads.isBusy
 
-    /** 下载的是压缩包，就地解压（复用已有的 zip 解压），全程对外报进度。 */
-    fun extractDownloaded() {
+    /**
+     * 下载的是压缩包，就地解压（复用已有的 zip 解压），全程对外报进度。
+     *
+     * D2 约定：传入 [taskId] 时按任务记录的落盘路径解压；已完成导入过的任务不重复导入
+     * （同一任务只导入一次）。解压失败不会删除原压缩包，提示里带上具体原因。
+     */
+    fun extractDownloaded(taskId: String? = null) {
         if (_extract.value.running) return
-        val paths = downloads.state.value?.savedPaths?.takeIf { it.isNotEmpty() }
+        val board = DownloadTasks.getOrNull()
+        val task = taskId?.let { board?.find(it) }
+        if (task != null && task.imported) {
+            val msg = "这个任务已经解压入库过（只导入一次），无需重复解压"
+            notify(msg)
+            _extract.value = ExtractState(done = 1, total = 1, message = msg)
+            return
+        }
+        val paths = task?.savedPaths?.takeIf { it.isNotEmpty() }
+            ?: downloads.state.value?.savedPaths?.takeIf { it.isNotEmpty() }
             ?: listOfNotNull(downloads.state.value?.savedPath)
         if (paths.isEmpty()) {
             notify("没有可解压的文件：先下载一个压缩包")
             _extract.value = ExtractState(message = "没有可解压的文件", failed = true)
             return
         }
+        // 没有显式 taskId 时（下载页的「立即解压」），按落盘路径找对应的已完成任务
+        val matchedTaskId = task?.id ?: board?.tasks?.value?.firstOrNull { t ->
+            t.status == com.kiite.player.core.DownloadTaskStatus.COMPLETED &&
+                t.savedPaths.any { it in paths }
+        }?.id
         _extract.value = ExtractState(running = true, total = paths.size, current = "准备解压…")
         setBusy("extract", "正在解压 0/${paths.size}")
         scope.launch {
@@ -1143,6 +1162,7 @@ class DlsiteController(
                 val root = rootPath()?.let { java.io.File(it) }
                 var written = 0
                 var failed = 0
+                val errors = ArrayList<String>(2)
                 for ((index, path) in paths.withIndex()) {
                     val name = java.io.File(path).name
                     _extract.value = _extract.value.copy(done = index, current = name)
@@ -1152,21 +1172,31 @@ class DlsiteController(
                     val target = root?.let { java.io.File(it, label) }
                     val one = runCatching { repo.extractZip(path, target) }
                     written += one.getOrDefault(0)
-                    if (one.isFailure) failed++
+                    if (one.isFailure) {
+                        failed++
+                        val reason = one.exceptionOrNull()?.message?.takeIf { it.isNotBlank() } ?: "解压失败"
+                        errors += name + "：" + reason
+                    }
                     _extract.value = _extract.value.copy(done = index + 1)
                 }
-                written to failed
+                Triple(written, failed, errors)
             }
             setBusy("extract", null)
             val written = outcome.first
             val failed = outcome.second
+            val errors = outcome.third
             val message = when {
                 failed == 0 -> {
+                    // 完成后只导入一次：记到任务记录里，之后再点不会重复解压
+                    if (matchedTaskId != null) {
+                        runCatching { DownloadTasks.getOrNull()?.markImported(matchedTaskId) }
+                    }
                     rescan()
                     "已解压 " + written + " 个文件，正在重新扫描"
                 }
-                failed == paths.size -> "解压失败（rar/7z 需要外部解压工具）"
-                else -> "已解压 " + written + " 个文件，" + failed + " 个失败（rar/7z 需要外部解压工具）"
+                failed == paths.size -> "解压失败：" + errors.joinToString("；").take(200) + "（原压缩包已保留）"
+                else -> "已解压 " + written + " 个文件，" + failed + " 个失败：" +
+                    errors.joinToString("；").take(160) + "（原压缩包已保留）"
             }
             _extract.value = ExtractState(
                 done = paths.size,

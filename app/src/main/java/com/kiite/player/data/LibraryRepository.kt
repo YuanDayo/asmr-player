@@ -311,36 +311,16 @@ class LibraryRepository(private val context: Context) : LibraryDataSource {
     // ---------- 压缩包 ----------
 
     /**
-     * 解压 zip 到同级的「<名字>_解压」文件夹，返回写出的文件数。
-     * rar / 7z 没有原生支持，界面上只做「识别 + 提示」。
+     * 解压 zip 到同级目录（或指定的 [intoDir]），返回写出的文件数。
+     *
+     * 具体规则（不覆盖已有目录、临时目录原子改名、损坏包保留原压缩包）在
+     * [com.kiite.player.core.ZipImporter] 里，纯 JVM 可单测。
      */
     override fun extractZip(archivePath: String, intoDir: File?): Int {
         val src = File(archivePath)
-        require(src.isFile) { "压缩包不存在" }
-        val target = intoDir ?: File(src.parentFile, src.nameWithoutExtension + "_解压")
-        target.mkdirs()
-        val rootCanonical = target.canonicalPath
-        var count = 0
-        java.util.zip.ZipInputStream(java.io.BufferedInputStream(java.io.FileInputStream(src))).use { zin ->
-            while (true) {
-                val entry = zin.nextEntry ?: break
-                val out = File(target, entry.name)
-                // 防目录穿越
-                if (!out.canonicalPath.startsWith(rootCanonical)) {
-                    zin.closeEntry()
-                    continue
-                }
-                if (entry.isDirectory) {
-                    out.mkdirs()
-                } else {
-                    out.parentFile?.mkdirs()
-                    java.io.FileOutputStream(out).use { fos -> zin.copyTo(fos) }
-                    count++
-                }
-                zin.closeEntry()
-            }
-        }
-        return count
+        if (!src.isFile) throw java.io.IOException("压缩包不存在：" + src.name)
+        val desired = intoDir ?: File(src.parentFile, src.nameWithoutExtension + "_解压")
+        return com.kiite.player.core.ZipImporter.extract(src, desired).filesWritten
     }
 
     // ---------- 手动指定台本 ----------

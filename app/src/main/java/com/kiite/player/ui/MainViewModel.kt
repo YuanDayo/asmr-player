@@ -465,7 +465,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 解压入库的进度 / 结果：下载管理页用它显示「正在解压…」和完成提示。 */
     val extractState: StateFlow<com.kiite.player.domain.ExtractState> = dlsiteBox.extract
 
-    fun extractDownloaded() = dlsiteBox.extractDownloaded()
+    fun extractDownloaded(taskId: String? = null) = dlsiteBox.extractDownloaded(taskId)
 
     fun dismissExtractStatus() = dlsiteBox.dismissExtractStatus()
 
