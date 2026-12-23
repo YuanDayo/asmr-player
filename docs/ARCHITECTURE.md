@@ -10,14 +10,14 @@ app/src/main/java/com/kiite/player/
 ├── AsmrApplication.kt      Application：Coil ImageLoader、全局初始化
 ├── MainActivity.kt         单 Activity + Compose
 ├── AppInfo.kt             版本号/作者信息的唯一读取口（BuildConfig）
-├── core/     23 files     纯逻辑与模型：扫描、台本解析、标签读写、DLsite 页面解析、SemVer、格式化
-├── data/     16 files     持久化与网络：DataStore、JSON 存储、asmr.one / DLsite 客户端、更新检查
-├── domain/   12 files     Controller：把 data 层能力包成 StateFlow + 挂起函数，供 UI 调用
-├── ui/       18 files     Compose 界面 + MainViewModel（唯一 ViewModel）
-├── playback/  7 files     Media3 ExoPlayer、MediaSessionService、A-B 循环、音效、睡眠定时
+├── core/     47 files     纯逻辑与模型：扫描、台本解析、标签读写、DLsite 页面解析、SemVer、格式化、展示文案、路径重定位
+├── data/     24 files     持久化与网络：DataStore、JSON 存储、原子写、备份/恢复、asmr.one / DLsite 客户端、更新检查
+├── domain/   14 files     Controller：把 data 层能力包成 StateFlow + 挂起函数，供 UI 调用
+├── ui/       25 files     Compose 界面 + MainViewModel（唯一 ViewModel），页面层只做组装；显示格式化/文案走 core/TimeFormat、core/ProjectTexts
+├── playback/  9 files     Media3 ExoPlayer、MediaSessionService、A-B 循环、音效、睡眠定时
 ├── download/  1 file      前台下载服务（asmr.one 与 DLsite 共用一条通知）
 ├── pdf/       1 file      PDFBox 抽取台本文字
-└── util/      2 files     SAF 路径还原、权限
+└── util/      3 files     SAF 路径还原、权限、相册保存
 ```
 
 调用方向是单向的：`ui → domain → data / core`。`core` 不依赖 Android 之外的东西（少数地方用 `Context`），
@@ -78,7 +78,9 @@ ExoPlayer，通知栏与锁屏由 Media3 负责；`AbLoop` / `AudioFxEngine` / `
 
 ## 6. 测试
 
-- `app/src/test/` 下是纯 JVM 单测（约 330 个），覆盖版本比较、扫描/匹配、标签读写、台本解析、下载状态机等。
-- 网络相关测试用自写的 `ServerSocket` 迷你 HTTP 服务（`TinyServer`），不依赖 MockWebServer。
-- 跑：`./gradlew :app:testDebugUnitTest`。
-- **没有** instrumentation 测试；UI 行为靠真机验证。
+- `app/src/test/` 下是纯 JVM 单测（81 个测试类 / 703 个用例），覆盖版本比较、扫描/匹配、标签读写、通用时间与文案格式化、台本解析、备份恢复、下载状态机、睡眠定时等。
+- 文件/网络边界用 `TemporaryFolder` 与自写的 `ServerSocket` 迷你 HTTP/TCP 服务（`TinyServer`）在 JVM 上跑，不依赖 MockWebServer。
+- 静态门禁：`scripts/check_ui_tokens.py`、`scripts/check_a11y.py`、`scripts/check_version.py`、`scripts/sync_changelog.py --check`。
+- 跑：`./gradlew :app:testDebugUnitTest`。测试分层、性能基线与设备验收脚本见 `docs/TESTING.md`、`docs/performance-report.md`、`docs/regression-checklist.md`。
+- **没有** instrumentation 测试；UI 行为靠 `scripts/ui_verify.sh`（含 `acceptance` 主链路模式）在真机/模拟器验证。
+- `MainViewModel`（约 3300 行）仍是唯一 ViewModel；批次 8 评估后只抽出了页面内的纯格式化/展示函数（`core/TimeFormat`、`core/ProjectTexts`），未做风险高的大拆分，后续功能建议继续把纯规则下沉到 `core/` 并用单测钉住。

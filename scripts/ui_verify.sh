@@ -1571,6 +1571,105 @@ elif [ "$MODE" = "features4" ]; then
   tap_text_exact "恢复" || true
   sleep 4
   shot "87_restored"
+elif [ "$MODE" = "acceptance" ]; then
+  # 批次 8（F）：可重复的设备验收主链路「曲库 → 播放 → 台本/图片切换 → 返回 → 横竖屏」。
+  # 每一步都从界面树断言（PASS/FAIL），失败时脚本退出码非 0，截图落在 $OUT。
+  # 本机无设备时只能做 bash -n 语法检查，真机执行状态见 docs/regression-checklist.md。
+  ACC_FAIL=0
+  acc_check() {  # acc_check <步骤名> <应出现文字|备选1|备选2> [不应出现文字]
+    local name="$1" want="$2" avoid="${3:-}"
+    dump_ui
+    if python - "$OUT/ui.xml" "$want" "$avoid" <<'PY'
+import sys
+path, want, avoid = sys.argv[1], sys.argv[2], sys.argv[3]
+try:
+    s = open(path, encoding="utf-8", errors="ignore").read()
+except OSError:
+    sys.exit(1)
+ok = any(w in s for w in want.split("|")) and (not avoid or avoid not in s)
+sys.exit(0 if ok else 1)
+PY
+    then
+      echo "  [PASS] $name"
+    else
+      echo "  [FAIL] $name（期望包含：$want${avoid:+；不应包含：$avoid}）"
+      ACC_FAIL=$((ACC_FAIL + 1))
+    fi
+  }
+  acc_shot() { shot "acc_$1"; }
+
+  echo "-- 0. 准备测试曲库与图片"
+  # 1x1 透明 PNG：给两个作品各放一张图，供「图片」页切换
+  TINY_PNG='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2n1cAAAAASUVORK5CYII='
+  "$ADB" -s "$S" shell "mkdir -p '/sdcard/Music/asmr/RJ01234567_深夜の耳かき喫茶' '/sdcard/Music/asmr/RJ07654321_雨音と珈琲'" >/dev/null 2>&1 || true
+  "$ADB" -s "$S" shell "echo $TINY_PNG | base64 -d > '/sdcard/Music/asmr/RJ01234567_深夜の耳かき喫茶/01_image.png'" >/dev/null 2>&1 || true
+  "$ADB" -s "$S" shell "echo $TINY_PNG | base64 -d > '/sdcard/Music/asmr/RJ07654321_雨音と珈琲/01_image.png'" >/dev/null 2>&1 || true
+  seed_library
+  sleep 10
+
+  echo "-- 1. 曲库 → 作品详情 → 起播"
+  "$ADB" -s "$S" shell input tap 540 2288 >/dev/null 2>&1
+  sleep 3
+  acc_shot "01_library"
+  acc_check "曲库列表出现测试作品" "RJ01234567|深夜の耳かき喫茶"
+  tap_text "深夜の耳かき喫茶" || tap_text "RJ01234567" || true
+  sleep 4
+  acc_shot "02_detail"
+  acc_check "作品详情显示曲目" "01_track|播放全部"
+  tap_text "01_track" || true
+  sleep 5
+  acc_shot "03_playing"
+
+  echo "-- 2. 迷你条 → 播放页（折叠 / 展开）"
+  "$ADB" -s "$S" shell input keyevent KEYCODE_BACK >/dev/null 2>&1
+  sleep 2
+  "$ADB" -s "$S" shell input tap 540 2060 >/dev/null 2>&1
+  sleep 4
+  acc_shot "04_player_collapsed"
+  "$ADB" -s "$S" shell input swipe 540 1450 540 700 300 >/dev/null 2>&1
+  sleep 3
+  acc_shot "05_player_expanded"
+  acc_check "播放页展开出现台本/走带" "台本|定时|播放列表"
+
+  echo "-- 3. 台本 ↔ 图片 切换"
+  tap_text_exact "台本" || tap_text "台本" || true
+  sleep 3
+  acc_shot "06_script"
+  acc_check "台本区可见" "第一句|查看台本|台本"
+  tap_text_exact "图片" || tap_text "图片" || true
+  sleep 3
+  acc_shot "07_images"
+  acc_check "图片页可用（缩略图或空态）" "查看第 1 张图片|这个作品没有图片"
+  tap_text_exact "台本" || tap_text "台本" || true
+  sleep 2
+  acc_shot "08_back_to_script"
+  acc_check "切回台本仍可用" "第一句|查看台本|台本"
+
+  echo "-- 4. 返回（不得退出应用）"
+  "$ADB" -s "$S" shell input keyevent KEYCODE_BACK >/dev/null 2>&1
+  sleep 2
+  "$ADB" -s "$S" shell input keyevent KEYCODE_BACK >/dev/null 2>&1
+  sleep 3
+  acc_shot "09_after_back"
+  acc_check "返回后仍在应用内（曲库/详情/播放页）" "曲库|章 ·|播放列表|台本"
+
+  echo "-- 5. 横竖屏切换"
+  "$ADB" -s "$S" shell settings put system accelerometer_rotation 0 >/dev/null 2>&1
+  "$ADB" -s "$S" shell settings put system user_rotation 1 >/dev/null 2>&1
+  sleep 4
+  acc_shot "10_landscape"
+  echo "  —— 横屏窗口状态 ——"
+  "$ADB" -s "$S" shell dumpsys window displays 2>/dev/null | grep -iE "cur=|mCurrentRotation|init=" | head -3 | sed 's/^/    /'
+  "$ADB" -s "$S" shell settings put system user_rotation 0 >/dev/null 2>&1
+  sleep 4
+  acc_shot "11_portrait"
+  acc_check "转回竖屏仍可用" "曲库|章 ·|台本|播放列表"
+
+  if [ "$ACC_FAIL" -gt 0 ]; then
+    echo "== 验收失败：$ACC_FAIL 项未通过（截图在 $OUT）"
+    exit 1
+  fi
+  echo "== 验收通过：曲库 → 播放 → 台本/图片 → 返回 → 横竖屏（截图在 $OUT）"
 else
   "$ADB" -s "$S" shell input swipe 540 1600 540 700 300 >/dev/null 2>&1
   sleep 1
