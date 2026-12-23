@@ -105,6 +105,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import com.kiite.player.ui.components.AsmrFilterChip
@@ -145,6 +147,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.kiite.player.core.LibraryFilterItem
+import com.kiite.player.core.LibraryFilterSpec
 import com.kiite.player.core.ProjectEntry
 import com.kiite.player.core.ScanResult
 import com.kiite.player.core.TrackEntry
@@ -268,8 +272,9 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
     val manualLinks by vm.manualLinks.collectAsStateWithLifecycle()
     val currentTrack by vm.currentTrack.collectAsStateWithLifecycle()
     var showRootPicker by remember { mutableStateOf(false) }
-    // 曲库筛选条件放在页面层：窄屏进作品详情时列表会离开组合，筛选不能跟着丢
-    val libraryFilters = remember { LibraryFilterState() }
+    // 曲库筛选条件放在页面层：窄屏进作品详情时列表会离开组合，筛选不能跟着丢；
+    // rememberSaveable 让进程被杀/配置变化后也能恢复。
+    val libraryFilters = rememberSaveable(saver = LibraryFilterState.Saver) { LibraryFilterState() }
     // 搜索框默认收起：多数时候不用搜索，收起后音频列表整体上移
     var searchOpen by remember { mutableStateOf(false) }
     // 独立搜索页：点顶栏放大镜进入一整页搜索（搜索框 + 历史 + 命中结果），
@@ -901,6 +906,38 @@ internal class LibraryFilterState {
     val customTagFilter = mutableStateOf<String?>(null)
     val seriesFilter = mutableStateOf<String?>(null)
     val favoriteOnly = mutableStateOf(false)
+
+    companion object {
+        /** 把九项条件存成字符串列表，进程重建后恢复（空串表示 null）。 */
+        val Saver = listSaver<LibraryFilterState, String>(
+            save = { s ->
+                listOf(
+                    s.query.value,
+                    s.scriptFilter.intValue.toString(),
+                    s.ratingFilter.intValue.toString(),
+                    s.circleFilter.value.orEmpty(),
+                    s.tagFilter.value.orEmpty(),
+                    s.vaFilter.value.orEmpty(),
+                    s.customTagFilter.value.orEmpty(),
+                    s.seriesFilter.value.orEmpty(),
+                    if (s.favoriteOnly.value) "1" else "0",
+                )
+            },
+            restore = { v ->
+                LibraryFilterState().apply {
+                    query.value = v.getOrElse(0) { "" }
+                    scriptFilter.intValue = v.getOrNull(1)?.toIntOrNull() ?: 0
+                    ratingFilter.intValue = v.getOrNull(2)?.toIntOrNull() ?: 0
+                    circleFilter.value = v.getOrNull(3)?.takeIf { it.isNotEmpty() }
+                    tagFilter.value = v.getOrNull(4)?.takeIf { it.isNotEmpty() }
+                    vaFilter.value = v.getOrNull(5)?.takeIf { it.isNotEmpty() }
+                    customTagFilter.value = v.getOrNull(6)?.takeIf { it.isNotEmpty() }
+                    seriesFilter.value = v.getOrNull(7)?.takeIf { it.isNotEmpty() }
+                    favoriteOnly.value = v.getOrNull(8) == "1"
+                }
+            },
+        )
+    }
 }
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -1059,38 +1096,50 @@ private fun ProjectList(
         vm.queueAddAll(selected.flatMap { vm.tracksOfProject(it) })
         selected = emptySet()
     }
-    val base = remember(all, settings.hideR18, manualRatings, dlsiteMeta, revealedR18, manualTags, workMetaMap, query, scriptFilter, ratingFilter, circleFilter, tagFilter, vaFilter, customTagFilter, seriesFilter, favoriteOnly) {
+    // 当前筛选条件快照（纯数据）：界面 chips、空态、清空都围绕它来，筛选规则在 core 里单测
+    val spec = LibraryFilterSpec(
+        query = query,
+        script = scriptFilter,
+        rating = ratingFilter,
+        circle = circleFilter,
+        tag = tagFilter,
+        voiceActor = vaFilter,
+        customTag = customTagFilter,
+        series = seriesFilter,
+        favoriteOnly = favoriteOnly,
+    )
+    val applySpec: (LibraryFilterSpec) -> Unit = { next ->
+        query = next.query
+        scriptFilter = next.script
+        ratingFilter = next.rating
+        circleFilter = next.circle
+        tagFilter = next.tag
+        vaFilter = next.voiceActor
+        customTagFilter = next.customTag
+        seriesFilter = next.series
+        favoriteOnly = next.favoriteOnly
+    }
+    val base = remember(
+        all, spec, settings.hideR18, manualRatings, dlsiteMeta, revealedR18,
+        manualTags, workMetaMap,
+    ) {
         all.filter { p ->
-        val work = vm.dlsiteOf(p.path)
-        val hitQuery = query.isBlank() ||
-            projectTitle(vm, p).contains(query, ignoreCase = true) ||
-            work?.title?.contains(query, ignoreCase = true) == true ||
-            work?.circle?.contains(query, ignoreCase = true) == true ||
-            work?.tags?.any { it.contains(query, ignoreCase = true) } == true ||
-            work?.voiceActors?.any { it.contains(query, ignoreCase = true) } == true ||
-            vm.tagsOf(p).any { it.contains(query, ignoreCase = true) }
-        val hitMeta = (circleFilter == null || work?.circle == circleFilter) &&
-            (tagFilter == null || work?.tags?.contains(tagFilter) == true) &&
-            (vaFilter == null || work?.voiceActors?.contains(vaFilter) == true)
-        val rating = vm.ratingOf(p)
-        val hitScript = when (scriptFilter) {
-            1 -> p.scriptCount > 0
-            2 -> p.scriptCount == 0
-            else -> true
-        }
-        val hitRating = when (ratingFilter) {
-            1 -> rating == com.kiite.player.core.WorkRating.R18
-            2 -> rating == com.kiite.player.core.WorkRating.ALL
-            else -> true
-        }
-        // R18 默认隐藏（设置可关）；用户主动筛「成人」时视为明确查看，仍显示。
-        // 判定统一走 vm.shouldHideR18：首页建议、随机播放、社团/声优聚合用的是同一份口径。
-        val hitR18Hide = !vm.shouldHideR18(p, forceShowR18 = ratingFilter == 1)
-        val hitFilter = hitScript && hitRating && hitR18Hide
-        val hitCustomTag = customTagFilter == null || vm.tagsOf(p).contains(customTagFilter)
-        val hitSeries = seriesFilter == null || vm.seriesOf(p) == seriesFilter
-        val hitFavorite = !favoriteOnly || vm.isFavorite(p)
-        hitQuery && hitFilter && hitMeta && hitCustomTag && hitSeries && hitFavorite
+            val work = vm.dlsiteOf(p.path)
+            spec.matches(
+                LibraryFilterItem(
+                    title = projectTitle(vm, p),
+                    dlsiteTitle = work?.title,
+                    dlsiteCircle = work?.circle,
+                    dlsiteTags = work?.tags.orEmpty(),
+                    voiceActors = work?.voiceActors.orEmpty(),
+                    customTags = vm.tagsOf(p),
+                    series = vm.seriesOf(p),
+                    favorite = vm.isFavorite(p),
+                    scriptCount = p.scriptCount,
+                    rating = vm.ratingOf(p),
+                    r18Hidden = vm.shouldHideR18(p, forceShowR18 = spec.rating == 1),
+                ),
+            )
         }
     }
     val playedAt = remember(history.records) {
@@ -1268,7 +1317,6 @@ private fun ProjectList(
         // 当前生效的附带条件（社团 / 声优）紧跟其后，最后是「清除筛选」。
         // 以前用 FlowRow：窄屏上正好折成两行（排序/台本/年龄限制 + 收藏/筛选），
         // 头部高度多占一整行；改成一行横滑后高度固定，右侧露出的半颗 chip 也提示可以横滑。
-        val metaFilterActive = circleFilter != null || tagFilter != null || vaFilter != null || customTagFilter != null || seriesFilter != null
         Row(
             Modifier
                 .fillMaxWidth()
@@ -1353,41 +1401,26 @@ private fun ProjectList(
                 onClick = { favoriteOnly = !favoriteOnly },
                 label = { Text("收藏") },
             )
-            // 从首页「热门社团 / 声优」点进来时带着一个条件：这两格既说明「现在按谁筛的」，
-            // 也顺手能撤掉。以前这类条件只藏在「筛选」下拉里，落地后完全看不出发生了什么。
-            circleFilter?.let { name ->
+            // 每一条生效的附带条件都单独成 chip、点一下只撤掉这一条：
+            // 社团 / 类别 / 声优 / 自定义标签 / 系列 不再藏在「筛选」下拉里。
+            spec.activeFilters()
+                .filter { it.kind !in setOf("script", "rating", "favorite") }
+                .forEach { chip ->
+                    AsmrFilterChip(
+                        selected = true,
+                        onClick = {
+                            applySpec(spec.cleared(chip.kind))
+                            scrollListToTop()
+                        },
+                        label = { Text(chip.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    )
+                }
+            // 「清除筛选」覆盖全部筛选（含台本 / 年龄限制 / 收藏），与横屏行为一致
+            if (spec.hasActiveFilters) {
                 AsmrFilterChip(
                     selected = true,
                     onClick = {
-                        circleFilter = null
-                        scrollListToTop()
-                    },
-                    label = { Text("社团 · " + name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                )
-            }
-            vaFilter?.let { name ->
-                AsmrFilterChip(
-                    selected = true,
-                    onClick = {
-                        vaFilter = null
-                        scrollListToTop()
-                    },
-                    label = { Text("声优 · " + name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                )
-            }
-            // 「清除筛选」覆盖全部筛选（含台本 / 年龄限制），与横屏行为一致
-            if (metaFilterActive || scriptFilter != 0 || ratingFilter != 0 || favoriteOnly) {
-                AsmrFilterChip(
-                    selected = true,
-                    onClick = {
-                        circleFilter = null
-                        tagFilter = null
-                        vaFilter = null
-                        customTagFilter = null
-                        seriesFilter = null
-                        favoriteOnly = false
-                        scriptFilter = 0
-                        ratingFilter = 0
+                        applySpec(spec.clearedFilters())
                         scrollListToTop()
                     },
                     label = { Text("清除筛选") },
@@ -1741,6 +1774,8 @@ private fun ProjectList(
     // 输入第一个字符的那一刻就被送回本地曲目，那个入口等于白点。来源是用户选的一次
     // 意图，不属于某一次查询。
     var searchTab by remember { mutableIntStateOf(initialSourceTab) }
+    // 当前列表是否处于「铺作品卡」的那一页（曲目命中 / 在线搜索页不铺）
+    val showingProjects = (query.isBlank() && !searchOnly) || (searchTab == 1 && query.isNotBlank())
     val pending = if (!searchOnly && query.isBlank() && scriptFilter == 0 && ratingFilter == 0) vm.missingPurchases() else emptyList()
     // 切到「DLsite 在线」/「asmr.one」标签（或搜索词变化后再次切回）时触发在线搜索
     LaunchedEffect(query, searchTab) {
@@ -2279,9 +2314,78 @@ private fun ProjectList(
                 }
             }
         }
+        // 搜索/筛选把作品筛空时给明确空态：列出生效条件，并给一键清除（不是一片空白）。
+        if (showingProjects && projects.isEmpty() && all.isNotEmpty()) {
+            item(key = "no-result", contentType = "empty") {
+                val conditionText = buildString {
+                    if (query.isNotBlank()) append("搜索「").append(query.trim()).append("」")
+                    if (spec.hasActiveFilters) {
+                        if (isNotEmpty()) append("；")
+                        append("筛选：")
+                        append(spec.activeFilters().joinToString(" / ") { it.label })
+                    }
+                }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Spacing.xxl, vertical = Spacing.xl),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(
+                        Icons.Default.FilterList,
+                        null,
+                        Modifier.size(IconSize.hero),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(Spacing.md))
+                    Text(
+                        "没有符合条件的作品",
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (conditionText.isNotBlank()) {
+                        Spacer(Modifier.height(Spacing.sm))
+                        Text(
+                            conditionText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    Spacer(Modifier.height(Spacing.lg))
+                    if (spec.hasActiveFilters) {
+                        PrimaryAction(
+                            text = "清除筛选",
+                            onClick = {
+                                applySpec(spec.clearedFilters())
+                                scrollListToTop()
+                            },
+                        )
+                        if (query.isNotBlank()) {
+                            Spacer(Modifier.height(Spacing.xs))
+                            TextAction(
+                                text = "同时清空搜索",
+                                onClick = {
+                                    applySpec(spec.clearedFilters().copy(query = ""))
+                                    scrollListToTop()
+                                },
+                            )
+                        }
+                    } else {
+                        PrimaryAction(
+                            text = "清空搜索",
+                            onClick = {
+                                query = ""
+                                scrollListToTop()
+                            },
+                        )
+                    }
+                }
+            }
+        }
         // 搜索中不再把整个曲库铺在结果下面（§5）：只有「作品命中」这一页才铺作品卡，
         // 曲目命中 / 在线 / asmr.one 各页只显示自己的结果，列表不会被作品卡淹掉。
-        if ((query.isBlank() && !searchOnly) || (searchTab == 1 && query.isNotBlank())) {
+        if (showingProjects) {
             val toggle: (ProjectEntry) -> Unit = { project ->
                 // 从搜索结果里打开作品 = 用户确实用了这次搜索，记进历史
                 if (query.isNotBlank()) vm.recordSearch(query)
