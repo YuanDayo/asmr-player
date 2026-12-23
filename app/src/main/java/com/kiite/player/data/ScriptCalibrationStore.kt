@@ -34,4 +34,11 @@ class ScriptCalibrationStore(context: Context) {
             if (kept.isEmpty()) file.delete() else file.writeText(json.encodeToString(kept))
         }
     }
+
+    /** 路径重新定位改写前先留一份上一版原文（*.bak），需要时可手工恢复。 */
+    fun backup() {
+        runCatching {
+            if (file.isFile) File(file.parentFile, file.name + ".bak").writeBytes(file.readBytes())
+        }
+    }
 }

@@ -1,6 +1,7 @@
 package com.kiite.player.domain
 
 import com.kiite.player.core.BookmarkMath
+import com.kiite.player.core.CalibrationCopy
 import com.kiite.player.core.CalibrationMath
 import com.kiite.player.core.ParsedScript
 import com.kiite.player.core.ScriptAttachment
@@ -37,6 +38,8 @@ class ScriptController(
     private val currentTrack: () -> TrackEntry?,
     private val livePosition: () -> Long?,
     private val notify: (String) -> Unit,
+    /** 某一份校准写盘后回调（B3 记录内容指纹锚点用）；默认空实现。 */
+    private val onCalibrationSaved: (String) -> Unit = {},
 ) {
     private val _script = MutableStateFlow(ScriptUi())
     val script: StateFlow<ScriptUi> = _script.asStateFlow()
@@ -46,6 +49,12 @@ class ScriptController(
     private var scriptKey: String? = null
 
     private val calibration = MutableStateFlow<Map<String, ScriptCalibration>>(emptyMap())
+
+    /** 全部校准（键 = 台本路径或内嵌歌词的音频路径）；跨集复制偏移时需要读其它集的当前值。 */
+    val calibrations: StateFlow<Map<String, ScriptCalibration>> = calibration.asStateFlow()
+
+    /** 最近一次跨集复制偏移的「改前快照」，用于整批撤销（撤销后清空）。 */
+    private var lastCopyUndo: Map<String, ScriptCalibration?>? = null
 
     // ---------- 给「按行书签」用的读取口 ----------
     // 书签只关心「第几句、什么时候开始、原文是什么」，不该自己去翻 ParsedScript 和校准逻辑。
@@ -208,6 +217,7 @@ class ScriptController(
             calibration.value + (key to next)
         }
         calibrationStore.save(calibration.value)
+        onCalibrationSaved(key)
         republishScript()
     }
 
@@ -302,6 +312,54 @@ class ScriptController(
             if (cleared > 0) "已清除本区间 " + cleared + " 句的单句微调"
             else "本区间没有单独微调过的句子",
         )
+    }
+
+    // ---------- 跨集复用整体偏移（B2） ----------
+
+    /**
+     * 把 [offsetMs] 写到 [targetKeys] 这些集的整体偏移上。
+     *
+     * 只写 `offsetMs`：目标集原有的单句微调原样保留，源集的单句微调不会跟过去。
+     * 返回实际改动的键；同时留下改前快照供 [undoCopyOffset] 恢复。
+     */
+    fun copyOffsetTo(targetKeys: Collection<String>, offsetMs: Long): List<String> {
+        val result = CalibrationCopy.apply(offsetMs, targetKeys, calibration.value)
+        if (result.appliedKeys.isEmpty()) return emptyList()
+        lastCopyUndo = result.previous
+        calibration.value = result.next
+        calibrationStore.save(result.next)
+        result.appliedKeys.forEach { onCalibrationSaved(it) }
+        republishScript()
+        return result.appliedKeys
+    }
+
+    /** 撤销最近一次跨集复制：恢复目标原有校准（原先没有的移除），返回恢复的键数。 */
+    fun undoCopyOffset(): Int {
+        val previous = lastCopyUndo ?: return 0
+        val cur = calibration.value
+        val next = CalibrationCopy.undo(previous, cur)
+        val restoredKeys = previous.keys.filter { key ->
+            val old = previous[key]
+            val now = cur[key]
+            if (old == null) now != null else now != old
+        }
+        lastCopyUndo = null
+        if (restoredKeys.isEmpty()) return 0
+        calibration.value = next
+        calibrationStore.save(next)
+        restoredKeys.forEach { onCalibrationSaved(it) }
+        republishScript()
+        return restoredKeys.size
+    }
+
+    /** 重新定位/迁移后整体替换校准表（B3）：先备份旧文件，再写新键并刷新当前台本。 */
+    fun replaceCalibrations(next: Map<String, ScriptCalibration>, backupFirst: Boolean = true) {
+        if (next == calibration.value) return
+        if (backupFirst) calibrationStore.backup()
+        calibration.value = next
+        calibrationStore.save(next)
+        lastCopyUndo = null
+        republishScript()
     }
 
     private fun formatClock(ms: Long): String {

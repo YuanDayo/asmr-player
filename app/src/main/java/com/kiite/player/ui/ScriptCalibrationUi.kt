@@ -15,35 +15,51 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kiite.player.ui.components.AppDialog
 import com.kiite.player.ui.components.AsmrFilterChip
+import com.kiite.player.ui.components.PrimaryAction
+import com.kiite.player.ui.components.TextAction
+import com.kiite.player.core.CalibrationCopy
+import com.kiite.player.core.CalibrationCopyPlan
+import com.kiite.player.core.CalibrationCopyTarget
 import com.kiite.player.core.CalibrationMath
+import com.kiite.player.core.LineShift
+import com.kiite.player.core.ScriptCalibration
+import com.kiite.player.ui.theme.AsmrTheme
+import com.kiite.player.ui.theme.Containers
 import com.kiite.player.domain.ScriptUi
 import com.kiite.player.core.CalibrationMath.MatchConfidence
 import com.kiite.player.ui.theme.Radius
@@ -80,6 +96,7 @@ fun ScriptCalibrationStrip(
     onToggle: () -> Unit,
     onOpenBatch: () -> Unit = {},
     onPickScript: () -> Unit = {},
+    onCopyOffset: () -> Unit = {},
 ) {
     val cal = ui.calibration
     val status = com.kiite.player.domain.ScriptStatus.of(ui)
@@ -177,20 +194,26 @@ fun ScriptCalibrationStrip(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Row(
+                FlowRow(
                     Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End,
+                    verticalArrangement = Arrangement.Center,
                 ) {
                     TextButton(
                         onClick = onPickScript,
                         contentPadding = PaddingValues(horizontal = Spacing.sm),
                     ) { Text("更换台本", style = MaterialTheme.typography.labelMedium) }
-                    Spacer(Modifier.weight(1f))
                     if (ui.calibratable) {
                         TextButton(
                             onClick = onOpenBatch,
                             contentPadding = PaddingValues(horizontal = Spacing.sm),
                         ) { Text("批量校准…", style = MaterialTheme.typography.labelMedium) }
+                    }
+                    if (ui.calibratable && cal.offsetMs != 0L) {
+                        TextButton(
+                            onClick = onCopyOffset,
+                            contentPadding = PaddingValues(horizontal = Spacing.sm),
+                        ) { Text("复制偏移到其他集…", style = MaterialTheme.typography.labelMedium) }
                     }
                 }
 
@@ -567,4 +590,217 @@ private fun lineIndexAt(lines: List<com.kiite.player.core.TimedLine>, positionMs
         if (lines[i].startMs <= positionMs) hit = i else break
     }
     return hit
+}
+
+// ---------------- 跨集复制整体偏移（B2） ----------------
+
+/**
+ * 跨集复制整体偏移。
+ *
+ * 默认勾选「还没调过偏移」的集；已有非零偏移的集默认不勾，避免静默覆盖。
+ * 应用前把「新增 / 覆盖 / 保留微调」都写在摘要里；应用后 Snackbar 可整批撤销。
+ */
+@Composable
+fun ScriptOffsetCopyDialog(
+    ui: ScriptUi,
+    vm: MainViewModel,
+    onDismiss: () -> Unit,
+) {
+    val sourceOffset = ui.calibration.offsetMs
+    val calibrations by vm.scriptCalibrations.collectAsStateWithLifecycle()
+    val targets = remember(ui.calibrationKey, calibrations) { vm.scriptCopyTargets() }
+    val plan = remember(sourceOffset, targets) { CalibrationCopy.plan(sourceOffset, targets) }
+    var selected by remember(targets, sourceOffset) {
+        mutableStateOf(
+            plan.rows.filter { it.offsetChanged && it.currentOffsetMs == 0L }.map { it.key }.toSet(),
+        )
+    }
+    AppDialog(onDismissRequest = onDismiss, title = "复制偏移到其他集") {
+        ScriptOffsetCopyContent(
+            sourceOffsetMs = sourceOffset,
+            plan = plan,
+            selected = selected,
+            onToggle = { key -> selected = if (key in selected) selected - key else selected + key },
+            onCancel = onDismiss,
+            onApply = {
+                vm.applyScriptOffsetTo(selected)
+                onDismiss()
+            },
+        )
+    }
+}
+
+@Composable
+private fun ScriptOffsetCopyContent(
+    sourceOffsetMs: Long,
+    plan: CalibrationCopyPlan,
+    selected: Set<String>,
+    onToggle: (String) -> Unit,
+    onCancel: () -> Unit,
+    onApply: () -> Unit,
+) {
+    val changed = plan.rows.filter { it.key in selected && it.offsetChanged }
+    val overwrites = changed.count { it.overwritesOffset }
+    val kept = changed.sumOf { it.keptLineTweakCount }
+    Text(
+        "把本集整体偏移 " + CalibrationMath.formatSignedSeconds(sourceOffsetMs) +
+            " 复制到同作品的其他集。只复制整体偏移，不复制单句微调；目标集原有的单句微调保持不变。",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(Spacing.md))
+    if (plan.rows.isEmpty()) {
+        Text(
+            "同作品里没有其他带时间轴台本的集可复制。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    } else {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = Containers.scrollMaxHeight)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            plan.rows.forEach { row ->
+                val checked = row.key in selected
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(asmrShape(Radius.sm))
+                        .clickable { onToggle(row.key) }
+                        .padding(vertical = Spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = checked, onCheckedChange = null)
+                    Spacer(Modifier.width(Spacing.xs))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            row.title,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val current = when {
+                            row.currentOffsetMs != 0L && row.keptLineTweakCount > 0 ->
+                                "偏移 " + CalibrationMath.formatSignedSeconds(row.currentOffsetMs) +
+                                    " · 微调 " + row.keptLineTweakCount + " 句"
+                            row.currentOffsetMs != 0L ->
+                                "偏移 " + CalibrationMath.formatSignedSeconds(row.currentOffsetMs)
+                            row.keptLineTweakCount > 0 -> "未调偏移 · 微调 " + row.keptLineTweakCount + " 句"
+                            else -> "未校准"
+                        }
+                        val change = when {
+                            !row.offsetChanged -> "已是该偏移"
+                            row.overwritesOffset -> "将覆盖原偏移 → " + CalibrationMath.formatSignedSeconds(row.nextOffsetMs)
+                            else -> "将设为 " + CalibrationMath.formatSignedSeconds(row.nextOffsetMs)
+                        }
+                        Text(
+                            row.scriptName + " · " + current + " · " + change +
+                                if (row.keptLineTweakCount > 0) "（保留 " + row.keptLineTweakCount + " 句微调）" else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (row.overwritesOffset && checked) {
+                                MaterialTheme.colorScheme.tertiary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(Spacing.sm))
+    Text(
+        when {
+            sourceOffsetMs == 0L -> "当前集没有整体偏移可复制，先调好偏移再试"
+            changed.isEmpty() -> "未选择要更改的集"
+            else -> "将更新 " + changed.size + " 集" +
+                (if (overwrites > 0) "（其中 " + overwrites + " 集覆盖原偏移，可撤销）" else "") +
+                (if (kept > 0) " · 保留 " + kept + " 句原有微调" else "")
+        },
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.secondary,
+    )
+    Spacer(Modifier.height(Spacing.md))
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextAction(text = "取消", onClick = onCancel, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(Spacing.sm))
+        PrimaryAction(
+            text = if (changed.isEmpty()) "应用" else "应用到 " + changed.size + " 集",
+            onClick = onApply,
+            enabled = sourceOffsetMs != 0L && changed.isNotEmpty(),
+        )
+    }
+}
+
+// ---------------- 预览 ----------------
+
+private fun previewCopyPlan(): CalibrationCopyPlan = CalibrationCopy.plan(
+    2500L,
+    listOf(
+        CalibrationCopyTarget("/s/02.lrc", "02 雨声", "02 雨声.lrc"),
+        CalibrationCopyTarget(
+            "/s/03.lrc",
+            "03 终章",
+            "03 终章.lrc",
+            ScriptCalibration(offsetMs = -1000L, lineCount = 4),
+        ),
+        CalibrationCopyTarget(
+            "/s/04.lrc",
+            "04 尾声",
+            "04 尾声.lrc",
+            ScriptCalibration(lineCount = 4, lines = mapOf(0 to LineShift(startDelta = 200L))),
+        ),
+    ),
+)
+
+@Composable
+private fun ScriptOffsetCopyPreviewFrame() {
+    Surface(
+        shape = asmrShape(Radius.xl),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(min = Containers.dialogMinWidth, max = Containers.dialogMaxWidth)
+            .then(asmrBorder(asmrShape(Radius.xl))),
+    ) {
+        Column(Modifier.padding(Spacing.xl)) {
+            Text("复制偏移到其他集", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(Spacing.md))
+            val plan = previewCopyPlan()
+            ScriptOffsetCopyContent(
+                sourceOffsetMs = plan.sourceOffsetMs,
+                plan = plan,
+                selected = setOf("/s/02.lrc", "/s/04.lrc"),
+                onToggle = {},
+                onCancel = {},
+                onApply = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "复制偏移 · 浅色", showBackground = true, backgroundColor = 0xFFFDFBF7, widthDp = 360)
+@Composable
+private fun ScriptOffsetCopyLightPreview() {
+    AsmrTheme(themeMode = com.kiite.player.ui.theme.ThemeMode.LIGHT) { ScriptOffsetCopyPreviewFrame() }
+}
+
+@Preview(name = "复制偏移 · 深色", showBackground = true, backgroundColor = 0xFF101418, widthDp = 360)
+@Composable
+private fun ScriptOffsetCopyDarkPreview() {
+    AsmrTheme(themeMode = com.kiite.player.ui.theme.ThemeMode.DARK) { ScriptOffsetCopyPreviewFrame() }
+}
+
+@Preview(name = "复制偏移 · 大字体", showBackground = true, backgroundColor = 0xFFFDFBF7, widthDp = 360, fontScale = 1.3f)
+@Composable
+private fun ScriptOffsetCopyLargeFontPreview() {
+    AsmrTheme(themeMode = com.kiite.player.ui.theme.ThemeMode.LIGHT) { ScriptOffsetCopyPreviewFrame() }
 }

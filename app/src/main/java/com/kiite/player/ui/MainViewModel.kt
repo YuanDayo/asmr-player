@@ -178,6 +178,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     )
     val script: StateFlow<ScriptUi> = scripts.script
 
+    /** 全部台本校准（键 = 台本路径/内嵌歌词音频路径），跨集复制偏移预览用。 */
+    val scriptCalibrations: StateFlow<Map<String, com.kiite.player.core.ScriptCalibration>> = scripts.calibrations
+
     /** 当前曲目的封面：优先项目文件夹里的封面图，其次音频内嵌封面。 */
     private val _currentCover = MutableStateFlow<String?>(null)
     val currentCover: StateFlow<String?> = _currentCover.asStateFlow()
@@ -1907,6 +1910,64 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 批量校准：清掉 from–to 区间里的单句微调，区间外保留。 */
     fun resetScriptLinesRange(from: Int, to: Int) = scripts.resetLinesRange(from, to)
+
+    // ---------- 跨集复用整体偏移（B2） ----------
+
+    /**
+     * 当前作品里其它「带时间轴台本」的集，作为复制偏移的目标。
+     *
+     * 只在同一个总项目内找目标（不跨作品）；已经用同一份台本的集、当前集本身都跳过。
+     */
+    fun scriptCopyTargets(): List<com.kiite.player.core.CalibrationCopyTarget> {
+        val scan = library.scan.value ?: return emptyList()
+        val cur = playback.currentTrack.value ?: return emptyList()
+        val curKey = scripts.script.value.calibrationKey ?: cur.primaryScript?.scriptPath
+        val workRoot = ProjectGrouper.projectRootOf(scan.rootPath, cur.folderPath)
+        val cals = scripts.calibrations.value
+        val out = LinkedHashMap<String, com.kiite.player.core.CalibrationCopyTarget>()
+        for (t in scan.tracks) {
+            if (t.path == cur.path) continue
+            if (ProjectGrouper.projectRootOf(scan.rootPath, t.folderPath) != workRoot) continue
+            val att = t.primaryScript ?: continue
+            if (!att.format.isTimed) continue
+            if (att.scriptPath == curKey) continue
+            if (out.containsKey(att.scriptPath)) continue
+            out[att.scriptPath] = com.kiite.player.core.CalibrationCopyTarget(
+                key = att.scriptPath,
+                title = t.baseName,
+                scriptName = att.scriptName,
+                current = cals[att.scriptPath] ?: com.kiite.player.core.ScriptCalibration(),
+            )
+        }
+        return out.values.toList()
+    }
+
+    /**
+     * 把当前集整体偏移复制到选中的集：只改目标集的 offsetMs，保留其原有单句微调。
+     * 成功后弹出可撤销 Snackbar（恢复所有被改集的原校准）。返回实际改动集数。
+     */
+    fun applyScriptOffsetTo(targetKeys: Collection<String>): Int {
+        val ui = scripts.script.value
+        val srcKey = ui.calibrationKey ?: return 0
+        val offset = ui.calibration.offsetMs
+        val keys = targetKeys.filter { it != srcKey }
+        if (keys.isEmpty()) return 0
+        val applied = scripts.copyOffsetTo(keys, offset)
+        if (applied.isEmpty()) return 0
+        val n = applied.size
+        val text = com.kiite.player.core.CalibrationMath.formatSignedSeconds(offset)
+        viewModelScope.launch {
+            _undo.emit(
+                UndoRequest("已把整体偏移 $text 复制到 $n 集") { undoScriptOffsetCopy() },
+            )
+        }
+        return n
+    }
+
+    fun undoScriptOffsetCopy() {
+        val n = scripts.undoCopyOffset()
+        if (n > 0) say("已撤销跨集复制，恢复 $n 集原有校准")
+    }
 
     // ---------- 手动指定台本 ----------
 

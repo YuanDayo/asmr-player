@@ -595,6 +595,7 @@ fun PlayerScreen(
     var sleepMode by remember { mutableStateOf(false) }
     val audioFx by vm.audioFx.collectAsStateWithLifecycle()
     var batchCalibration by remember { mutableStateOf(false) }
+    var copyOffsetDialog by remember { mutableStateOf(false) }
     var calibrateLine by remember { mutableStateOf<Int?>(null) }
     // 阅读模式：藏起头部与控制卡，台本占满整屏（长台本一集几百句，读的时候不需要封面）
     var readMode by remember { mutableStateOf(false) }
@@ -638,6 +639,7 @@ fun PlayerScreen(
     androidx.compose.runtime.LaunchedEffect(current.path) {
         showCalibration = false
         calibrateLine = null
+        copyOffsetDialog = false
     }
 
     if (showScriptPicker) {
@@ -1041,6 +1043,7 @@ fun PlayerScreen(
                         onToggle = { showCalibration = !showCalibration },
                         onOpenBatch = { batchCalibration = true },
                         onPickScript = { showScriptPicker = true },
+                        onCopyOffset = { copyOffsetDialog = true },
                     )
                 },
             )
@@ -1159,6 +1162,13 @@ fun PlayerScreen(
                 ui = script,
                 vm = vm,
                 onDismiss = { batchCalibration = false },
+            )
+        }
+        if (copyOffsetDialog) {
+            ScriptOffsetCopyDialog(
+                ui = script,
+                vm = vm,
+                onDismiss = { copyOffsetDialog = false },
             )
         }
         calibrateLine?.let { idx ->
