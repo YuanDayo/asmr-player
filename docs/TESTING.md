@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | 纯 JVM 单测 | `app/src/test/java/com/kiite/player/{core,data,domain,playback,transfer,update}` | `./gradlew :app:testDebugUnitTest --offline` | 扫描/分组/去重、台本匹配与校准、阅读状态、关系重定位、备份清单与恢复回滚、下载状态机、睡眠定时、A-B、音效、传输协议、DLsite/asmr 解析、版本比较等 |
 | 文件/网络边界测试（仍跑在 JVM） | 同上（`TemporaryFolder` + 自写 `ServerSocket` 迷你 HTTP / TCP） | 同上 | JSON 原子写、`.corrupt` 隔离、备份快照/journal 回滚、传输分帧与 SHA-256 校验、下载落盘与空间/重名/解压 |
-| 静态门禁 | `scripts/check_ui_tokens.py`、`scripts/check_a11y.py`、`scripts/check_version.py`、`scripts/sync_changelog.py --check`、`scripts/test_semver.py` | 本地 + CI（`release.yml` / `validate-version.yml`） | 页面层禁裸 dp/硬编码颜色/裸动效；图标按钮必须可读、点击图片必须有描述；版本号与更新日志一致 |
+| 静态门禁 | `scripts/check_ui_tokens.py`、`scripts/check_a11y.py`、`scripts/check_version.py`、`scripts/sync_changelog.py --check`、`scripts/test_semver.py` | 本地 + CI（`release.yml` / `validate-version.yml`）；其中 `check_a11y.py` 目前只在本地/发布前执行，CI 接入待补 | 页面层禁裸 dp/硬编码颜色/裸动效；图标按钮必须可读、点击图片必须有描述；版本号与更新日志一致 |
 | 性能基线（JVM） | `core/PerformanceBaselineTest` | 单测的一部分 | 600 首扫描/重扫、19 文件备份校验与编解码、500 首×50 台本匹配的数量级 |
 | 设备验收 | `scripts/ui_verify.sh`、`scripts/perf_probe.sh`、`docs/regression-checklist.md` | 有设备时人工执行 | 曲库→播放→台本/图片→返回→横竖屏、各皮肤与弹层、内存/帧统计 |
 
@@ -40,7 +40,7 @@ python scripts/sync_changelog.py --check
 python scripts/test_semver.py
 ```
 
-- `check_a11y.py` 的规则见脚本头部注释：图标按钮必须有 `Icon` 的非空 `contentDescription`、`Text` 或 `Modifier.semantics { contentDescription = ... }`；`SubcomposeAsyncImage` 不允许 `contentDescription = null`。已知自带描述的组件集中在 `LABELED_COMPONENTS`，新增同类组件时在这里登记并保持内部有描述。
+- 注意：`check_a11y.py` 已在 `docs/TESTING.md` 纳入本地/发布前门禁，但 `.github/workflows/release.yml` 的接入步骤因推送令牌权限（`workflow` scope）暂未入库，补上后 CI 才会自动拦截。规则见脚本头部注释：图标按钮必须有 `Icon` 的非空 `contentDescription`、`Text` 或 `Modifier.semantics { contentDescription = ... }`；`SubcomposeAsyncImage` 不允许 `contentDescription = null`。已知自带描述的组件集中在 `LABELED_COMPONENTS`，新增同类组件时在这里登记并保持内部有描述。
 - 两个门禁都是**零基线**（有违例即失败），不走「先入库再慢慢修」。
 
 ## 4. 设备验收

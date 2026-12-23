@@ -15,7 +15,7 @@
 | 5 | C1–C6 曲库与元数据 | `6c745e2`、`cf25189`、`40cbb4f`、`9ae505d`、`2175d13`、`10b0832`、`890388b` | 筛选可恢复、元数据优先级、DLsite 分项状态、批量撤销、体检报告 | 66 类 / 603 例（§14） |
 | 6 | D1–D6 下载与播放服务 | `4029d0f`、`f628765`、`dc219b4`、`2dfe072`、`925d83f`、`7dbf012`、`fc5eaa7` | 下载任务看板/续传/原子导入、播放策略与音频设备、系统兼容页、睡眠渐停与音效释放 | 74 类 / 663 例（§17） |
 | 7 | E1–E4 数据安全/备份/换机 | `4e725e6`、`ab67f9d`、`a16e425` | `AtomicFiles` 原子写；备份 v2 清单/预览/回滚；Cookie 默认不备份；路径重定位；换机 SHA-256 校验 | 78 类 / 693 例（§18） |
-| 8 | F/G 工程、测试、无障碍 | `6902e33`、`d932132`、`16800cc`、`91a4efd` | 纯函数抽取（`TimeFormat`/`ProjectTexts`）；`check_a11y.py` + CI；组件预览；性能基线；设备验收 `acceptance`/`perf_probe`；`TESTING/regression-checklist/performance-report` | 81 类 / 703 例；门禁全过（§19） |
+| 8 | F/G 工程、测试、无障碍 | `6902e33`、`7959c58`、`8b65ed1`、`3908134` | 纯函数抽取（`TimeFormat`/`ProjectTexts`）；`check_a11y.py` + CI；组件预览；性能基线；设备验收 `acceptance`/`perf_probe`；`TESTING/regression-checklist/performance-report` | 81 类 / 703 例；门禁全过（§19） |
 | 9 | 发布候选验证 | 见本批提交（文档） | `docs/release-readiness.md`、本文件 | 本地签名 release 构建/指纹/版本/门禁/单测全过；发布动作 NO-GO 待版本 bump 与设备验收（§20） |
 
 ## 交付物位置
