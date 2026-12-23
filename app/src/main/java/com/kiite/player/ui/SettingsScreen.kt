@@ -1485,6 +1485,8 @@ private fun ScriptPage(vm: MainViewModel, settings: AppSettings) {
     }
     SectionCard("阅读体验") {
         SwitchRow("台本自动跟随播放", settings.autoScroll, vm::setAutoScroll)
+        SwitchRow("阅读时图文并行（台本与图片同屏）", settings.scriptImageParallel, vm::setScriptImageParallel)
+        FieldHint("阅读模式里开启后，台本在上、图片在下，中间分隔条可上下拖动调整比例；点图片可全屏缩放。")
         LabeledSlider(
             "滚动速度", "%.1f×".format(settings.scrollSpeed),
             settings.scrollSpeed, 0.3f..3f,

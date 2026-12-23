@@ -108,6 +108,10 @@ data class AppSettings(
     val scriptFontFamily: String = "default",
     /** 台本阅读主题：follow 跟随应用 / paper 纸张 / night 夜读。 */
     val scriptTheme: String = "follow",
+    /** 阅读模式里是否同时显示作品图片（图文并行，B5）。 */
+    val scriptImageParallel: Boolean = false,
+    /** 图文并行时图片所占高度比例（0.20–0.70），拖动分隔条调整。 */
+    val scriptImageSplitRatio: Float = 0.42f,
     /**
      * 播放页上次退出时停在哪一档：1 半屏（折叠卡片）/ 2 全屏（展开）。
      * 点迷你播放条时回到这一档；落盘是为了杀进程重进也还在。
@@ -208,6 +212,8 @@ class SettingsStore(private val context: Context) {
         val SCRIPT_LINE_HEIGHT = floatPreferencesKey("script_line_height")
         val SCRIPT_FONT_FAMILY = stringPreferencesKey("script_font_family")
         val SCRIPT_THEME = stringPreferencesKey("script_theme")
+        val SCRIPT_IMAGE_PARALLEL = booleanPreferencesKey("script_image_parallel")
+        val SCRIPT_IMAGE_SPLIT = floatPreferencesKey("script_image_split")
         val PLAYER_STOP = intPreferencesKey("player_stop")
         val DAILY_GOAL = intPreferencesKey("daily_goal_minutes")
         val NICKNAME = stringPreferencesKey("nickname")
@@ -274,6 +280,10 @@ class SettingsStore(private val context: Context) {
             scriptLineHeight = p[Keys.SCRIPT_LINE_HEIGHT] ?: 1.0f,
             scriptFontFamily = p[Keys.SCRIPT_FONT_FAMILY] ?: "default",
             scriptTheme = p[Keys.SCRIPT_THEME] ?: "follow",
+            scriptImageParallel = p[Keys.SCRIPT_IMAGE_PARALLEL] ?: false,
+            scriptImageSplitRatio = com.kiite.player.core.ParallelLayout.clampRatio(
+                p[Keys.SCRIPT_IMAGE_SPLIT] ?: com.kiite.player.core.ParallelLayout.DEFAULT_RATIO,
+            ),
             playerStop = ((p[Keys.PLAYER_STOP] ?: 1)).let { if (it == 2) 2 else 1 },
             dailyGoalMinutes = p[Keys.DAILY_GOAL] ?: 30,
             nickname = p[Keys.NICKNAME] ?: "",
@@ -395,6 +405,13 @@ class SettingsStore(private val context: Context) {
     suspend fun setScriptFontFamily(value: String) = context.dataStore.edit { it[Keys.SCRIPT_FONT_FAMILY] = value }
     suspend fun setScriptTheme(value: String) = context.dataStore.edit { it[Keys.SCRIPT_THEME] = value }
 
+    suspend fun setScriptImageParallel(value: Boolean) =
+        context.dataStore.edit { it[Keys.SCRIPT_IMAGE_PARALLEL] = value }
+
+    suspend fun setScriptImageSplitRatio(value: Float) = context.dataStore.edit {
+        it[Keys.SCRIPT_IMAGE_SPLIT] = com.kiite.player.core.ParallelLayout.clampRatio(value)
+    }
+
     /** 记录播放页退出时的落点（1 半屏 / 2 全屏），点迷你条时按它还原。 */
     suspend fun setPlayerStop(value: Int) =
         context.dataStore.edit { it[Keys.PLAYER_STOP] = if (value == 2) 2 else 1 }
@@ -481,6 +498,8 @@ class SettingsStore(private val context: Context) {
         p[Keys.SCRIPT_LINE_HEIGHT] = value.scriptLineHeight
         p[Keys.SCRIPT_FONT_FAMILY] = value.scriptFontFamily
         p[Keys.SCRIPT_THEME] = value.scriptTheme
+        p[Keys.SCRIPT_IMAGE_PARALLEL] = value.scriptImageParallel
+        p[Keys.SCRIPT_IMAGE_SPLIT] = com.kiite.player.core.ParallelLayout.clampRatio(value.scriptImageSplitRatio)
         p[Keys.PLAYER_STOP] = if (value.playerStop == 2) 2 else 1
         p[Keys.DAILY_GOAL] = value.dailyGoalMinutes.coerceIn(5, 720)
         p[Keys.NICKNAME] = value.nickname.trim().take(24)

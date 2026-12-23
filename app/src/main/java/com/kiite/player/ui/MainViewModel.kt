@@ -2381,6 +2381,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setScriptFontFamily(v: String) = viewModelScope.launch { settingsStore.setScriptFontFamily(v) }
     fun setScriptTheme(v: String) = viewModelScope.launch { settingsStore.setScriptTheme(v) }
 
+    fun setScriptImageParallel(v: Boolean) = viewModelScope.launch { settingsStore.setScriptImageParallel(v) }
+
+    fun setScriptImageSplitRatio(v: Float) = viewModelScope.launch { settingsStore.setScriptImageSplitRatio(v) }
+
     /** 从系统选择器拿到的 Uri 直接复制进应用内部存储，不依赖路径还原。 */
     fun setBackgroundFromUri(uri: Uri) {
         viewModelScope.launch {

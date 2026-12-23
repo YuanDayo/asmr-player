@@ -10,7 +10,9 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.InteractionSource
@@ -89,6 +91,8 @@ import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.OpenInFull
@@ -112,6 +116,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -180,8 +185,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.kiite.player.ui.components.AsmrFilterChip
+import com.kiite.player.core.ParallelLayout
 import com.kiite.player.core.ParsedScript
 import com.kiite.player.core.ProjectEntry
 import com.kiite.player.core.ReadingPosition
@@ -193,6 +200,7 @@ import com.kiite.player.ui.components.AsmrSlider
 import com.kiite.player.ui.components.PrimaryAction
 import com.kiite.player.ui.components.TextAction
 import com.kiite.player.ui.components.EmptyState
+import com.kiite.player.ui.components.InlineLoading
 import com.kiite.player.ui.components.LoadingState
 import com.kiite.player.ui.components.TrackListItem
 import com.kiite.player.ui.theme.AccentFill
@@ -263,6 +271,12 @@ private object PlayerDim {
      * 走带（进度条 + 播放键）仍然离手势条有这么一截，不会贴边。
      */
     val sheetBottomBreath = 20.dp
+    /** 图文并行：分隔条的触控高度 / 握把尺寸 / 图片切换的滑动阈值。 */
+    val splitHandle = 28.dp
+    val splitGripWidth = 44.dp
+    val splitGrip = 4.dp
+    val imageSwipeThreshold = 56.dp
+    val imageOverlayChip = 36.dp
     /**
      * 走带的最小高度：只用来破测量死锁用的**预留**，取值要比真实高度略大一点。
      *
@@ -553,6 +567,8 @@ fun PlayerScreen(
     // 由曲目卡自己上报 —— 它跟着档位在 72dp / 132dp 之间变，写死常量会在换档后错位。
     var cardCoverRect by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     var viewerIndex by remember { mutableStateOf<Int?>(null) }
+    // 图文并行里的当前图片（按曲目重置，不跨作品串图）
+    var parallelImageIndex by remember(track?.path) { mutableIntStateOf(0) }
     val scan by vm.scan.collectAsStateWithLifecycle()
     val sleepState by vm.sleepState.collectAsStateWithLifecycle()
     val abState by vm.abState.collectAsStateWithLifecycle()
@@ -918,6 +934,22 @@ fun PlayerScreen(
                         }),
                     )
                 }
+                if (!wide && readableScript && images.isNotEmpty()) {
+                    add(
+                        MoreItem(
+                            Icons.Default.Image,
+                            "图文并行阅读",
+                            selected = readMode && settings.scriptImageParallel,
+                            onClick = {
+                                showPlaylist = false
+                                showImages = false
+                                if (layout == "big") vm.setPlayerLayout("new")
+                                vm.setScriptImageParallel(true)
+                                readMode = true
+                            },
+                        ),
+                    )
+                }
                 if (workProject != null) {
                     add(
                         MoreItem(
@@ -1205,30 +1237,8 @@ fun PlayerScreen(
             showPlaylist -> 1
             else -> 0
         }
-        val content: @Composable () -> Unit = {
-            // 面板切换走 panelMorph（同框内按方向翻页）：以前是 Crossfade 纯淡，
-            // 两张内容同时半透明，卡片底色又透，观感是「一块灰」而不是「翻页」。
-            androidx.compose.animation.AnimatedContent(
-                targetState = contentKind,
-                transitionSpec = { panelMorph(targetState > initialState) },
-                label = "playerContent",
-            ) { kind ->
+        val scriptContent: @Composable () -> Unit = {
             when {
-                kind == 2 -> {
-                    ImagePanel(images) { viewerIndex = it }
-                }
-                // 播放列表不再是弹窗：和新布局的其他内容一样，在这张卡里显示，
-                // 少一层「遮挡整个播放页」的界面，也少一个关闭按钮
-                kind == 1 -> {
-                    PlaylistPanel(
-                        playlist = playlist,
-                        currentPath = current.path,
-                        autoScroll = settings.playlistAutoScroll,
-                        onPick = { vm.playFromPlaylist(it) },
-                        onRemove = { vm.queueRemove(it) },
-                        onMoveTo = { path, to -> vm.queueMoveTo(path, to) },
-                    )
-                }
                 script.loading -> {
                     LoadingState(message = "正在解析台本…", rows = 4)
                 }
@@ -1280,9 +1290,48 @@ fun PlayerScreen(
                     }
                 }
             }
+        }
+        // B5：阅读模式且开启图文并行时，台本与图片同屏（上：台本 / 下：图片，中间分隔条调比例）
+        val parallelReading = reading && settings.scriptImageParallel && images.isNotEmpty()
+        val content: @Composable () -> Unit = {
+            if (parallelReading) {
+                ParallelReadingSplit(
+                    images = images,
+                    imageIndex = ParallelLayout.clampIndex(parallelImageIndex, images.size),
+                    onImageIndex = { parallelImageIndex = it },
+                    onOpenImage = { viewerIndex = it },
+                    ratio = settings.scriptImageSplitRatio,
+                    onRatioChange = { vm.setScriptImageSplitRatio(it) },
+                ) { scriptContent() }
+            } else {
+                // 面板切换走 panelMorph（同框内按方向翻页）：以前是 Crossfade 纯淡，
+                // 两张内容同时半透明，卡片底色又透，观感是「一块灰」而不是「翻页」。
+                androidx.compose.animation.AnimatedContent(
+                    targetState = contentKind,
+                    transitionSpec = { panelMorph(targetState > initialState) },
+                    label = "playerContent",
+                ) { kind ->
+                    when {
+                        kind == 2 -> {
+                            ImagePanel(images) { viewerIndex = it }
+                        }
+                        // 播放列表不再是弹窗：和新布局的其他内容一样，在这张卡里显示，
+                        // 少一层「遮挡整个播放页」的界面，也少一个关闭按钮
+                        kind == 1 -> {
+                            PlaylistPanel(
+                                playlist = playlist,
+                                currentPath = current.path,
+                                autoScroll = settings.playlistAutoScroll,
+                                onPick = { vm.playFromPlaylist(it) },
+                                onRemove = { vm.queueRemove(it) },
+                                onMoveTo = { path, to -> vm.queueMoveTo(path, to) },
+                            )
+                        }
+                        else -> scriptContent()
+                    }
+                }
             }
         }
-
         val controls: @Composable () -> Unit = {
             PlayerControls(
                 isPlaying = ui.isPlaying,
@@ -1407,6 +1456,9 @@ fun PlayerScreen(
                             playing = ui.isPlaying,
                             onToggle = { vm.playPause() },
                             onExit = { readMode = false },
+                            hasImages = images.isNotEmpty(),
+                            imageParallel = settings.scriptImageParallel,
+                            onToggleImages = { vm.setScriptImageParallel(!settings.scriptImageParallel) },
                         )
                     }
                 } else {
@@ -2342,6 +2394,9 @@ private fun ReadModeBar(
     playing: Boolean,
     onToggle: () -> Unit,
     onExit: () -> Unit,
+    hasImages: Boolean = false,
+    imageParallel: Boolean = false,
+    onToggleImages: (() -> Unit)? = null,
 ) {
     Row(
         Modifier
@@ -2371,6 +2426,19 @@ private fun ReadModeBar(
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (hasImages && onToggleImages != null) {
+            IconButton(onClick = onToggleImages) {
+                Icon(
+                    Icons.Default.Image,
+                    if (imageParallel) "关闭图文并行" else "开启图文并行",
+                    tint = if (imageParallel) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+        }
         IconButton(onClick = onToggle) {
             androidx.compose.animation.AnimatedContent(
                 targetState = playing,
@@ -4173,7 +4241,257 @@ private fun VideoPlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
     }
 }
 
-/** 图片墙：点开看大图。 */
+/**
+ * 图文并行阅读（B5）：上 = 台本，下 = 图片，中间分隔条可上下拖动调整比例。
+ * 拖动时只在本地改比例，松手才写设置（避免每帧写 DataStore）。
+ */
+@Composable
+private fun ParallelReadingSplit(
+    images: List<String>,
+    imageIndex: Int,
+    onImageIndex: (Int) -> Unit,
+    onOpenImage: (Int) -> Unit,
+    ratio: Float,
+    onRatioChange: (Float) -> Unit,
+    script: @Composable () -> Unit,
+) {
+    var dragRatio by remember { mutableFloatStateOf(ParallelLayout.clampRatio(ratio)) }
+    var dragging by remember { mutableStateOf(false) }
+    var totalHeight by remember { mutableIntStateOf(0) }
+    LaunchedEffect(ratio) {
+        if (!dragging) dragRatio = ParallelLayout.clampRatio(ratio)
+    }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .onSizeChanged { totalHeight = it.height },
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .weight(ParallelLayout.scriptWeight(dragRatio)),
+        ) {
+            script()
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(PlayerDim.splitHandle)
+                .background(asmrRowColor())
+                .pointerInput(totalHeight) {
+                    detectVerticalDragGestures(
+                        onDragStart = { dragging = true },
+                        onDragEnd = {
+                            dragging = false
+                            onRatioChange(ParallelLayout.clampRatio(dragRatio))
+                        },
+                        onDragCancel = {
+                            dragging = false
+                            onRatioChange(ParallelLayout.clampRatio(dragRatio))
+                        },
+                        onVerticalDrag = { change, dragAmount ->
+                            change.consume()
+                            if (totalHeight > 0) {
+                                dragRatio = ParallelLayout.resizedRatio(
+                                    dragRatio,
+                                    dragAmount,
+                                    totalHeight.toFloat(),
+                                )
+                            }
+                        },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .width(PlayerDim.splitGripWidth)
+                    .height(PlayerDim.splitGrip)
+                    .clip(asmrShape(Radius.pill))
+                    .background(MaterialTheme.colorScheme.outline),
+            )
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .weight(ParallelLayout.imageWeight(dragRatio)),
+        ) {
+            ParallelImagePane(
+                images = images,
+                index = imageIndex,
+                onIndexChange = onImageIndex,
+                onOpenFull = onOpenImage,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/** 图文并行里的图片窗格：可切换、点图进全屏缩放；加载失败只在本窗格提示，不影响台本与播放。 */
+@Composable
+private fun ParallelImagePane(
+    images: List<String>,
+    index: Int,
+    onIndexChange: (Int) -> Unit,
+    onOpenFull: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (images.isEmpty()) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text("这个作品没有图片", style = MaterialTheme.typography.bodyMedium)
+        }
+        return
+    }
+    val safeIndex = ParallelLayout.clampIndex(index, images.size)
+    var retry by remember(safeIndex) { mutableIntStateOf(0) }
+    var dragAcc by remember(safeIndex) { mutableFloatStateOf(0f) }
+    val swipeThresholdPx = with(LocalDensity.current) { PlayerDim.imageSwipeThreshold.toPx() }
+    Box(
+        modifier
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .pointerInput(images.size) {
+                detectHorizontalDragGestures(
+                    onDragStart = { dragAcc = 0f },
+                    onDragEnd = {
+                        if (kotlin.math.abs(dragAcc) >= swipeThresholdPx && images.size > 1) {
+                            val delta = if (dragAcc < 0) 1 else -1
+                            onIndexChange(ParallelLayout.stepIndex(safeIndex, delta, images.size))
+                        }
+                        dragAcc = 0f
+                    },
+                    onDragCancel = { dragAcc = 0f },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        dragAcc += dragAmount
+                    },
+                )
+            },
+    ) {
+        key(safeIndex, retry) {
+            SubcomposeAsyncImage(
+                model = File(images[safeIndex]),
+                contentDescription = "作品图片 " + (safeIndex + 1),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().clickable { onOpenFull(safeIndex) },
+                loading = {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        InlineLoading(text = "正在载入图片…")
+                    }
+                },
+                error = {
+                    ImageLoadError(
+                        name = File(images[safeIndex]).name,
+                        onRetry = { retry++ },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                },
+            )
+        }
+        IconButton(
+            onClick = { onOpenFull(safeIndex) },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(Spacing.xs)
+                .size(PlayerDim.imageOverlayChip)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.42f)),
+        ) {
+            Icon(
+                Icons.Default.OpenInFull,
+                "全屏查看并缩放",
+                Modifier.size(IconSize.sm),
+                tint = Color.White,
+            )
+        }
+        Row(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Color.Black.copy(alpha = 0.42f))
+                .padding(horizontal = Spacing.xs, vertical = Spacing.xxs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = {
+                    onIndexChange(ParallelLayout.stepIndex(safeIndex, -1, images.size))
+                },
+                enabled = images.size > 1,
+                modifier = Modifier.size(PlayerDim.imageOverlayChip),
+            ) {
+                Icon(
+                    Icons.Default.KeyboardArrowLeft,
+                    "上一张图片",
+                    Modifier.size(IconSize.md),
+                    tint = Color.White,
+                )
+            }
+            Text(
+                ParallelLayout.counter(safeIndex, images.size) + " · 点图可全屏缩放",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+                textAlign = TextAlign.Center,
+            )
+            IconButton(
+                onClick = {
+                    onIndexChange(ParallelLayout.stepIndex(safeIndex, 1, images.size))
+                },
+                enabled = images.size > 1,
+                modifier = Modifier.size(PlayerDim.imageOverlayChip),
+            ) {
+                Icon(
+                    Icons.Default.KeyboardArrowRight,
+                    "下一张图片",
+                    Modifier.size(IconSize.md),
+                    tint = Color.White,
+                )
+            }
+        }
+    }
+}
+
+/** 图片加载失败占位：只在图片区域提示，不影响周围音频与台本。 */
+@Composable
+private fun ImageLoadError(
+    name: String,
+    onRetry: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier.padding(Spacing.md),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            Icons.Default.Warning,
+            null,
+            Modifier.size(IconSize.md),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(Spacing.xs))
+        Text(
+            "图片加载失败",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            name,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+        if (onRetry != null) {
+            Spacer(Modifier.height(Spacing.xs))
+            TextAction(text = "重试", onClick = onRetry, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+/** 图片墙：点开看大图；单张加载失败只在该格显示占位。 */
 @Composable
 private fun ImagePanel(images: List<String>, onOpen: (Int) -> Unit) {
     if (images.isEmpty()) {
@@ -4199,11 +4517,33 @@ private fun ImagePanel(images: List<String>, onOpen: (Int) -> Unit) {
                             .then(asmrBorder(asmrShape(Radius.md)))
                             .clickable { onOpen(idx) },
                     ) {
-                        AsyncImage(
+                        SubcomposeAsyncImage(
                             model = File(path),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
+                            loading = {
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                )
+                            },
+                            error = {
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Default.Warning,
+                                        "图片加载失败",
+                                        Modifier.size(IconSize.sm),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
                         )
                     }
                 }
@@ -4224,6 +4564,7 @@ internal fun ImageViewer(
     onSave: ((String) -> Unit)? = null,
 ) {
     var index by remember { mutableStateOf(start.coerceIn(0, (images.size - 1).coerceAtLeast(0))) }
+    var imageRetry by remember(index) { mutableIntStateOf(0) }
     // 双击放大：1x ↔ 2.5x；放大后可以拖动查看，缩回 1x 才能上滑关闭
     var scale by remember { mutableStateOf(1f) }
     var offsetX by remember { mutableStateOf(0f) }
@@ -4274,44 +4615,63 @@ internal fun ImageViewer(
             }
         }
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
-            AsyncImage(
-                model = File(images[index]),
-                contentDescription = "图片，双击放大，上滑关闭",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clipToBounds()
-                    .graphicsLayer(
-                        scaleX = scale,
-                        scaleY = scale,
-                        translationX = offsetX,
-                        translationY = offsetY,
-                    )
-                    .pointerInput(index) {
-                        detectTapGestures(
-                            onDoubleTap = {
-                                if (scale > 1.01f) resetZoom() else scale = 2.5f
-                            },
+            key(index, imageRetry) {
+                SubcomposeAsyncImage(
+                    model = File(images[index]),
+                    contentDescription = "图片，双击放大，上滑关闭",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clipToBounds()
+                        .graphicsLayer(
+                            scaleX = scale,
+                            scaleY = scale,
+                            translationX = offsetX,
+                            translationY = offsetY,
                         )
-                    }
-                    .pointerInput(index) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            val next = (scale * zoom).coerceIn(1f, 4f)
-                            if (next > 1.01f) {
-                                scale = next
-                                offsetX += pan.x
-                                offsetY += pan.y
-                            } else {
-                                scale = 1f
-                                offsetX = 0f
-                                offsetY = 0f
-                                // 没放大时，纵向滑走就关闭
-                                dragY += pan.y
-                                if (kotlin.math.abs(dragY) > 120f) onClose()
+                        .pointerInput(index) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    if (scale > 1.01f) resetZoom() else scale = 2.5f
+                                },
+                            )
+                        }
+                        .pointerInput(index) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val next = (scale * zoom).coerceIn(1f, 4f)
+                                if (next > 1.01f) {
+                                    scale = next
+                                    offsetX += pan.x
+                                    offsetY += pan.y
+                                } else {
+                                    scale = 1f
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                    // 没放大时，纵向滑走就关闭
+                                    dragY += pan.y
+                                    if (kotlin.math.abs(dragY) > 120f) onClose()
+                                }
                             }
+                        },
+                    loading = {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            InlineLoading(
+                                text = "正在载入图片…",
+                                color = Color.White,
+                            )
                         }
                     },
-            )
+                    error = {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            ImageLoadError(
+                                name = File(images[index]).name,
+                                onRetry = { imageRetry++ },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    },
+                )
+            }
             // 顶部右侧「保存」：放在底部操作条会挤掉翻页按钮，这里单列一个角标
             if (onSave != null) {
                 androidx.compose.material3.IconButton(
