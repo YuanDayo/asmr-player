@@ -140,3 +140,29 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }
+
+/**
+ * 导出 release 运行时依赖坐标到 `app/build/deps.txt`（一行一个 `group:name:version`）。
+ *
+ * 为什么用 Gradle 任务而不是单测里解析 `build.gradle.kts`：
+ * 依赖走版本目录与 Compose BOM，正则解析脚本一遇到 BOM / 平台依赖就会漏项。
+ * 开源许可覆盖单测（OpenSourceLicenseTest，阶段 2 落地）读这份清单做集合比对，
+ * 新增依赖忘记登记到 `assets/open_source_licenses.json` 时单测直接失败。
+ */
+tasks.register("exportRuntimeDeps") {
+    group = "kiite"
+    description = "导出 releaseRuntimeClasspath 外部依赖坐标到 app/build/deps.txt（供开源许可覆盖校验）"
+    val outFile = layout.buildDirectory.file("deps.txt")
+    outputs.file(outFile)
+    doLast {
+        val cfg = configurations.getByName("releaseRuntimeClasspath")
+        val lines = cfg.resolvedConfiguration.resolvedArtifacts
+            .map { "${it.moduleVersion.id.group}:${it.moduleVersion.id.name}:${it.moduleVersion.id.version}" }
+            .distinct()
+            .sorted()
+        val target = outFile.get().asFile
+        target.parentFile.mkdirs()
+        target.writeText(lines.joinToString("\n", postfix = if (lines.isEmpty()) "" else "\n"))
+        println("exportRuntimeDeps: ${lines.size} 个坐标 -> ${target.absolutePath}")
+    }
+}

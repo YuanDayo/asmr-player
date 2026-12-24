@@ -278,6 +278,33 @@ shot() {
   echo "  截图 $1"
 }
 
+OVERLAP_FAIL=0
+
+# 滚到页面底部：静止态零遮挡只对「滚到底」断言（中途滚动时内容从胶囊后面穿过是设计如此）。
+swipe_to_bottom() {
+  local n="${1:-6}" i=0
+  while [ "$i" -lt "$n" ]; do
+    "$ADB" -s "$S" shell input swipe 540 1500 540 500 200 >/dev/null 2>&1
+    sleep 0.4
+    i=$((i + 1))
+  done
+  sleep 1
+}
+
+# 底部导航胶囊遮挡门禁（scripts/check_overlap.py）：
+# 拉当前界面树 → 断言正文/可点节点不与胶囊相交、净距 ≥ Spacing.barClearance、不落在胶囊下方。
+check_overlap_here() {  # check_overlap_here <名字> [额外参数…]
+  local name="$1"
+  shift
+  dump_ui
+  if python "$(dirname "$0")/check_overlap.py" --xml "$OUT/ui.xml" "$@"; then
+    echo "  ✓ 遮挡门禁 $name 通过"
+  else
+    echo "  × 遮挡门禁 $name 失败（界面树在 $OUT/ui.xml）"
+    OVERLAP_FAIL=$((OVERLAP_FAIL + 1))
+  fi
+}
+
 # 桌面歌词浮窗的位置：只认日志。
 #
 # 为什么不用 uiautomator / dumpsys：浮窗是 TYPE_APPLICATION_OVERLAY 的独立窗口，
@@ -1670,6 +1697,22 @@ PY
     exit 1
   fi
   echo "== 验收通过：曲库 → 播放 → 台本/图片 → 返回 → 横竖屏（截图在 $OUT）"
+elif [ "$MODE" = "overlap" ]; then
+  # 底部悬浮胶囊遮挡门禁（P0-1）：设置主页 / 关于页 / 开源页 滚到底后静止态零遮挡。
+  # 只认「滚到底」的状态：中途滚动时正文从胶囊后面穿过并虚化是设计如此。
+  "$ADB" -s "$S" shell input tap 900 2288 >/dev/null 2>&1   # 底部胶囊「设置」格
+  sleep 3
+  swipe_to_bottom 8
+  check_overlap_here "settings_home"
+  tap_text "关于" >/dev/null 2>&1 || true
+  sleep 3
+  swipe_to_bottom 8
+  check_overlap_here "about"
+  if [ "$OVERLAP_FAIL" -gt 0 ]; then
+    echo "== 遮挡门禁失败：$OVERLAP_FAIL 项未通过（界面树在 $OUT）"
+    exit 1
+  fi
+  echo "== 遮挡门禁通过（设置主页 / 关于）"
 else
   "$ADB" -s "$S" shell input swipe 540 1600 540 700 300 >/dev/null 2>&1
   sleep 1
