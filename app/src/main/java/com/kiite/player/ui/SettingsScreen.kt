@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Policy
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Security
@@ -470,9 +471,15 @@ private fun SettingsHome(vm: MainViewModel, settings: AppSettings, onOpen: (Sett
             ) { onOpen(SettingsPage.DEBUG) }
             MiuixDivider()
             MiuixSettingsRow(
+                icon = Icons.Default.Refresh,
+                title = "检查更新",
+                summary = "当前 v" + AppInfo.VERSION_NAME + " · 应用内下载并校验安装包",
+            ) { vm.checkUpdate() }
+            MiuixDivider()
+            MiuixSettingsRow(
                 icon = Icons.Default.Favorite,
                 title = SettingsPage.DONATE.label,
-                summary = "孩子没生活费了，随便来点罢谢谢大家qwq",
+                summary = "作者没生活费了，随便来点呗qwq",
             ) { onOpen(SettingsPage.DONATE) }
             MiuixDivider()
             MiuixSettingsRow(
@@ -2229,24 +2236,43 @@ private fun AboutPage(vm: MainViewModel) {
 
 // ---------------- 捐赠 --------------
 
+/** 捐赠渠道：一级页只列入口，收款码放在点进来的二级页，按需查看、不会一打开就铺满屏幕。 */
+private enum class DonateChannel(
+    val title: String,
+    val payee: String,
+    @androidx.annotation.DrawableRes val imageRes: Int,
+    val imageDesc: String,
+) {
+    ALIPAY("支付宝", "lipal", com.kiite.player.R.drawable.donate_alipay, "支付宝捐赠二维码，收款人 lipal"),
+    WECHAT("微信支付", "Gothic Ice(**契)", com.kiite.player.R.drawable.donate_wechat, "微信支付捐赠二维码，收款人 Gothic Ice"),
+}
+
 /**
- * 捐赠支持页：一段实话 + 支付宝 / 微信支付两张收款码 + 扫码说明。
+ * 捐赠支持页（一级）：一段实话 + 自愿声明 + 支付宝 / 微信两个入口。
  *
- * 只展示不拉起支付、不做任何跳转：二维码即收款码本身，扫描动作在用户的支付 App 里完成，
- * 应用不接触任何支付信息。文案明确「自愿、不解锁功能、不影响使用」，避免被当成内购。
+ * 收款码在二级页（[DonateQrDetail]）：不在进入页面时就把两张带个人收款信息的大图糊脸上，
+ * 也避免两个长图把页面撑得很长；点对应渠道才展示二维码与扫码说明。
+ * 只展示不拉起支付、不做任何跳转：扫描动作在用户的支付 App 里完成，应用不接触支付信息。
  */
 @Composable
 private fun DonatePage() {
+    var channel by remember { mutableStateOf<DonateChannel?>(null) }
+    val current = channel
+    if (current != null) {
+        androidx.activity.compose.BackHandler(enabled = true) { channel = null }
+        DonateQrDetail(current) { channel = null }
+        return
+    }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         SectionCard("关于捐赠") {
             Text(
-                "孩子没生活费了，随便来点罢谢谢大家qwq",
+                "作者没生活费了，随便来点呗qwq",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.height(Spacing.xs))
             FieldHint(
-                "Kiite Player 是个人业余维护的免费应用：没有广告，也没有付费功能。如果你用得开心、愿意请作者吃顿饭，可以扫下面的码随意支持一下。",
+                "Kiite Player 是个人业余维护的免费应用：没有广告，也没有付费功能。如果你用得开心、愿意请作者吃顿饭，可以点下面的渠道随意支持一下。",
             )
             Spacer(Modifier.height(Spacing.xs))
             Text(
@@ -2255,52 +2281,103 @@ private fun DonatePage() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        DonateQrCard(
-            title = "支付宝",
-            payee = "lipal",
-            imageRes = com.kiite.player.R.drawable.donate_alipay,
-            imageDescription = "支付宝捐赠二维码，收款人 lipal",
-        )
-        DonateQrCard(
-            title = "微信支付",
-            payee = "Gothic Ice(**契)",
-            imageRes = com.kiite.player.R.drawable.donate_wechat,
-            imageDescription = "微信支付捐赠二维码，收款人 Gothic Ice",
-        )
-        SectionCard("怎么扫") {
-            Text(
-                "在另一台设备上用支付宝 / 微信「扫一扫」对准上面的二维码；只有一台设备时，可以先截图保存到相册，再从相册里识别二维码。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        SectionCard("捐赠方式") {
+            DonateChannel.values().forEachIndexed { index, ch ->
+                if (index > 0) {
+                    Spacer(Modifier.height(Spacing.xs))
+                    MiuixDivider()
+                    Spacer(Modifier.height(Spacing.xs))
+                }
+                DonateChannelRow(ch) { channel = ch }
+            }
         }
     }
 }
 
-/** 一张收款码卡片：渠道名 + 收款人 + 二维码图（保持比例，不拉伸）。 */
+/** 一级页里的渠道行：图标底块 + 渠道名 + 收款人 + chevron，整行可点。 */
 @Composable
-private fun DonateQrCard(
-    title: String,
-    payee: String,
-    @androidx.annotation.DrawableRes imageRes: Int,
-    imageDescription: String,
-) {
-    SectionCard(title) {
-        androidx.compose.foundation.Image(
-            painter = androidx.compose.ui.res.painterResource(id = imageRes),
-            contentDescription = imageDescription,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
+private fun DonateChannelRow(channel: DonateChannel, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(asmrShape(Radius.md))
+            .clickable(onClick = onClick)
+            .heightIn(min = TouchTarget.row)
+            .padding(vertical = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TintedIconTile(
+            icon = Icons.Default.QrCode2,
+            size = SettingsDim.box42,
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.width(Spacing.gap14))
+        Column(Modifier.weight(1f)) {
+            Text(channel.title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                "收款人 " + channel.payee + " · 查看收款码",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            Icons.Default.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** 捐赠二级页：单张收款码（保持比例、带可读描述）+ 收款人 + 扫码说明 + 返回入口。 */
+@Composable
+private fun DonateQrDetail(channel: DonateChannel, onBack: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Row(
+            Modifier
                 .fillMaxWidth()
-                .heightIn(max = DonateDim.qrMaxHeight)
-                .clip(asmrShape(Radius.lg)),
-        )
-        Spacer(Modifier.height(Spacing.sm))
-        Text(
-            title + " 扫码 · " + payee,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+                .clip(asmrShape(Radius.md))
+                .clickable(onClick = onBack)
+                .heightIn(min = TouchTarget.min),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Default.ArrowBack,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(Spacing.xs))
+            Text(
+                "返回捐赠方式",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        SectionCard(channel.title) {
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(id = channel.imageRes),
+                contentDescription = channel.imageDesc,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = DonateDim.qrMaxHeight)
+                    .clip(asmrShape(Radius.lg)),
+            )
+            Spacer(Modifier.height(Spacing.sm))
+            Text(
+                channel.title + " 扫码 · " + channel.payee,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        SectionCard("怎么扫") {
+            Text(
+                "在另一台设备上用" + channel.title + "「扫一扫」对准上面的收款码；只有一台设备时，可以先截图保存到相册，再从相册里识别二维码。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -2578,33 +2655,57 @@ private fun SystemCompatPage(vm: MainViewModel) {
 
 // ---------------- 捐赠页预览 ----------------
 
+@Composable
+private fun DonatePreviewBox(content: @Composable () -> Unit) {
+    Box(Modifier.padding(Spacing.md)) { content() }
+}
 
-@Preview(name = "捐赠支持 · 浅色", showBackground = true, backgroundColor = 0xFFFDFBF7, widthDp = 360, heightDp = 960)
+@Preview(name = "捐赠支持 · 浅色", showBackground = true, backgroundColor = 0xFFFDFBF7, widthDp = 360, heightDp = 720)
 @Composable
 private fun DonatePagePreviewLight() {
     AsmrTheme(themeMode = ThemeMode.LIGHT) {
         AsmrMiuixTheme {
-            Box(Modifier.padding(Spacing.md)) { DonatePage() }
+            DonatePreviewBox { DonatePage() }
         }
     }
 }
 
-@Preview(name = "捐赠支持 · 深色", showBackground = true, backgroundColor = 0xFF101418, widthDp = 360, heightDp = 960)
+@Preview(name = "捐赠支持 · 深色", showBackground = true, backgroundColor = 0xFF101418, widthDp = 360, heightDp = 720)
 @Composable
 private fun DonatePagePreviewDark() {
     AsmrTheme(themeMode = ThemeMode.DARK) {
         AsmrMiuixTheme {
-            Box(Modifier.padding(Spacing.md)) { DonatePage() }
+            DonatePreviewBox { DonatePage() }
         }
     }
 }
 
-@Preview(name = "捐赠支持 · 大字体", showBackground = true, backgroundColor = 0xFFFDFBF7, widthDp = 360, heightDp = 1040, fontScale = 1.3f)
+@Preview(name = "捐赠支持 · 大字体", showBackground = true, backgroundColor = 0xFFFDFBF7, widthDp = 360, heightDp = 820, fontScale = 1.3f)
 @Composable
 private fun DonatePagePreviewLarge() {
     AsmrTheme(themeMode = ThemeMode.LIGHT) {
         AsmrMiuixTheme {
-            Box(Modifier.padding(Spacing.md)) { DonatePage() }
+            DonatePreviewBox { DonatePage() }
+        }
+    }
+}
+
+@Preview(name = "捐赠收款码 · 浅色", showBackground = true, backgroundColor = 0xFFFDFBF7, widthDp = 360, heightDp = 760)
+@Composable
+private fun DonateQrPreviewLight() {
+    AsmrTheme(themeMode = ThemeMode.LIGHT) {
+        AsmrMiuixTheme {
+            DonatePreviewBox { DonateQrDetail(DonateChannel.ALIPAY) {} }
+        }
+    }
+}
+
+@Preview(name = "捐赠收款码 · 深色大字体", showBackground = true, backgroundColor = 0xFF101418, widthDp = 360, heightDp = 860, fontScale = 1.3f)
+@Composable
+private fun DonateQrPreviewDark() {
+    AsmrTheme(themeMode = ThemeMode.DARK) {
+        AsmrMiuixTheme {
+            DonatePreviewBox { DonateQrDetail(DonateChannel.WECHAT) {} }
         }
     }
 }
