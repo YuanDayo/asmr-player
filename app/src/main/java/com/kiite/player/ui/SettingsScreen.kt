@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Gavel
@@ -74,6 +75,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
@@ -96,6 +98,7 @@ import com.kiite.player.ui.components.TintedIconTile
 import com.kiite.player.ui.components.ThemeGlyph
 import com.kiite.player.ui.theme.AccentColor
 import com.kiite.player.ui.theme.AsmrMiuixTheme
+import com.kiite.player.ui.theme.AsmrTheme
 import com.kiite.player.ui.theme.BackgroundPreset
 import com.kiite.player.ui.theme.GlassTier
 import com.kiite.player.ui.theme.IconSize
@@ -157,6 +160,11 @@ private object SettingsDim {
     val sectionTracking = 0.6.sp
 }
 
+/** 捐赠页专用的尺寸：二维码图最高占多少、保持可扫但不至于在平板上铺满整屏。 */
+private object DonateDim {
+    val qrMaxHeight = 380.dp
+}
+
 
 /** 设置里的子页面。 */
 internal enum class SettingsPage(val label: String, val icon: ImageVector) {
@@ -171,6 +179,7 @@ internal enum class SettingsPage(val label: String, val icon: ImageVector) {
     TRANSFER("一键换机", Icons.Default.SwapHoriz),
     DEBUG("调试日志", Icons.Default.BugReport),
     ABOUT("关于", Icons.Default.Info),
+    DONATE("捐赠支持", Icons.Default.Favorite),
 
     // 法律条目也是「设置子页」：复用同一套标题 + 返回 + 滚动正文的脚手架，
     // 而不是再造一个整屏页面（那样返回键与进出场要另写一遍）。
@@ -461,6 +470,12 @@ private fun SettingsHome(vm: MainViewModel, settings: AppSettings, onOpen: (Sett
             ) { onOpen(SettingsPage.DEBUG) }
             MiuixDivider()
             MiuixSettingsRow(
+                icon = Icons.Default.Favorite,
+                title = SettingsPage.DONATE.label,
+                summary = "孩子没生活费了，随便来点罢谢谢大家qwq",
+            ) { onOpen(SettingsPage.DONATE) }
+            MiuixDivider()
+            MiuixSettingsRow(
                 icon = Icons.Default.Info,
                 title = SettingsPage.ABOUT.label,
                 summary = "v" + AppInfo.VERSION_NAME,
@@ -682,6 +697,7 @@ private fun SettingsSubPage(
             SettingsPage.TRANSFER -> TransferPage(vm, settings)
             SettingsPage.DEBUG -> DebugPage(vm)
             SettingsPage.ABOUT -> AboutPage(vm)
+            SettingsPage.DONATE -> DonatePage()
             SettingsPage.TERMS -> LegalPageWithStatus(settings, com.kiite.player.R.string.terms_of_use)
             SettingsPage.DISCLAIMER -> LegalPageWithStatus(settings, com.kiite.player.R.string.disclaimer)
         }
@@ -2157,7 +2173,15 @@ private fun AboutPage(vm: MainViewModel) {
     val uriHandler = LocalUriHandler.current
     val settings by vm.settings.collectAsStateWithLifecycle()
     var showChangelog by remember { mutableStateOf(false) }
-    if (showChangelog) ChangelogDialog { showChangelog = false }
+    if (showChangelog) {
+        ChangelogDialog(
+            onDismiss = { showChangelog = false },
+            onShowTour = {
+                showChangelog = false
+                vm.replayFeatureTour()
+            },
+        )
+    }
     SectionCard("kiite player") {
         androidx.compose.foundation.layout.Box(
             Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
@@ -2190,6 +2214,7 @@ private fun AboutPage(vm: MainViewModel) {
         TextButton(onClick = { showChangelog = true }) { Text("更新日志") }
         // 引导只看得到一次，但「有哪些能力」这件事随时可能想再看一遍
         TextButton(onClick = { vm.replayOnboarding() }) { Text("功能介绍") }
+        TextButton(onClick = { vm.replayFeatureTour() }) { Text("新功能教程") }
         TextButton(onClick = { vm.checkUpdate() }) { Text("检查更新") }
         SwitchRow("启动时不提示更新（仍可手动检查）", settings.noUpdatePrompt, vm::setNoUpdatePrompt)
         TextButton(onClick = { vm.say("邮件地址已复制") ; copyEmail(context) }) { Text("复制联系邮箱") }
@@ -2199,6 +2224,83 @@ private fun AboutPage(vm: MainViewModel) {
             Text("B 站主页（UID " + AppInfo.BILIBILI_UID + "）")
         }
         TextButton(onClick = { vm.say("已写入的标签可用任意支持歌词的播放器读取") }) { Text("关于标签兼容性") }
+    }
+}
+
+// ---------------- 捐赠 --------------
+
+/**
+ * 捐赠支持页：一段实话 + 支付宝 / 微信支付两张收款码 + 扫码说明。
+ *
+ * 只展示不拉起支付、不做任何跳转：二维码即收款码本身，扫描动作在用户的支付 App 里完成，
+ * 应用不接触任何支付信息。文案明确「自愿、不解锁功能、不影响使用」，避免被当成内购。
+ */
+@Composable
+private fun DonatePage() {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        SectionCard("关于捐赠") {
+            Text(
+                "孩子没生活费了，随便来点罢谢谢大家qwq",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(Spacing.xs))
+            FieldHint(
+                "Kiite Player 是个人业余维护的免费应用：没有广告，也没有付费功能。如果你用得开心、愿意请作者吃顿饭，可以扫下面的码随意支持一下。",
+            )
+            Spacer(Modifier.height(Spacing.xs))
+            Text(
+                "捐赠完全自愿，不解锁任何功能，也不影响正常使用与后续更新。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        DonateQrCard(
+            title = "支付宝",
+            payee = "lipal",
+            imageRes = com.kiite.player.R.drawable.donate_alipay,
+            imageDescription = "支付宝捐赠二维码，收款人 lipal",
+        )
+        DonateQrCard(
+            title = "微信支付",
+            payee = "Gothic Ice(**契)",
+            imageRes = com.kiite.player.R.drawable.donate_wechat,
+            imageDescription = "微信支付捐赠二维码，收款人 Gothic Ice",
+        )
+        SectionCard("怎么扫") {
+            Text(
+                "在另一台设备上用支付宝 / 微信「扫一扫」对准上面的二维码；只有一台设备时，可以先截图保存到相册，再从相册里识别二维码。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** 一张收款码卡片：渠道名 + 收款人 + 二维码图（保持比例，不拉伸）。 */
+@Composable
+private fun DonateQrCard(
+    title: String,
+    payee: String,
+    @androidx.annotation.DrawableRes imageRes: Int,
+    imageDescription: String,
+) {
+    SectionCard(title) {
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(id = imageRes),
+            contentDescription = imageDescription,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = DonateDim.qrMaxHeight)
+                .clip(asmrShape(Radius.lg)),
+        )
+        Spacer(Modifier.height(Spacing.sm))
+        Text(
+            title + " 扫码 · " + payee,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -2469,6 +2571,40 @@ private fun SystemCompatPage(vm: MainViewModel) {
                     TextButton(onClick = { openAction(action) }) { Text(label) }
                 }
             }
+        }
+    }
+}
+
+
+// ---------------- 捐赠页预览 ----------------
+
+
+@Preview(name = "捐赠支持 · 浅色", showBackground = true, backgroundColor = 0xFFFDFBF7, widthDp = 360, heightDp = 960)
+@Composable
+private fun DonatePagePreviewLight() {
+    AsmrTheme(themeMode = ThemeMode.LIGHT) {
+        AsmrMiuixTheme {
+            Box(Modifier.padding(Spacing.md)) { DonatePage() }
+        }
+    }
+}
+
+@Preview(name = "捐赠支持 · 深色", showBackground = true, backgroundColor = 0xFF101418, widthDp = 360, heightDp = 960)
+@Composable
+private fun DonatePagePreviewDark() {
+    AsmrTheme(themeMode = ThemeMode.DARK) {
+        AsmrMiuixTheme {
+            Box(Modifier.padding(Spacing.md)) { DonatePage() }
+        }
+    }
+}
+
+@Preview(name = "捐赠支持 · 大字体", showBackground = true, backgroundColor = 0xFFFDFBF7, widthDp = 360, heightDp = 1040, fontScale = 1.3f)
+@Composable
+private fun DonatePagePreviewLarge() {
+    AsmrTheme(themeMode = ThemeMode.LIGHT) {
+        AsmrMiuixTheme {
+            Box(Modifier.padding(Spacing.md)) { DonatePage() }
         }
     }
 }
