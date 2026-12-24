@@ -12,7 +12,7 @@
 | 性能基线（JVM） | `core/PerformanceBaselineTest` | 单测的一部分 | 600 首扫描/重扫、19 文件备份校验与编解码、500 首×50 台本匹配的数量级 |
 | 设备验收 | `scripts/ui_verify.sh`、`scripts/perf_probe.sh`、`docs/regression-checklist.md` | 有设备时人工执行 | 曲库→播放→台本/图片→返回→横竖屏、各皮肤与弹层、内存/帧统计 |
 
-> 现状（2026-12-23）：**81 个测试类 / 703 个用例**（debug 与 release 一致）；没有 instrumented test，UI 行为仍需真机/模拟器。
+> 现状（2026-12-24）：**82 个测试类 / 711 个用例**（debug 与 release 一致）；没有 instrumented test，UI 行为仍需真机/模拟器。
 
 ## 2. 关键规则对应的测试（改前先看这里）
 

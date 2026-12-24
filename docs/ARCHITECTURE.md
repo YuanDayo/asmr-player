@@ -10,10 +10,10 @@ app/src/main/java/com/kiite/player/
 ├── AsmrApplication.kt      Application：Coil ImageLoader、全局初始化
 ├── MainActivity.kt         单 Activity + Compose
 ├── AppInfo.kt             版本号/作者信息的唯一读取口（BuildConfig）
-├── core/     47 files     纯逻辑与模型：扫描、台本解析、标签读写、DLsite 页面解析、SemVer、格式化、展示文案、路径重定位
+├── core/     48 files     纯逻辑与模型：扫描、台本解析、标签读写、DLsite 页面解析、SemVer、格式化、展示文案、路径重定位、新功能教程数据与触发
 ├── data/     24 files     持久化与网络：DataStore、JSON 存储、原子写、备份/恢复、asmr.one / DLsite 客户端、更新检查
 ├── domain/   14 files     Controller：把 data 层能力包成 StateFlow + 挂起函数，供 UI 调用
-├── ui/       25 files     Compose 界面 + MainViewModel（唯一 ViewModel），页面层只做组装；显示格式化/文案走 core/TimeFormat、core/ProjectTexts
+├── ui/       26 files     Compose 界面 + MainViewModel（唯一 ViewModel），页面层只做组装；显示格式化/文案走 core/TimeFormat、core/ProjectTexts
 ├── playback/  9 files     Media3 ExoPlayer、MediaSessionService、A-B 循环、音效、睡眠定时
 ├── download/  1 file      前台下载服务（asmr.one 与 DLsite 共用一条通知）
 ├── pdf/       1 file      PDFBox 抽取台本文字
@@ -78,7 +78,7 @@ ExoPlayer，通知栏与锁屏由 Media3 负责；`AbLoop` / `AudioFxEngine` / `
 
 ## 6. 测试
 
-- `app/src/test/` 下是纯 JVM 单测（81 个测试类 / 703 个用例），覆盖版本比较、扫描/匹配、标签读写、通用时间与文案格式化、台本解析、备份恢复、下载状态机、睡眠定时等。
+- `app/src/test/` 下是纯 JVM 单测（82 个测试类 / 711 个用例），覆盖版本比较、扫描/匹配、标签读写、通用时间与文案格式化、台本解析、备份恢复、下载状态机、睡眠定时、引导与教程触发等。
 - 文件/网络边界用 `TemporaryFolder` 与自写的 `ServerSocket` 迷你 HTTP/TCP 服务（`TinyServer`）在 JVM 上跑，不依赖 MockWebServer。
 - 静态门禁：`scripts/check_ui_tokens.py`、`scripts/check_a11y.py`、`scripts/check_version.py`、`scripts/sync_changelog.py --check`。
 - 跑：`./gradlew :app:testDebugUnitTest`。测试分层、性能基线与设备验收脚本见 `docs/TESTING.md`、`docs/performance-report.md`、`docs/regression-checklist.md`。
