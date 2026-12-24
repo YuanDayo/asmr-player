@@ -1,163 +1,195 @@
-# Kiite Player（Android ASMR 播放器）
+# Kiite Player
 
-> 开源地址：<https://github.com/YuanDayo/asmr-player> ｜ 作者 **@Lipal_Desu** ｜ B 站：<https://space.bilibili.com/636898526>
+**Android ASMR 曲库播放器**：自动识别作品与台本 · 台本逐句跟读 · 在线资源直达下载 · 备份恢复与换机更稳
+
+[![最新 Release](https://img.shields.io/github/v/release/YuanDayo/asmr-player?label=最新版本&color=2ea44f)](https://github.com/YuanDayo/asmr-player/releases/latest)
+[![累计下载](https://img.shields.io/github/downloads/YuanDayo/asmr-player/total?label=累计下载&color=blue)](https://github.com/YuanDayo/asmr-player/releases)
+[![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84?logo=android&logoColor=white)](https://developer.android.com)
+[![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7f52ff?logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![License](https://img.shields.io/github/license/YuanDayo/asmr-player?label=License&color=lightgrey)](LICENSE)
+
+[**⬇ 下载最新版本**](https://github.com/YuanDayo/asmr-player/releases/latest) ｜ [全部版本](https://github.com/YuanDayo/asmr-player/releases) ｜ [更新日志](CHANGELOG.md) ｜ [常见问题](#常见问题)
 
 ![Kiite Player](docs/promo/banner-2.6.1.png)
 
-**最新版本与下载**：[Releases](https://github.com/YuanDayo/asmr-player/releases)（版本号以安装包为准，不在本文件手写）
+> 作者 **@Lipal_Desu** ｜ B 站主页：<https://space.bilibili.com/636898526> ｜ 开源地址：<https://github.com/YuanDayo/asmr-player>
 
-**更新要点**：[完整更新日志](CHANGELOG.md) ｜ [全部版本与安装包](https://github.com/YuanDayo/asmr-player/releases)
+---
 
-- **桌面歌词**：播放页外浮窗显示当前歌词，可拖动、自动贴边、双击回到应用
-- **收听统计**：日 / 周 / 月 / 总切换，另有 24 小时时段分布与收听天数
-- **定时自由调时**：最短 1 分钟、最长 24 小时，超过一小时读数带小时
-- **横屏播放页**：补上自己的底色、点左栏空白处不误触、底部走带完整可见
-- **界面统一**：各页面主操作是实心胶囊，次操作带细边，图标按钮按位置定尺寸
-- **图片看得全**：作品子文件夹里的图片不再漏掉，嵌套几层也能翻到
-- 界面：HyperOS 风格组件、大标题随滚动收进磨砂条、细轨道滑杆
+## 下载与安装（新用户看这里）
 
-一个界面简洁的 ASMR 播放器：选一个装着 ASMR 解压文件夹的目录，它会自动把每部作品识别成
-一个「总项目」，把该作品散落在各个子文件夹里的音频统合在一起；自动找出并匹配台本，
-播放时随进度展示台本；需要时还能把台本写进音频标签里。匹配不理想也可手动指定台本。
+**1. 下载安装包**
 
-除音频外也支持**视频播放**（mp4 / mkv / webm 等）与**图片查看**（融入播放页，可全屏翻看）；
-接入 **DLsite**：按 RJ 编号识别作品名 / 社团 / 封面 / 标签 / 声优，封面自动作为专辑封面，
-支持账号登录、已购作品同步与应用内下载；接入 **asmr.one**：在线搜索免费作品，
-并可直接在应用内挑文件、原生下载到曲库（不经过网页）。界面为 iOS 风格：白底无描边卡片、克制的中性灰。
+打开 [Releases 页面](https://github.com/YuanDayo/asmr-player/releases)：
 
-## 功能
+| 通道 | 说明 | 去哪下 |
+| --- | --- | --- |
+| **最新发布** | 包含最新功能；目前新功能先以测试版（Pre-release）发布，稳定后再进正式通道 | [最新 Release](https://github.com/YuanDayo/asmr-player/releases/latest) |
+| 正式版 | 应用内「检查更新」默认收到的版本（更保守） | [全部 Releases](https://github.com/YuanDayo/asmr-player/releases) 里不带 `beta` 的版本 |
+| 历史版本 | 回退或对比用 | [全部 Releases](https://github.com/YuanDayo/asmr-player/releases) |
 
-- **自动识别总项目**：按曲库根目录下的第一级子目录归并「总项目」，识别 RJ/VJ/BJ 等作品编号
-  （如 RJ123456）显示在标题里；项目内再按子文件夹切分「章节」，全部音频统合展示。
-- **自动识别音频与台本**：递归扫描，支持 mp3 / flac / m4a / wav / ogg / opus / ape 等音频，
-  以及 txt / md / lrc / srt / **vtt**(WebVTT) / ass / docx / pdf 台本。
-- **自动匹配**（六档）：同名 → 同编号 → 父子目录 → **同一总项目的不同子文件夹**
-  （音频/ 与 台本/ 并列时也能配上）→ 整项目共用 → 名称相似。
-- **手动指定台本**：每首曲目旁的「选择台本」按钮，可从任意目录挑台本覆盖自动匹配，
-  持久保存、可随时清除回落到自动匹配。
-- **专辑封面**：优先用项目文件夹里的封面图（cover / folder / jacke t等命名或最大图片）；
-  没有则读取音频内嵌封面（MP3 APIC / FLAC PICTURE / M4A covr）。曲库列表、播放页、迷你条均显示。
-- **EQ 与音频增强**：五段均衡（60Hz–10kHz）+ 低音增强 + 环绕声 + 响度增益，
-  六种预设 + 自定义；只作用于播放输出流，不修改源文件，关闭即完全释放。
-- **智能收藏与系列**：常用筛选条件可存为命名智能收藏一键应用；作品可标注所属系列，按系列筛选。
-- **asmr.one 在线下载**：搜索免费作品后可直接在应用内原生下载——树形勾选具体文件、
-  默认勾选推荐音频（mp3 > wav > flac 去重）、保持站内目录结构落盘后自动重扫曲库。
-- **作品体检**：空作品、可疑小文件、跨作品同名、疑似重复检测，报告入口在设置主页。
-- **播放列表**：播放页可切到「播放列表」，列出当前总项目内**全部音频（跨章节、跨格式统合）**，
-  显示格式与台本状态，点击即跳播，并自动跟随当前曲目。
-- **台本随播**：LRC / SRT / **WebVTT** / ASS 带时间轴时逐句高亮自动滚动，点句子跳转；
-  纯文本（txt / md / docx / pdf）若在行首标注了时间（`[00:12]`、`00:12：`、`1:02:03 -`）
-  也会自动识别成时间轴并对齐；深色模式下纯文本使用主题前景色，不会出现黑字看不见。
-- **系统通知**：播放通知/锁屏卡片点击直接回到应用。
-- **文件选择**：内置文件/文件夹浏览器，并可「用其他应用打开」交给系统文件管理器（SAF）。
-- **皮肤自定义**：4 套配色（深海/薄荷/樱花/纸质）× 深色三态（跟随系统/浅色/深色）
-  × 5 种背景预设（默认/深海渐变/夜樱/薄荷/纸纹）+ 自定义背景图。
-- **嵌入标签**（可选，默认不改原文件）：MP3 → ID3v2 `USLT`；FLAC → `LYRICS`；
-  M4A/MP4 → ©lyr（moov 变长时自动修正 stco/co64 偏移）。
-- **后台播放**：Media3 `MediaSessionService`。
-- **HyperOS 风格 UI**：悬浮胶囊底栏（选中项带胶囊指示）、大圆角卡片（26dp）、
-  圆角迷你播放条、加粗大标题；圆角尺寸由主题统一控制。
+- 每个 Release 下都有 `com.kiite.player-<版本号>.apk` 安装包，以及 `v<版本号>-sha256.txt` 校验文件（可选核对）。
+- 文件名带 `beta` / `alpha` / `rc` 的是测试版（GitHub 上标为 *Pre-release*）；不带的是正式版。**测试版可以直接装正式版，正式版不会收到测试版推送。**
 
-## 目录结构
+**2. 安装**
 
+- 系统要求：**Android 8.0（API 26）及以上**。
+- 手机点开下载好的 APK；系统提示时允许浏览器 / 文件管理器「安装未知应用」，按提示完成安装。
+- 升级安装会保留数据；只有卸载重装才会清空应用数据（曲库文件夹本身不受影响）。
+
+**3. 首次启动**
+
+1. 看完功能介绍与使用须知（引导可随时在「设置 → 关于」重看）。
+2. 允许**所有文件访问权限**（台本、封面可能是任意文件类型，只给音频权限会读不到）。
+3. 到「曲库 → 选择文件夹」，选中存放作品的根目录，等待扫描完成即可播放。
+
+**4. 更新**
+
+- **应用内更新**：「设置 → 关于 → 检查更新」。发现新版本后可直接在应用内**下载安装包 → 校验 SHA-256 → 拉起系统安装器**；断网可续传，校验不一致会删除下载文件并拒绝安装。测试版用户也能收到更高的测试版。
+- 也可以回到 Releases 手动下载新版覆盖安装（数据保留）。
+- 应用启动后会在后台静默检查一次更新；不想弹窗可在「设置 → 关于」打开「启动时不提示更新」，仍可手动检查。
+
+### 权限说明（都只在用到时引导）
+
+| 权限 | 用途 |
+| --- | --- |
+| 所有文件访问 | 扫描曲库目录中的音频、视频、图片与台本（txt / lrc / srt / ass / docx / pdf 等） |
+| 通知 | 后台播放控制、下载进度、更新与导入提示 |
+| 显示在其他应用上层 | 「桌面歌词」浮窗（不用可不给） |
+| 安装未知应用 | 应用内更新下载校验完成后拉起系统安装器（不用应用内更新可不给） |
+| 忽略电池优化 | 可选：长时间后台播放更稳（设置 → 系统兼容与权限里自检） |
+
+---
+
+## 这是什么
+
+把解压好的 ASMR 作品文件夹交给它就行，**文件不用改名，也不用挪位置**：
+
+- 自动把每部作品识别成一个「总项目」，把散落在各子文件夹里的音频、视频、图片、台本统合在一起；
+- 自动匹配台本并在播放时逐句高亮跟读，匹配不理想可以手动指定；
+- 接入 **DLsite**（按 RJ 编号识别作品信息、登录、已购同步与下载）与 **asmr.one**（搜索免费作品并原生下载入库）；
+- 所有曲库与记录都存在本机，**不需要注册账号，没有广告，也没有付费功能**。
+
+一个典型的曲库目录：
+
+```text
+asmr/
+└── RJ01234567_作品名/
+    ├── 01_track.mp3
+    ├── 01_track.lrc
+    ├── script/01_track.txt
+    ├── images/01.png
+    └── cover.jpg
 ```
+
+## 功能亮点
+
+### 曲库与播放
+
+- **自动识别项目与章节**：按曲库根目录第一级子目录归并作品，识别 RJ / VJ / BJ 等编号；作品内再按子文件夹切分章节。
+- **多格式**：音频 mp3 / flac / m4a / wav / ogg / opus / ape 等；同时支持**视频播放**（mp4 / mkv / webm 等）与作品**图片查看**（可全屏翻看）。
+- **播放列表与后台**：跨章节、跨格式统合当前作品的全部曲目；Media3 后台播放，通知栏 / 锁屏控制，点击通知回到应用。
+- **桌面歌词**：播放页外悬浮显示当前歌词，可拖动、自动贴边、双击回到应用。
+- **听感与习惯**：五段均衡 + 低音增强 / 环绕 / 响度增益（只作用于播放输出，不改源文件）；倍速、A-B 循环、睡眠定时（1 分钟～24 小时，可渐停）；日 / 周 / 月收听统计与每日目标。
+
+### 台本
+
+- **自动匹配六档**：同名 → 同编号 → 父子目录 → 同作品不同子文件夹 → 整项目共用 → 名称相似（编号不同不会误配）。
+- **多格式**：txt / md / lrc / srt / **vtt** / ass / docx / pdf；带时间轴或行首标时间的纯文本都能逐句高亮、点句跳转。
+- **阅读体验**：重新打开自动回到**上次读到的位置**；台本与插图可**同屏分栏**并拖动比例；时间轴支持单句微调、整体偏移、批量复制到其他集。
+- **手动指定**：任意曲目可手动选择台本覆盖自动匹配，随时清除回落。
+- **可选写入标签**：默认绝不改原文件；主动操作时才把歌词写进 MP3 `USLT` / FLAC `LYRICS` / M4A `©lyr`。
+
+### 在线资源与下载
+
+- **DLsite**：内置登录、已购作品同步、在线搜索与直接下载；作品名 / 社团 / 封面 / 标签 / 声优按 RJ 编号自动补全。
+- **asmr.one**：搜索免费作品，树形勾选具体文件，默认勾选推荐音频（mp3 > wav > flac 去重），保持站内目录结构落盘后自动重扫。
+- **下载队列**：暂停 / 续传 / 取消 / 重试，重启应用后接着跑；压缩包下载完可直接**原子解压入库**，重名自动另存，损坏包不留半成品。
+- **作品体检 / 台本匹配报告**：空作品、可疑小文件、跨作品重复、缺台本的逐首清单，设置主页一键进入。
+
+### 数据安全、备份与换机
+
+- **原子写入**：设置与各类记录统一临时文件 + fsync + 原子移动；损坏文件会改名为 `.corrupt` 留证，不再静默丢一整张表。
+- **备份清单（v2）**：导出的备份记录每个数据文件的大小与 SHA-256；导出前自校验、写临时文件再落盘；**DLsite 登录状态（Cookie）默认不导出**，只在确认框单独勾选才带。
+- **恢复先预览**：导入时先展示来源、目标目录、兼容性、逐文件恢复计划（合并 / 覆盖两种模式），确认后才写入；默认只补缺失数据，覆盖前自动快照，失败自动回滚；内容相同的文件跳过，重复导入幂等。
+- **一键换机**：旧手机直传新手机，逐个文件校验摘要，不一致时报错并保留新机原文件；设置类恢复失败会回滚。
+- **失效路径重定位**：作品改名或整个曲库换位置后，重新扫描时自动把历史、书签与续播进度里的旧路径换到新位置（有歧义时保持原样，不删记录）。
+
+### 界面与易用性
+
+- HyperOS 风格组件、大标题随滚动收进磨砂条、悬浮胶囊底栏；浅色 / 深色 / 跟随系统，多套配色皮肤、背景预设与自定义背景图。
+- 无障碍：图标按钮与可点击图片带读屏描述；浅色 / 深色 / 大字体（1.3x+）均有界面预览与静态门禁检查。
+- **更新引导**：首次启动引导带要点说明；**更新后会自动弹出「新功能演示教程」** 讲清新变化，也可在「设置 → 关于 → 新功能教程」重看。
+
+## 常见问题
+
+**Q：为什么一定要「所有文件访问」权限？**
+台本与封面可能是 txt / pdf / docx / 任意图片类型，只申请音频读取权限无法读取它们；权限只在首次使用曲库时引导。
+
+**Q：台本没匹配上怎么办？**
+先在「设置 → 工具 → 台本匹配报告」看看哪些作品缺台本；进入作品详情后可在具体曲目旁手动指定台本。
+
+**Q：备份会带走登录状态吗？**
+默认**不会**。导出弹窗里勾选「同时包含 DLsite 登录状态」才会带 Cookie；导入时也要单独勾选才会写回。备份文件没有加密，请妥善保管。
+
+**Q：换手机怎么办？**
+同一局域网下用「设置 → 一键换机」直接直传数据与曲库，或先导出备份文件到新手机导入，再重新选择曲库目录。
+
+**Q：桌面歌词没有显示？**
+它需要「显示在其他应用上层」权限；到「设置 → 系统兼容与权限」检查悬浮窗授权与省电策略。
+
+**Q：怎么支持作者？**
+应用免费且无广告、无付费功能。如果愿意请作者吃顿饭，可在「设置 → 其他 → 捐赠支持」内自愿扫码；捐赠不解锁任何功能。
+
+**Q：打不开 GitHub 下载怎么办？**
+可尝试在 Releases 页面换网络环境，或手机浏览器里打开同一链接；应用内更新也使用 GitHub 发布源。
+
+## 开发与构建
+
+需要 **JDK 17** 与 **Android SDK**（compileSdk / targetSdk 35，minSdk 26）。
+
+```bash
+# 单元测试（纯 JVM，不依赖设备）
+./gradlew :app:testDebugUnitTest --offline
+
+# Debug 包
+./gradlew :app:assembleDebug --offline
+```
+
+- Release 签名包需要本地的 `keystore.properties`（见 `docs/SECURITY.md` 与 `docs/RELEASE-SPEC.md`）：
+  `./gradlew :app:assembleRelease --offline -PrequireReleaseSigning=true`
+- 版本号唯一权威源是 `app/build.gradle.kts` 顶部的 `appVersionName` / `appVersionCode`，发布流程见 [docs/RELEASE-SPEC.md](docs/RELEASE-SPEC.md)。
+- 质量门禁：`python scripts/check_version.py`、`python scripts/check_ui_tokens.py`、`python scripts/check_a11y.py`、`python scripts/sync_changelog.py --check`。
+
+### 项目结构
+
+```text
 asmr-player/
-├── gradlew / gradlew.bat / gradle/wrapper/     # Gradle Wrapper（已配国内镜像）
-├── gradle/libs.versions.toml                   # 版本目录
-└── app/src/
-    ├── main/java/com/asmrplayer/
-    │   ├── core/          # 纯 Kotlin：扫描、匹配、项目分组、封面查找、解析、标签读写
-    │   ├── data/          # 设置、曲库缓存、手动指定台本、内嵌封面缓存
-    │   ├── playback/      # Media3 播放服务（含通知点击跳转）
-    │   ├── pdf/           # pdfbox-android
-    │   ├── ui/            # Compose 界面（含文件夹/台本/背景图选择器）
-    │   └── util/          # 权限、SAF 路径还原
-    └── test/java/com/asmrplayer/core/           # 76 个 JVM 单元测试
+├── app/src/main/java/com/kiite/player/
+│   ├── core/       纯 Kotlin 逻辑：扫描、台本解析/匹配、标签读写、路径重定位、教程数据、格式化
+│   ├── data/       持久化与网络：设置、各类 JSON 存储、原子写、备份/恢复、DLsite / asmr.one 客户端、更新检查
+│   ├── domain/     Controller：把 data 能力包成 StateFlow + 挂起函数
+│   ├── ui/         Compose 界面 + MainViewModel（唯一 ViewModel）与组件、主题令牌
+│   ├── playback/   Media3 ExoPlayer、MediaSessionService、A-B 循环、音效、睡眠定时、桌面歌词
+│   ├── download/   下载前台服务与通知
+│   ├── update/     应用内更新：下载（断点续传）、SHA-256 校验、拉起安装器
+│   ├── transfer/   一键换机：发现、协议与传输引擎
+│   ├── pdf/        PDFBox 抽取台本文字
+│   └── util/       SAF 路径还原、权限、相册保存
+├── app/src/test/   纯 JVM 单元测试（80+ 测试类）
+├── docs/           架构、测试、UI 规范、发布流程、性能报告与回归清单
+└── scripts/        版本/日志/UI 令牌/无障碍等检查与设备验收脚本
 ```
 
-## 构建
+### 更多文档
 
-需要 JDK 17 + Android SDK（platform 35 / build-tools 35）。
-
-```powershell
-$env:JAVA_HOME='<你的 JDK 17>'
-$env:ANDROID_HOME='<你的 Android SDK>'
-.\gradlew.bat assembleDebug        # app/build/outputs/apk/debug/com.kiite.player-2.2beta.apk
-.\gradlew.bat testDebugUnitTest     # 核心逻辑单元测试
-```
-
-## 安装
-
-1. 装 `com.kiite.player-2.2beta.apk`（需允许「安装未知来源应用」）。
-2. 首次启动要求**「所有文件访问权限」**：台本可能是任意类型的文件，只给音频权限读不到。
-3. 「曲库 → 选择文件夹」选中 ASMR 根目录，扫描后点开总项目即可播放。
-
-> 音频与台本的原始文件在你主动点「写入标签」之前不会被修改。
-
-## 匹配规则（按优先级）
-
-| 优先级 | 规则 | 例子 |
-|---|---|---|
-| 0 | 手动指定 | 用户手动挑选的台本 |
-| 1 | 同目录同名 | `01 深海.mp3` ↔ `01 深海.txt` |
-| 2 | 同目录同编号 | `01 ×××.mp3` ↔ `01 台本.txt` |
-| 3 | 父子目录 | `音频/01.mp3` ↔ `台本/01.txt` |
-| 4 | 同一总项目 | `作品/audio/01.mp3` ↔ `作品/script/01.txt` |
-| 5 | 整项目共用 | 项目里只有一份台本时归给没有强匹配的音频 |
-| 6 | 名称相似 | Dice ≥ 0.70；编号不同（01 对 02）不会误配 |
-
-## 已验证（Android 模拟器实测）
-
-- 单元测试 **76 个全部通过**：解析（含 WebVTT）、匹配（含 sibling 修复与"不误配"用例）、项目分组、
-  手动指定、封面查找，以及 MP3/FLAC/MP4 三种容器**歌词与内嵌封面的真实往返**。
-- 曲库识别：4 个项目 / 9 首音频 / 8 首匹配；`RJ111111_Separate` 的
-  `audio/01_track.mp3` 成功匹配到隔壁 `script/01_track.txt`（**本次修复的 bug**）。
-- 播放列表：同一作品的 MP3 / WAV / FLAC 三种格式被统合进一个列表并标记「有台本 / 无台本」。
-- 封面：带 `cover.png` 的项目在列表显示缩略图，播放页显示大图，迷你条显示小图。
-- 通知：`dumpsys notification` 确认存在 `contentIntent = PendingIntent ... startActivity`。
-- 皮肤：切到「深色 + 樱花 + 夜樱背景」后截图确认整屏配色与背景渐变生效。
-- SAF：点「用其他应用打开」后前台变为系统文件选择器 `com.google.android.documentsui/PickActivity`。
-
-## 版本与发布
-
-版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)，**唯一权威源**是 `app/build.gradle.kts` 顶部的两行：
-
-```kotlin
-val appVersionName = "2.5.1-beta3"   // 对外版本号，写进 APK、构建产物名与应用内「关于」页
-val appVersionCode = 51              // 整数，每次发版必须 +1，否则装不上
-```
-
-应用内显示的版本读 `BuildConfig.VERSION_NAME`，**任何地方都不要手写当前版本号**。
-完整规则见 [docs/RELEASE-SPEC.md](docs/RELEASE-SPEC.md) 与 [AGENTS.md](AGENTS.md)。
-
-构建产物自动命名为 `com.kiite.player-<版本号>.apk`，无需手动改名。
-
-**发一个新版本的流程：**
-
-1. 改上面两个变量（`appVersionName` 提升，`appVersionCode` 必 +1）
-2. 在 [CHANGELOG.md](CHANGELOG.md) 顶部加一节（预发布段落以 `**[测试版]**：` 开头）
-3. 本地验收：
-
-   ```sh
-   python scripts/check_version.py v2.5.1-beta3
-   python scripts/extract_changelog.py v2.5.1-beta3 --check
-   ```
-
-4. 提交并打标签：
-
-   ```sh
-   git commit -am "v2.5.1-beta3"
-   git tag -a v2.5.1-beta3 -m "v2.5.1-beta3"
-   git push origin main --tags
-   ```
-
-5. 推送 `v*` 标签会自动触发 [Release APK](.github/workflows/release.yml) 工作流：
-   版本一致性校验 → 单元测试 → 构建 APK → 按 Tag 自动创建 Release（Tag 含 `-` 即 Pre-release，
-   描述从 CHANGELOG 提取）。已存在的 Release 会跳过，不会覆盖。
-6. 测试版发布**不要**动 `version.json`；它只服务正式版的应用内更新通道。
-
-历史版本见 [Releases](https://github.com/YuanDayo/asmr-player/releases) 与 [CHANGELOG.md](CHANGELOG.md)。
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：模块划分与关键设计
+- [docs/TESTING.md](docs/TESTING.md)：测试分层与门禁
+- [docs/UI-SPEC.md](docs/UI-SPEC.md)：界面令牌与交互规范
+- [docs/RELEASE-SPEC.md](docs/RELEASE-SPEC.md)：版本与发布规则
+- [docs/SECURITY.md](docs/SECURITY.md)：签名证书与数据说明
+- [CHANGELOG.md](CHANGELOG.md)：完整更新日志
 
 ## 许可
 
-本项目代码可自由使用。`pdfbox-android` 遵循 Apache-2.0。
+代码以 [MIT License](LICENSE) 开源，© 2026 Lipal_Desu。`pdfbox-android` 遵循 Apache-2.0。
