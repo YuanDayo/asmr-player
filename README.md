@@ -2,13 +2,13 @@
 
 **Android ASMR 曲库播放器**：自动识别作品与台本 · 台本逐句跟读 · 在线资源直达下载 · 备份恢复与换机更稳
 
-[![最新 Release](https://img.shields.io/github/v/release/YuanDayo/asmr-player?include_prereleases&label=最新版本&color=2ea44f)](https://github.com/YuanDayo/asmr-player/releases)
+[![最新正式版](https://img.shields.io/github/v/release/YuanDayo/asmr-player?label=最新正式版&color=2ea44f)](https://github.com/YuanDayo/asmr-player/releases/latest) [![最新测试版](https://img.shields.io/github/v/release/YuanDayo/asmr-player?include_prereleases&label=最新测试版&color=fb8c00)](https://github.com/YuanDayo/asmr-player/releases)
 [![累计下载](https://img.shields.io/github/downloads/YuanDayo/asmr-player/total?label=累计下载&color=blue)](https://github.com/YuanDayo/asmr-player/releases)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84?logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7f52ff?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![License](https://img.shields.io/github/license/YuanDayo/asmr-player?label=License&color=lightgrey)](LICENSE)
 
-[**⬇ 下载最新版本**](https://github.com/YuanDayo/asmr-player/releases) ｜ [全部版本 / 历史版本](https://github.com/YuanDayo/asmr-player/releases) ｜ [更新日志](CHANGELOG.md) ｜ [常见问题](#常见问题)
+[**⬇ 下载正式版（稳定）**](https://github.com/YuanDayo/asmr-player/releases/latest) ｜ [下载测试版（Pre-release）](https://github.com/YuanDayo/asmr-player/releases) ｜ [更新日志](CHANGELOG.md) ｜ [常见问题](#常见问题)
 
 ![Kiite Player](docs/promo/banner-2.6.1.png)
 
@@ -22,14 +22,14 @@
 
 打开 [Releases 页面](https://github.com/YuanDayo/asmr-player/releases)：
 
-| 通道 | 说明 | 去哪下 |
-| --- | --- | --- |
-| **最新版（当前为测试版）** | 包含最新功能，在 Releases 页面置顶显示；新功能先以测试版（Pre-release）发布，稳定后再进正式通道 | [Releases 页面](https://github.com/YuanDayo/asmr-player/releases) 最上面一条 |
-| 正式版 | 更保守，去掉 `beta` 后缀；应用内「检查更新」对正式版用户只推正式版 | [全部 Releases](https://github.com/YuanDayo/asmr-player/releases) 里不带 `beta` 的版本 |
-| 历史版本 | 回退或对比用 | [全部 Releases](https://github.com/YuanDayo/asmr-player/releases) |
+| 通道 | 适合谁 | 说明 | 去哪下 |
+| --- | --- | --- | --- |
+| **正式版（稳定）** | 只想稳定使用、不想折腾的用户 | 不带 `beta` 后缀；应用内「检查更新」对正式版用户只推正式版 | [**下载最新正式版**](https://github.com/YuanDayo/asmr-player/releases/latest)（自动跳到最新正式 Release） |
+| 测试版（Pre-release） | 想提前体验新功能的用户 | 带 `beta` 后缀，在 [Releases 页面](https://github.com/YuanDayo/asmr-player/releases) 置顶显示；新功能先发测试版，稳定后进入正式通道 | [查看测试版](https://github.com/YuanDayo/asmr-player/releases)（点开最上面一条带 `Pre-release` 的版本） |
+| 历史版本 | 需要回退或对比 | 全部旧版本都留在 Releases 里 | [全部 Releases](https://github.com/YuanDayo/asmr-player/releases) |
 
 - 每个 Release 下都有 `com.kiite.player-<版本号>.apk` 安装包，以及 `v<版本号>-sha256.txt` 校验文件（可选核对）。
-- 文件名带 `beta` / `alpha` / `rc` 的是测试版（GitHub 上标为 *Pre-release*）；不带的是正式版。**测试版可以直接装正式版，正式版不会收到测试版推送。**
+- 文件名带 `beta` / `alpha` / `rc` 的是测试版（GitHub 上标为 *Pre-release*）；不带的是正式版。**测试版可以直接装正式版，正式版不会收到测试版推送。** 两个入口：只想稳定用就点「下载正式版」，想尝鲜就点「测试版」。
 
 **2. 安装**
 
