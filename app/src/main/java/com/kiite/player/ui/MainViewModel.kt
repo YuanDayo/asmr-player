@@ -20,6 +20,7 @@ import com.kiite.player.core.ProjectEntry
 import com.kiite.player.core.ProjectGrouper
 import com.kiite.player.core.DiagnosticReport
 import com.kiite.player.core.EncodingDiagnostics
+import com.kiite.player.core.FEATURE_TOUR_VERSION
 import com.kiite.player.core.ReadingPosition
 import com.kiite.player.core.ResourceDiagnostics
 import com.kiite.player.core.ScriptInspect
@@ -2990,8 +2991,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _settings.value = _settings.value.copy(
             onboardingSeen = true,
             onboardingVersion = ONBOARDING_GUIDE_VERSION,
+            // 首启引导已经讲过基本能力：新装用户顺手把教程记成已看，不马上再弹一份教程
+            featureTourSeen = maxOf(_settings.value.featureTourSeen, FEATURE_TOUR_VERSION),
         )
-        viewModelScope.launch { settingsStore.setOnboardingDone(ONBOARDING_GUIDE_VERSION) }
+        viewModelScope.launch {
+            settingsStore.setOnboardingDone(ONBOARDING_GUIDE_VERSION, FEATURE_TOUR_VERSION)
+        }
+    }
+
+    /** 更新后的新功能教程走完：记下已看到哪一版（独立于首启引导版本）。 */
+    fun markFeatureTourDone() {
+        _settings.value = _settings.value.copy(
+            featureTourSeen = maxOf(_settings.value.featureTourSeen, FEATURE_TOUR_VERSION),
+        )
+        viewModelScope.launch { settingsStore.setFeatureTourDone(FEATURE_TOUR_VERSION) }
     }
 
     // ---------- 缓存占用与清理 ----------
@@ -3031,6 +3044,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun consumeOnboardingReplay() {
         _onboardingReplay.value = false
+    }
+
+    /** 手动重看「新功能教程」（设置 → 关于 → 新功能教程 / 更新日志弹窗）。 */
+    private val _featureTourReplay = MutableStateFlow(false)
+    val featureTourReplay: StateFlow<Boolean> = _featureTourReplay.asStateFlow()
+
+    fun replayFeatureTour() {
+        _featureTourReplay.value = true
+    }
+
+    fun consumeFeatureTourReplay() {
+        _featureTourReplay.value = false
     }
     fun setBackgroundDim(v: Float) = viewModelScope.launch { settingsStore.setBackgroundDim(v) }
     fun setPlayerLayout(v: String) = viewModelScope.launch { settingsStore.setPlayerLayout(v) }

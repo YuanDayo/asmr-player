@@ -147,6 +147,14 @@ data class AppSettings(
      * 别在别处再造一个「已同意」布尔，两套判据一定会打架。
      */
     val onboardingVersion: Int = 0,
+    /**
+     * 更新后「新功能演示教程」看到哪一版（0 = 从未看过，也就包括所有老版本用户）。
+     *
+     * 与 `onboardingVersion` 分开记：首启引导只在安装/首次同意时走，教程则可以在每次
+     * 有重要新功能时再弹一次（见 core/featureTourTrigger）。新装用户走完首启引导时
+     * 一次写成当前版本 —— 刚看完引导不该马上再看一份教程。
+     */
+    val featureTourSeen: Int = 0,
 )
 
 private val Context.dataStore by preferencesDataStore(name = "asmr_settings")
@@ -220,6 +228,7 @@ class SettingsStore(private val context: Context) {
         val AVATAR_PATH = stringPreferencesKey("avatar_path")
         val ONBOARDING_SEEN = booleanPreferencesKey("onboarding_seen")
         val ONBOARDING_VERSION = intPreferencesKey("onboarding_version")
+        val FEATURE_TOUR_SEEN = intPreferencesKey("feature_tour_seen")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -294,6 +303,8 @@ class SettingsStore(private val context: Context) {
             onboardingSeen = p[Keys.ONBOARDING_SEEN] ?: false,
             // 老安装没有这个 key：0 = 只见过功能页那版，条款页要补一次
             onboardingVersion = p[Keys.ONBOARDING_VERSION] ?: 0,
+            // 没有这个 key 的旧安装 = 0（没看过教程）→ 升级后弹一次新功能教程
+            featureTourSeen = p[Keys.FEATURE_TOUR_SEEN] ?: 0,
         )
     }
 
@@ -432,9 +443,18 @@ class SettingsStore(private val context: Context) {
      * 一次写盘而不是两次：中间态（看过但版本还是 0）会让下一帧的判断又认为
      * 「条款页没补」，引导关掉之后立刻又弹回来。
      */
-    suspend fun setOnboardingDone(version: Int) = context.dataStore.edit {
+    suspend fun setOnboardingDone(version: Int, tourVersion: Int = 0) = context.dataStore.edit {
         it[Keys.ONBOARDING_SEEN] = true
         it[Keys.ONBOARDING_VERSION] = version
+        // 首启引导里的功能页已经讲过能力：新装用户顺手把教程记成已看，不重复打扰
+        if (tourVersion > 0) {
+            it[Keys.FEATURE_TOUR_SEEN] = maxOf(it[Keys.FEATURE_TOUR_SEEN] ?: 0, tourVersion)
+        }
+    }
+
+    /** 更新后的新功能教程走完：记下已看到哪一版（与首启引导分开记）。 */
+    suspend fun setFeatureTourDone(version: Int) = context.dataStore.edit {
+        it[Keys.FEATURE_TOUR_SEEN] = maxOf(it[Keys.FEATURE_TOUR_SEEN] ?: 0, version)
     }
 
     /**
@@ -509,5 +529,8 @@ class SettingsStore(private val context: Context) {
         // 版本跟着一起恢复：老备份没有版本 → 0，含义是「这份数据从没走过带条款的引导」，
         // 下次启动会走完整流程（见 core/onboardingTrigger）。别把 0 当成「已同意」。
         p[Keys.ONBOARDING_VERSION] = value.onboardingVersion
+        // 新功能教程：老备份里没有这个字段（解码为 0），不能因此让恢复备份的人重看教程；
+        // 取当前值与备份值的较大者。
+        p[Keys.FEATURE_TOUR_SEEN] = maxOf(p[Keys.FEATURE_TOUR_SEEN] ?: 0, value.featureTourSeen)
     }
 }

@@ -102,7 +102,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.kiite.player.AppInfo
+import com.kiite.player.core.FEATURE_TOUR_VERSION
+import com.kiite.player.core.FeatureTourTrigger
 import com.kiite.player.core.OnboardingTrigger
+import com.kiite.player.core.featureTourTrigger
 import com.kiite.player.core.onboardingTrigger
 import com.kiite.player.ui.components.ThemeGlyph
 import com.kiite.player.ui.components.InlineLoading
@@ -427,6 +430,8 @@ private fun MainScaffold(vm: MainViewModel) {
     var onboardingOpen by remember { mutableStateOf(false) }
     // 只补条款页（老用户已经看过功能页，引导内容升了一版）
     var onboardingLegalOnly by remember { mutableStateOf(false) }
+    // 更新后的「新功能演示教程」：与首启引导同一层全屏覆盖，一次看到当前教程版本
+    var featureTourOpen by remember { mutableStateOf(false) }
     // 「设置 → 关于 → 功能介绍」手动重看：和首启走同一层，只是不写盘
     val onboardingReplay by vm.onboardingReplay.collectAsStateWithLifecycle()
     LaunchedEffect(onboardingReplay) {
@@ -434,6 +439,14 @@ private fun MainScaffold(vm: MainViewModel) {
             onboardingLegalOnly = false
             onboardingOpen = true
             vm.consumeOnboardingReplay()
+        }
+    }
+    // 「设置 → 关于 → 新功能教程」与更新日志弹窗里手动打开教程：不写盘已经有版本号，照常走同一层
+    val featureTourReplay by vm.featureTourReplay.collectAsStateWithLifecycle()
+    LaunchedEffect(featureTourReplay) {
+        if (featureTourReplay) {
+            featureTourOpen = true
+            vm.consumeFeatureTourReplay()
         }
     }
     // 三档触发，判断收在 [onboardingTrigger] 里（那里有单测）：
@@ -454,6 +467,29 @@ private fun MainScaffold(vm: MainViewModel) {
             }
         }
     }
+    // 新功能教程自动触发：等首启引导与本次更新日志都处理完再弹，避免两层面板叠在一起。
+    // 判断本身在 core/featureTourTrigger（有单测）；新装用户走完引导时已把教程记成已看。
+    val changelogPending = settings.seenVersion != null && settings.seenVersion != AppInfo.VERSION_NAME
+    LaunchedEffect(
+        settings.onboardingSeen,
+        settings.onboardingVersion,
+        settings.featureTourSeen,
+        changelogPending,
+        onboardingOpen,
+        featureTourOpen,
+    ) {
+        if (!onboardingOpen && !featureTourOpen && !changelogPending &&
+            featureTourTrigger(
+                onboardingSeen = settings.onboardingSeen,
+                onboardingVersion = settings.onboardingVersion,
+                requiredOnboardingVersion = ONBOARDING_GUIDE_VERSION,
+                tourSeenVersion = settings.featureTourSeen,
+                currentTourVersion = FEATURE_TOUR_VERSION,
+            ) == FeatureTourTrigger.SHOW
+        ) {
+            featureTourOpen = true
+        }
+    }
     LaunchedEffect(settings.seenVersion, settings.onboardingSeen) {
         when {
             // 首启引导期间什么都不做：既不叠更新日志，也不记「已看过这一版」——
@@ -471,10 +507,17 @@ private fun MainScaffold(vm: MainViewModel) {
     }
     // 引导在场时不叠日志弹窗
     if (autoChangelog && !onboardingOpen) {
-        ChangelogDialog {
-            autoChangelog = false
-            vm.markVersionSeen(AppInfo.VERSION_NAME)
-        }
+        ChangelogDialog(
+            onDismiss = {
+                autoChangelog = false
+                vm.markVersionSeen(AppInfo.VERSION_NAME)
+            },
+            onShowTour = {
+                autoChangelog = false
+                vm.markVersionSeen(AppInfo.VERSION_NAME)
+                vm.replayFeatureTour()
+            },
+        )
     }
 
     // 播放页正在放视频时，用视频播放器自己的顶栏/工具条，收起 App 外壳的顶栏与底部导航
@@ -1073,6 +1116,15 @@ private fun MainScaffold(vm: MainViewModel) {
             onDone = {
                 onboardingOpen = false
                 vm.markOnboardingDone()
+            },
+        )
+    }
+    // 更新后的新功能教程：盖在最上层，走完/跳过都记下已看版本（手动重看不会改小它）
+    if (featureTourOpen && !onboardingOpen) {
+        FeatureTourScreen(
+            onDone = {
+                featureTourOpen = false
+                vm.markFeatureTourDone()
             },
         )
     }

@@ -40,9 +40,13 @@ fun readChangelog(context: android.content.Context): String = runCatching {
     context.assets.open("CHANGELOG.md").bufferedReader().use { it.readText() }
 }.getOrDefault("（没有找到更新日志）")
 
-/** 应用内更新日志。 */
+/**
+ * 应用内更新日志。
+ *
+ * [onShowTour] 不为空时多给一个「新功能教程」按钮：升级后看新日志时能顺手打开图文演示。
+ */
 @Composable
-fun ChangelogDialog(onDismiss: () -> Unit) {
+fun ChangelogDialog(onDismiss: () -> Unit, onShowTour: (() -> Unit)? = null) {
     val context = LocalContext.current
     var text by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { text = readChangelog(context) }
@@ -50,7 +54,14 @@ fun ChangelogDialog(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         tonalElevation = 0.dp,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("知道了") } },
+        confirmButton = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onShowTour != null) {
+                    TextButton(onClick = onShowTour) { Text("新功能教程") }
+                }
+                TextButton(onClick = onDismiss) { Text("知道了") }
+            }
+        },
         title = { Text("更新日志 · v" + AppInfo.VERSION_NAME) },
         text = {
             Box(

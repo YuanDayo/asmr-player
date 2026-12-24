@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -30,8 +31,8 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,17 +44,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.kiite.player.ui.components.IconTileSize
 import com.kiite.player.ui.components.PrimaryAction
 import com.kiite.player.ui.components.TextAction
 import com.kiite.player.ui.components.TintedIconTile
+import com.kiite.player.ui.theme.AsmrTheme
 import com.kiite.player.ui.theme.IconSize
 import com.kiite.player.ui.theme.Radius
 import com.kiite.player.ui.theme.Spacing
+import com.kiite.player.ui.theme.ThemeMode
 import com.kiite.player.ui.theme.TouchTarget
 import kotlinx.coroutines.launch
 
@@ -61,38 +64,69 @@ import kotlinx.coroutines.launch
  * 首启引导的控件尺寸。
  *
  * 命名常量而不是散在布局里的字面量：`scripts/check_ui_tokens.py` 拦裸 dp，
- * 而「圆点直径 8dp」这种值本来也该有个名字，否则改一处要全页搜。
+ * 而「圆点直径 8dp」「要点圆点 6dp」这种值本来也该有个名字，否则改一处要全页搜。
  */
 private val DotSize = 8.dp
 private val DotActiveWidth = 20.dp
+private val TipDotSize = 6.dp
 
-/** 引导页的文案与配图（只用现有图标，不造图）。 */
-private data class OnboardingPage(val title: String, val body: String, val icon: ImageVector)
+/**
+ * 引导页的文案与配图（只用现有图标，不造图）。
+ *
+ * 优化后每页除了标题与正文，另带 2 条「你能做什么」的要点：首启只有这一次，
+ * 只说概念（「选目录、拿资源」）用户记不住具体入口；要点把入口与结果说清楚。
+ */
+private data class OnboardingPage(
+    val title: String,
+    val body: String,
+    val tips: List<String>,
+    val icon: ImageVector,
+)
 
 private val Pages = listOf(
     OnboardingPage(
         "欢迎使用 Kiite",
-        "一个只属于你自己的 ASMR 播放器。音频放在哪、怎么分类、怎么听，全都在本机完成，不上传任何内容。",
+        "一个只属于你自己的 ASMR 播放器：音频放在哪、怎么分类、怎么听，全都在本机完成，不上传任何内容；没有广告，也没有付费功能。",
+        listOf(
+            "不需要注册账号，打开就能用",
+            "如果用得开心，设置里有自愿的捐赠入口",
+        ),
         Icons.Default.LibraryMusic,
     ),
     OnboardingPage(
         "先选一个曲库目录",
-        "在「曲库」里选一个文件夹，应用会自己认出作品、章节与台本。文件不用改名，也不用挪位置。",
+        "在「曲库」里选一个文件夹，应用会自己认出作品、章节与台本，文件不用改名，也不用挪位置。",
+        listOf(
+            "支持整个曲库搬家后重新选择目录",
+            "作品改名或换位置后，历史、书签与续播进度会自动跟上",
+        ),
         Icons.Default.FolderOpen,
     ),
     OnboardingPage(
-        "在线获取：DLsite 与 asmr.one",
-        "首页两个入口分别通往 DLsite（已购作品 / 在线搜索）与 asmr.one（免费资源站）。搜到作品后可以直接下载入库。",
-        Icons.Default.CloudDownload,
-    ),
-    OnboardingPage(
-        "台本、下载与解压",
-        "扫描到的台本会自动匹配到对应音轨，播放时跟读高亮；压缩包下载完可以直接解压入库，不用离开应用。",
+        "台本跟读，图文并排",
+        "扫描到的台本会自动匹配到对应音轨，播放时逐句高亮跟读；台本与插图还能同屏分栏显示。",
+        listOf(
+            "重新打开台本会回到上次读到的位置",
+            "时间轴有偏差时可单句微调、整体偏移或复制到其他集",
+        ),
         Icons.Default.Description,
     ),
     OnboardingPage(
-        "按你的习惯来",
-        "主题、皮肤、字号、播放速度与均衡器都在设置里。换设备时用「备份与恢复」把数据带走。",
+        "在线获取与下载",
+        "首页两个入口分别通往 DLsite（已购作品 / 在线搜索）与 asmr.one（免费资源站），搜到作品后可以直接下载入库。",
+        listOf(
+            "下载任务可暂停、续传、取消与重试，重启后仍接着跑",
+            "压缩包下载完可直接解压入库，重名文件自动另存",
+        ),
+        Icons.Default.CloudDownload,
+    ),
+    OnboardingPage(
+        "备份、换机与个性化",
+        "主题、皮肤、字号、播放速度与均衡器都在设置里；换设备时可以用「备份与恢复」或「一键换机」把数据带走。",
+        listOf(
+            "导出的备份会逐文件校验收据，导入先预览再确认",
+            "登录状态默认不进备份，需要时单独勾选；换机直传逐文件核对",
+        ),
         Icons.Default.Tune,
     ),
 )
@@ -100,7 +134,7 @@ private val Pages = listOf(
 /**
  * 首启引导的内容版本。
  *
- * 只在这个流程**结构**变了的时候 +1（加一步、删一步）。改文案、调间距不用动它 ——
+ * 只在这个流程**结构**变了的时候 +1（加一步、删一步）。改文案、加要点不用动它 ——
  * 不然每次小改都让所有人再看一遍引导。
  *
  * - 0：5 页功能说明（beta14 及更早）
@@ -123,11 +157,15 @@ const val ONBOARDING_GUIDE_VERSION = 1
  *
  * 「跳过」只跳过功能页，条款仍然要读、要勾 —— 免责声明不能靠一次误触就算同意过。
  * 想重看功能页走「设置 → 关于 → 功能介绍」（`vm.replayOnboarding()`，不写盘）。
+ * 升级后的「新功能演示教程」是另一份内容（见 [FeatureTourScreen]），两者不混用。
  */
 @Composable
 fun OnboardingScreen(onDone: () -> Unit, legalOnly: Boolean = false) {
     // 从功能页点「跳过 / 继续」都到这里；legalOnly 时一进来就是这里
     var showLegal by remember { mutableStateOf(legalOnly) }
+    // 翻页状态提到这里：从条款页点「返回」要回到刚才那一页，而不是被重置到第 1 页
+    // （之前 remember 在 if 分支里，分支一切走状态就丢了）。
+    val pager = rememberPagerState(pageCount = { Pages.size })
     if (showLegal) {
         OnboardingLegalStep(
             canGoBack = !legalOnly,
@@ -135,14 +173,13 @@ fun OnboardingScreen(onDone: () -> Unit, legalOnly: Boolean = false) {
             onAgree = onDone,
         )
     } else {
-        OnboardingFeaturePages(onFinish = { showLegal = true })
+        OnboardingFeaturePages(pager = pager, onFinish = { showLegal = true })
     }
 }
 
-/** 功能页：横向翻页 + 圆点指示器 + 「跳过 / 下一页 / 继续」。 */
+/** 功能页：横向翻页 + 进度（第 n / N 页）+ 圆点指示器 + 「上一页 / 跳过 / 下一页 / 继续」。 */
 @Composable
-private fun OnboardingFeaturePages(onFinish: () -> Unit) {
-    val pager = rememberPagerState(pageCount = { Pages.size })
+private fun OnboardingFeaturePages(pager: PagerState, onFinish: () -> Unit) {
     val scope = rememberCoroutineScope()
     val last = pager.currentPage == Pages.lastIndex
     val scheme = MaterialTheme.colorScheme
@@ -161,45 +198,26 @@ private fun OnboardingFeaturePages(onFinish: () -> Unit) {
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(Spacing.lg),
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                // 跳过 = 跳过这 5 页功能说明，接着去读条款；不是「关掉引导」
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // 比只靠圆点更容易看出「一共几页、现在第几页」；大字体下给圆点减负
+                Text(
+                    "第 " + (pager.currentPage + 1) + " / " + Pages.size + " 页",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = scheme.onSurfaceVariant,
+                )
+                // 跳过 = 跳过这几页功能说明，接着去读条款；不是「关掉引导」
                 TextAction(
                     text = "跳过",
                     onClick = onFinish,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = scheme.onSurfaceVariant,
                 )
             }
             HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { index ->
-                val page = Pages[index]
-                Column(
-                    Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    // 底块与设置分组行、空态共用同一个组件：尺寸/圆角在这里指定，
-                    // 浓度统一走 AccentFill.tile（以前这里是硬写的 0.12f）
-                    TintedIconTile(
-                        icon = page.icon,
-                        size = IconTileSize.lg,
-                        iconSize = IconSize.hero,
-                        corner = Radius.xxl,
-                        tint = scheme.primary,
-                    )
-                    Spacer(Modifier.height(Spacing.xl))
-                    Text(
-                        page.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(Spacing.sm))
-                    Text(
-                        page.body,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+                OnboardingPageContent(Pages[index])
             }
             Row(
                 Modifier.fillMaxWidth().padding(vertical = Spacing.lg),
@@ -217,17 +235,95 @@ private fun OnboardingFeaturePages(onFinish: () -> Unit) {
                     )
                 }
             }
-            PrimaryAction(
-                text = if (last) "继续" else "下一页",
-                onClick = {
-                    if (last) {
-                        onFinish()
-                    } else {
-                        scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (pager.currentPage > 0) {
+                    TextAction(
+                        text = "上一页",
+                        onClick = {
+                            scope.launch { pager.animateScrollToPage(pager.currentPage - 1) }
+                        },
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+                PrimaryAction(
+                    text = if (last) "继续" else "下一页",
+                    onClick = {
+                        if (last) {
+                            onFinish()
+                        } else {
+                            scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
+                        }
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = TouchTarget.row),
+                )
+            }
+        }
+    }
+}
+
+/** 功能页单页内容：图标底块 + 标题 + 正文 + 要点列表；整页可滚动，大字体不溢出。 */
+@Composable
+private fun OnboardingPageContent(page: OnboardingPage) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = Spacing.md),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        // 底块与设置分组行、空态共用同一个组件：尺寸/圆角在这里指定，
+        // 浓度统一走 AccentFill.tile（以前这里是硬写的 0.12f）
+        TintedIconTile(
+            icon = page.icon,
+            size = IconTileSize.lg,
+            iconSize = IconSize.hero,
+            corner = Radius.xxl,
+            tint = scheme.primary,
+        )
+        Spacer(Modifier.height(Spacing.xl))
+        Text(
+            page.title,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(Spacing.sm))
+        Text(
+            page.body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        if (page.tips.isNotEmpty()) {
+            Spacer(Modifier.height(Spacing.lg))
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                page.tips.forEach { tip ->
+                    Row(verticalAlignment = Alignment.Top) {
+                        Box(
+                            Modifier
+                                .padding(top = Spacing.xs)
+                                .size(TipDotSize)
+                                .clip(CircleShape)
+                                .background(scheme.primary),
+                        )
+                        Spacer(Modifier.width(Spacing.sm))
+                        Text(
+                            tip,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurface,
+                        )
                     }
-                },
-                modifier = Modifier.fillMaxWidth().heightIn(min = TouchTarget.row),
-            )
+                }
+            }
         }
     }
 }
@@ -323,4 +419,37 @@ private fun LegalSection(title: String, textRes: Int) {
     Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(Spacing.xs))
     LegalTextPage(textRes)
+}
+
+// ---------------- 预览 ----------------
+
+@Composable
+private fun OnboardingPreviewFrame(content: @Composable () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.background) {
+        Box(Modifier.padding(Spacing.lg)) { content() }
+    }
+}
+
+@Preview(name = "首启引导 · 浅色", showBackground = true, backgroundColor = 0xFFFDFBF7, widthDp = 360, heightDp = 640)
+@Composable
+private fun OnboardingPagePreviewLight() {
+    AsmrTheme(themeMode = ThemeMode.LIGHT) {
+        OnboardingPreviewFrame { OnboardingPageContent(Pages.first()) }
+    }
+}
+
+@Preview(name = "首启引导 · 深色", showBackground = true, backgroundColor = 0xFF101418, widthDp = 360, heightDp = 640)
+@Composable
+private fun OnboardingPagePreviewDark() {
+    AsmrTheme(themeMode = ThemeMode.DARK) {
+        OnboardingPreviewFrame { OnboardingPageContent(Pages[2]) }
+    }
+}
+
+@Preview(name = "首启引导 · 大字体", showBackground = true, backgroundColor = 0xFFFDFBF7, widthDp = 360, heightDp = 760, fontScale = 1.3f)
+@Composable
+private fun OnboardingPagePreviewLarge() {
+    AsmrTheme(themeMode = ThemeMode.LIGHT) {
+        OnboardingPreviewFrame { OnboardingPageContent(Pages.last()) }
+    }
 }
