@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -63,58 +62,65 @@ fun BackupExportConfirmDialog(
     var understood by remember { mutableStateOf(false) }
     var includeCredentials by remember { mutableStateOf(false) }
     AppDialog(onDismissRequest = onDismiss, title = "导出备份文件？") {
-        Text(
-            "文件包含当前设置、头像、已购清单、作品清单，以及播放历史、书签、续播进度、台本校准、标签与作品元数据等本地数据。",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Spacer(Modifier.height(Spacing.md))
-        Row(
+        // 正文可滚动：大字体下说明与两项勾选会超过弹窗高度，不能让确认按钮滚出屏幕。
+        Column(
             Modifier
-                .fillMaxWidth()
-                .toggleable(
-                    value = includeCredentials,
-                    role = Role.Checkbox,
-                    onValueChange = { includeCredentials = it },
-                ),
-            verticalAlignment = Alignment.Top,
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
         ) {
-            Checkbox(checked = includeCredentials, onCheckedChange = null)
-            Spacer(Modifier.width(Spacing.xs))
-            Column {
-                Text("同时包含 DLsite 登录状态（Cookie）", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "默认不导出。勾选后文件会带上登录凭证；文件没有加密，任何拿到它的人都能读到。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Text(
+                "文件包含当前设置、头像、已购清单、作品清单，以及播放历史、书签、续播进度、台本校准、标签与作品元数据等本地数据。",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(Spacing.md))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = includeCredentials,
+                        role = Role.Checkbox,
+                        onValueChange = { includeCredentials = it },
+                    ),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Checkbox(checked = includeCredentials, onCheckedChange = null)
+                Spacer(Modifier.width(Spacing.xs))
+                Column {
+                    Text("同时包含 DLsite 登录状态（Cookie）", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "默认不导出。勾选后文件会带上登录凭证；文件没有加密，任何拿到它的人都能读到。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.height(Spacing.sm))
+            Text(
+                if (includeCredentials) {
+                    "将包含登录凭证：请当密码一样保管，只保存在可信的位置。"
+                } else {
+                    "不会包含登录凭证；备份文件仍建议妥善保管。"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (includeCredentials) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(Spacing.md))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = understood,
+                        role = Role.Checkbox,
+                        onValueChange = { understood = it },
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = understood, onCheckedChange = null)
+                Spacer(Modifier.width(Spacing.xs))
+                Text("我了解备份文件的内容与保管要求", style = MaterialTheme.typography.bodySmall)
             }
         }
         Spacer(Modifier.height(Spacing.sm))
-        Text(
-            if (includeCredentials) {
-                "将包含登录凭证：请当密码一样保管，只保存在可信的位置。"
-            } else {
-                "不会包含登录凭证；备份文件仍建议妥善保管。"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = if (includeCredentials) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(Spacing.md))
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .toggleable(
-                    value = understood,
-                    role = Role.Checkbox,
-                    onValueChange = { understood = it },
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Checkbox(checked = understood, onCheckedChange = null)
-            Spacer(Modifier.width(Spacing.xs))
-            Text("我了解备份文件的内容与保管要求", style = MaterialTheme.typography.bodySmall)
-        }
-        Spacer(Modifier.height(Spacing.md))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextAction(
                 text = "取消",
@@ -161,15 +167,40 @@ internal fun BackupImportDialog(
     var mode by remember(preview) { mutableStateOf(RestoreMode.MERGE) }
     var restoreCredentials by remember(preview) { mutableStateOf(false) }
     AppDialog(onDismissRequest = onDismiss, title = "恢复备份") {
-        BackupImportContent(
-            preview = preview,
-            mode = mode,
-            restoreCredentials = restoreCredentials,
-            onModeChange = { mode = it },
-            onCredentialsChange = { restoreCredentials = it },
+        // 真机 1080×2400 上 7 个数据文件的预览正文超过弹窗高度（窗口高 710dp），
+        // 之前正文不可滚动、底部按钮被挤到屏幕外只剩 9px —— 这里正文吃剩余高度可滚动，
+        // 按钮固定在底部始终可点。
+        Column(
+            Modifier
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            BackupImportContent(
+                preview = preview,
+                mode = mode,
+                restoreCredentials = restoreCredentials,
+                onModeChange = { mode = it },
+                onCredentialsChange = { restoreCredentials = it },
+            )
+        }
+        Spacer(Modifier.height(Spacing.sm))
+        BackupImportActions(
+            compatible = preview.validation.compatible,
             onDismiss = onDismiss,
             onConfirm = { onConfirm(mode, restoreCredentials) },
         )
+    }
+}
+
+@Composable
+private fun BackupImportActions(
+    compatible: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextAction(text = "取消", onClick = onDismiss, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextAction(text = "开始恢复", onClick = onConfirm, enabled = compatible)
     }
 }
 
@@ -180,8 +211,6 @@ private fun BackupImportContent(
     restoreCredentials: Boolean,
     onModeChange: (RestoreMode) -> Unit,
     onCredentialsChange: (Boolean) -> Unit,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
 ) {
     val validation = preview.validation
     val plan = if (mode == RestoreMode.MERGE) preview.mergePlan else preview.replacePlan
@@ -251,12 +280,7 @@ private fun BackupImportContent(
             fontWeight = FontWeight.SemiBold,
         )
         Spacer(Modifier.height(Spacing.xs))
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = Containers.scrollMaxHeight)
-                .verticalScroll(rememberScrollState()),
-        ) {
+        Column(Modifier.fillMaxWidth()) {
             plan.files.forEach { item ->
                 RestoreFileRow(item)
             }
@@ -322,15 +346,6 @@ private fun BackupImportContent(
         style = MaterialTheme.typography.bodySmall,
         color = scheme.onSurfaceVariant,
     )
-    Spacer(Modifier.height(Spacing.md))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        TextAction(text = "取消", onClick = onDismiss, color = scheme.onSurfaceVariant)
-        TextAction(
-            text = "开始恢复",
-            onClick = onConfirm,
-            enabled = validation.compatible,
-        )
-    }
 }
 
 @Composable
@@ -513,9 +528,8 @@ private fun BackupImportPreviewLight() {
                 restoreCredentials = false,
                 onModeChange = {},
                 onCredentialsChange = {},
-                onDismiss = {},
-                onConfirm = {},
             )
+            BackupImportActions(compatible = true, onDismiss = {}, onConfirm = {})
         }
     }
 }
@@ -531,9 +545,8 @@ private fun BackupImportPreviewDark() {
                 restoreCredentials = true,
                 onModeChange = {},
                 onCredentialsChange = {},
-                onDismiss = {},
-                onConfirm = {},
             )
+            BackupImportActions(compatible = true, onDismiss = {}, onConfirm = {})
         }
     }
 }
@@ -549,9 +562,8 @@ private fun BackupImportPreviewLarge() {
                 restoreCredentials = false,
                 onModeChange = {},
                 onCredentialsChange = {},
-                onDismiss = {},
-                onConfirm = {},
             )
+            BackupImportActions(compatible = true, onDismiss = {}, onConfirm = {})
         }
     }
 }
