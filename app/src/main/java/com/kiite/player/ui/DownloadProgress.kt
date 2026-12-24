@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kiite.player.domain.AsmrOneController
+import com.kiite.player.ui.theme.Radius
 
 /**
  * DownloadProgress 独有的控件尺寸。
@@ -46,7 +47,7 @@ fun DownloadProgressBar(
     bar: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary,
 ) {
     val p = progress.coerceIn(0f, 1f)
-    val shape = RoundedCornerShape(height)
+    val shape = asmrShape(Radius.pill)
     BoxWithConstraints(
         modifier
             .fillMaxWidth()

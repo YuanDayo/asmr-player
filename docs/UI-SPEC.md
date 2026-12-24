@@ -325,6 +325,41 @@ MiniPlayer（全局唯一，AppRoot 里的悬浮底栏）
   —— 只把状态切过去却没有绘制位置，用户看到的是「按钮没反应」（2.5.3 踩过）。
   同理，新加的任何面板别默认「只在大封面档存在」。
 
+### 5.1 悬浮层与遮挡纪律（2026-12 重构，硬规则）
+
+顶栏与底部导航胶囊都是**浮在内容之上**的层，页面必须让出它们占的高度；这正是参考截图里
+「底部玻璃胶囊压住正文」事故的根因。规则如下：
+
+1. **统一骨架消费 inset，页面不手写固定 bottom dp**
+   - 二级页（设置子页 / 关于 / 开源许可 / 法律 / 更新日志）统一走
+     `SubPageScaffold(title, onBack, scrollState = …)`：顶部 `LocalTopBarMetrics.current.total`、
+     底部 `LocalBottomBarInset.current + Spacing.md`，并内置 `BackHandler` 与 `TrackScroll`。
+     有吸底主按钮的页面用 `extraBottom` 声明额外高度（如下载管理的「解压并入库」条），
+     不得再自己 `padding(bottom = 72.dp)`。
+   - 一级 Tab 页整页滚动走 `KiitePageScaffold(scrollState = …)`：顶部只让 `safeTop`
+     （大标题跟着内容滚走），底部消费 `LocalBottomBarInset`。列表型一级页走各自的
+     `contentPadding`，数值仍来自同一组令牌。
+2. **阅读型二级页不挂底部功能胶囊**：关于、开源许可、法律页只避让全局导航胶囊，
+   不另加工具条；静止时内容与胶囊之间至少留 `Spacing.barClearance` 净距。
+3. **零遮挡可自动断言**：`scripts/check_overlap.py` 解析 `uiautomator dump`，用胶囊的
+   `resource-id="kiite_nav_capsule"`（`FloatingNavBar` 通过 `testTagsAsResourceId` 暴露）
+   取 bounds，断言应用所有可见正文/可点节点不与胶囊相交、底边 ≤ 胶囊顶边 − 净距、
+   不落在胶囊下方。页面本就不显示底栏时（播放页展开态、整屏 WebView 二级页）传
+   `--allow-no-capsule`。
+4. **alpha 归零即离组合**：悬浮层隐藏必须退出组合（`AnimatedVisibility` 退场结束即移除，
+   或绘制前 `alpha ≤ 0.05` 直接返回）。删除/隐藏后的层不能留在原地吃点击，也不能继续
+   出现在 uiautomator / TalkBack 语义树里。隐藏时**测量高度不得跟着归零** ——
+   `LocalBottomBarInset` 只在迷你条显隐翻转时变一次，不跟动画逐帧变。
+5. **进出场不裁切尺寸**：悬浮条只做短时长 alpha + 少量沉降位移（`fadeIn/out` +
+   `slideIn/outVertically` 小幅位移），不用 `expand/shrinkVertically` 裁切阴影。
+6. **门禁**：
+   - `python scripts/check_ui_tokens.py`：未收口按钮（`Button` / `TextButton` /
+     `OutlinedButton` / `FilledButton` / `ElevatedButton`）与裸圆角形状
+     （`RoundedCornerShape` / `SmoothRoundedCornerShape`）计入 `legacy` 基线，新增即失败；
+     三件套实现 `ActionButton.kt` 与形状实现 `AsmrCard.kt` 豁免。基线只许下降。
+   - `python scripts/check_overlap.py --selftest`：解析器自测，无设备也能跑。
+   - `python scripts/check_a11y.py`：图标按钮描述与语义合并检查（沿用）。
+
 ---
 
 ## 6. 落地状态与待办

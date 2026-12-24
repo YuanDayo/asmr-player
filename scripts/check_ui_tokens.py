@@ -14,6 +14,14 @@
 3. 裸 `tween(...)` / `spring(...)` —— 时长与曲线必须走 `Motion.*`，
    转场组合走 `MotionTransitions.kt` 的具名函数。
    例外：`ui/theme/` 下定义 spec 的文件不计。
+4. **未收口的按钮与圆角**（2026-12 重构新增，对应 docs/UI-SPEC.md「悬浮层与遮挡纪律」）：
+   - `Button(` / `TextButton(` / `OutlinedButton(` / `FilledButton(` / `ElevatedButton(` ——
+     页面层只允许三种语义按钮 `PrimaryAction` / `SecondaryAction` / `TextAction`
+     （`components/ActionButton.kt`）；该文件本身是唯一实现，豁免。
+   - `RoundedCornerShape(` / `SmoothRoundedCornerShape(` —— 页面圆角只能走
+     `asmrShape(Radius.*)`；只允许 `ui/theme/` 与 `ui/AsmrCard.kt`（形状实现处）。
+   这两类同样计入基线（`legacy`），新增会被拦下，改造后下降的数值可用
+   `--write-baseline` 锁定。
 
 用法：
 
@@ -68,6 +76,15 @@ MISUSE_RES = [
 # `\b` 保证 `between(` 不会被误判（"between" 里的 tween 前面是字母，没有词边界）。
 MOTION_RE = re.compile(r"\btween\s*[<(]|\bspring\s*[<(]")
 
+# 未收口的旧控件：页面层不许再新增 Material 按钮与裸圆角形状。
+# `\b` 保证 `IconButton(` / `TextButton` 的定义文件里的同类名不会误伤（`IconButton` 前是字母，没有词边界）。
+LEGACY_BUTTON_RE = re.compile(r"\b(?:TextButton|Button|OutlinedButton|FilledButton|ElevatedButton)\s*\(")
+LEGACY_SHAPE_RE = re.compile(r"\b(?:RoundedCornerShape|SmoothRoundedCornerShape)\s*\(")
+
+# 唯一实现处豁免：三件套按钮封装了 TextButton、asmrShape 内部用 RoundedCornerShape。
+LEGACY_BUTTON_ALLOWED = ("app/src/main/java/com/kiite/player/ui/components/ActionButton.kt",)
+LEGACY_SHAPE_ALLOWED = ("app/src/main/java/com/kiite/player/ui/AsmrCard.kt",)
+
 
 def rel(path: Path) -> str:
     return path.relative_to(ROOT).as_posix()
@@ -97,7 +114,10 @@ def scan() -> tuple[dict[str, dict[str, int]], list[str], list[str]]:
             continue
         colors = 0
         dps = 0
+        legacy = 0
         text = strip_literals(path.read_text(encoding="utf-8"))
+        count_legacy_btn = name not in LEGACY_BUTTON_ALLOWED
+        count_legacy_shape = name not in LEGACY_SHAPE_ALLOWED
         for i, line in enumerate(text.splitlines(), 1):
             code = line.split("//")[0]
             colors += len(COLOR_RE.findall(code))
@@ -106,11 +126,15 @@ def scan() -> tuple[dict[str, dict[str, int]], list[str], list[str]]:
                     misuses.append(f"  {name}:{i} {why} —— {line.strip()[:70]}")
             if MOTION_RE.search(code):
                 motion_hits.append(f"  {name}:{i} 裸 tween/spring —— {line.strip()[:70]}")
+            if count_legacy_btn:
+                legacy += len(LEGACY_BUTTON_RE.findall(code))
+            if count_legacy_shape:
+                legacy += len(LEGACY_SHAPE_RE.findall(code))
             if DECL_RE.match(code):
                 continue      # 具名常量，放行
             dps += sum(1 for n in DP_RE.findall(code) if int(n) > 1)
-        if colors or dps:
-            result[name] = {"color": colors, "dp": dps}
+        if colors or dps or legacy:
+            result[name] = {"color": colors, "dp": dps, "legacy": legacy}
     return result, misuses, motion_hits
 
 
@@ -136,9 +160,13 @@ def main() -> int:
             json.dumps(current, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
-        total_c = sum(v["color"] for v in current.values())
-        total_d = sum(v["dp"] for v in current.values())
-        print(f"已写入基线：{rel(BASELINE)}（{len(current)} 个文件，颜色 {total_c} 处，裸 dp {total_d} 处）")
+        total_c = sum(v.get("color", 0) for v in current.values())
+        total_d = sum(v.get("dp", 0) for v in current.values())
+        total_l = sum(v.get("legacy", 0) for v in current.values())
+        print(
+            f"已写入基线：{rel(BASELINE)}（{len(current)} 个文件，"
+            f"颜色 {total_c} 处，裸 dp {total_d} 处，未收口按钮/圆角 {total_l} 处）"
+        )
         return 0
 
     baseline = load_baseline()
@@ -147,11 +175,11 @@ def main() -> int:
 
     regressions: list[str] = []
     for name, counts in sorted(current.items()):
-        old = (baseline or {}).get(name, {"color": 0, "dp": 0})
-        for kind, label in (("color", "硬编码颜色"), ("dp", "裸 dp")):
-            delta = counts[kind] - old.get(kind, 0)
+        old = (baseline or {}).get(name, {"color": 0, "dp": 0, "legacy": 0})
+        for kind, label in (("color", "硬编码颜色"), ("dp", "裸 dp"), ("legacy", "未收口按钮/圆角")):
+            delta = counts.get(kind, 0) - old.get(kind, 0)
             if delta > 0:
-                regressions.append(f"  {name}: {label} +{delta}（现 {counts[kind]}）")
+                regressions.append(f"  {name}: {label} +{delta}（现 {counts.get(kind, 0)}）")
 
     if misuses:
         print("× 令牌跨家族误用（能编译但语义错）：")
@@ -170,15 +198,23 @@ def main() -> int:
         print("\n改造完成后可用 --write-baseline 更新基线。")
         return 1
 
-    total_c = sum(v["color"] for v in current.values())
-    total_d = sum(v["dp"] for v in current.values())
+    total_c = sum(v.get("color", 0) for v in current.values())
+    total_d = sum(v.get("dp", 0) for v in current.values())
+    total_l = sum(v.get("legacy", 0) for v in current.values())
     improved = 0
     if baseline:
         for name, counts in current.items():
             old = baseline.get(name)
-            if old and (counts["color"] < old.get("color", 0) or counts["dp"] < old.get("dp", 0)):
+            if old and (
+                counts.get("color", 0) < old.get("color", 0)
+                or counts.get("dp", 0) < old.get("dp", 0)
+                or counts.get("legacy", 0) < old.get("legacy", 0)
+            ):
                 improved += 1
-    print(f"✓ UI 令牌检查通过：{len(current)} 个 UI 文件，颜色 {total_c} 处、裸 dp {total_d} 处（≤ 基线）")
+    print(
+        f"✓ UI 令牌检查通过：{len(current)} 个 UI 文件，颜色 {total_c} 处、裸 dp {total_d} 处、"
+        f"未收口按钮/圆角 {total_l} 处（≤ 基线）"
+    )
     if improved:
         print(f"  有 {improved} 个文件比基线更干净了，可以重新生成基线锁定成果。")
     return 0

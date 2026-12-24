@@ -17,7 +17,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -49,8 +48,6 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -63,7 +60,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -92,6 +88,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -111,6 +109,7 @@ import com.kiite.player.ui.components.ThemeGlyph
 import com.kiite.player.ui.components.InlineLoading
 import com.kiite.player.ui.components.PrimaryAction
 import com.kiite.player.ui.components.SecondaryAction
+import com.kiite.player.ui.components.TextAction
 import com.kiite.player.ui.theme.ControlSize
 import com.kiite.player.ui.theme.Elevation
 import com.kiite.player.ui.theme.concentricRadius
@@ -773,7 +772,7 @@ private fun MainScaffold(vm: MainViewModel) {
                                     )
                                 }
                                 Spacer(Modifier.height(Spacing.gap10))
-                                TextButton(onClick = { vm.cancelScan() }) { Text("取消扫描") }
+                                TextAction(text = "取消扫描", onClick = { vm.cancelScan() })
                             }
                         }
                     }
@@ -940,24 +939,30 @@ private fun MainScaffold(vm: MainViewModel) {
                 // 导航胶囊只淡出、不拆掉：拖拽上滑那一段整条栏要留在组合里（手势还挂在
                 // 迷你条上），而胶囊一旦退出布局，上面那颗迷你条会当场往下跳一格 ——
                 // 播放页那边记的「条的矩形」是跳之前的，卡片就从错位的地方长出来。
-                val pillAlpha = androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (!playerOpen && !libraryOverlay) 1f else 0f,
-                    animationSpec = Motion.standard(Motion.FLASH),
-                    label = "navPillAlpha",
-                )
-                Box(
-                    Modifier
-                        .onSizeChanged { navBarPx = it.height }
-                        .graphicsLayer { alpha = pillAlpha.value },
+                // 导航胶囊：隐藏时**必须离开组合**（alpha 归零即离组合）。
+                // 以前用 graphicsLayer { alpha } 把它留在原地：播放页展开时它虽然看不见，
+                // 却仍占着底部、仍能接收点击（uiautomator / TalkBack 也能查到这三个节点）。
+                // 这里改成 AnimatedVisibility：只做 alpha + 少量下沉（不裁切尺寸），退场结束自动移除。
+                // 高度只记非零值：退场被移除时高度归 0，不能把 LocalBottomBarInset 拖着小一截。
+                AnimatedVisibility(
+                    visible = !playerOpen && !libraryOverlay,
+                    enter = fadeIn(Motion.enter(Motion.SHORT)) +
+                        slideInVertically(Motion.enter(Motion.SHORT)) { it / 8 },
+                    exit = fadeOut(Motion.exit(Motion.FLASH)) +
+                        slideOutVertically(Motion.exit(Motion.SHORT)) { it / 8 },
                 ) {
-                    FloatingNavBar(
-                        tab = tab,
-                        onSelect = { slot ->
-                            val page = pageOf(slot)
-                            // 点已选中的标签不切页，改为「回到该页顶部」
-                            if (page == tab) tabReselect++ else tab = page
-                        },
-                    )
+                    Box(
+                        Modifier.onSizeChanged { if (it.height > 0) navBarPx = it.height },
+                    ) {
+                        FloatingNavBar(
+                            tab = tab,
+                            onSelect = { slot ->
+                                val page = pageOf(slot)
+                                // 点已选中的标签不切页，改为「回到该页顶部」
+                                if (page == tab) tabReselect++ else tab = page
+                            },
+                        )
+                    }
                 }
             }
             }
@@ -1101,9 +1106,7 @@ private fun MainScaffold(vm: MainViewModel) {
                 color = MaterialTheme.colorScheme.onSurface,
             )
             data.visuals.actionLabel?.let { action ->
-                TextButton(onClick = { data.performAction() }) {
-                    Text(action, color = MaterialTheme.colorScheme.primary)
-                }
+                TextAction(text = action, onClick = { data.performAction() })
             }
         }
     }
@@ -1319,6 +1322,7 @@ private fun pageOf(slot: Int): Int = when (slot) {
     else -> TAB_HOME
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun FloatingNavBar(tab: Int, onSelect: (Int) -> Unit) {
     val scheme = MaterialTheme.colorScheme
@@ -1335,6 +1339,12 @@ private fun FloatingNavBar(tab: Int, onSelect: (Int) -> Unit) {
         Modifier
             .fillMaxWidth()
             .height(RootDim.height54)
+            // 给 uiautomator 一个稳定的资源 id：`scripts/check_overlap.py` 靠它取胶囊 bounds，
+            // 断言静止时正文节点不与胶囊相交（遮挡门禁）。
+            .semantics {
+                testTagsAsResourceId = true
+                testTag = "kiite_nav_capsule"
+            }
             .shadow(Elevation.floating, shape)
             .clip(shape)
             .background(asmrBarColor())

@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -92,8 +91,10 @@ import com.kiite.player.ui.components.AsmrSlider
 import com.kiite.player.ui.components.AudioFxControls
 import com.kiite.player.ui.components.AsmrSwitch
 import com.kiite.player.ui.components.EmptyState
+import com.kiite.player.ui.components.KiitePageScaffold
 import com.kiite.player.ui.components.PrimaryAction
 import com.kiite.player.ui.components.SecondaryAction
+import com.kiite.player.ui.components.SubPageScaffold
 import com.kiite.player.ui.components.TextAction
 import com.kiite.player.ui.components.TintedIconTile
 import com.kiite.player.ui.components.ThemeGlyph
@@ -300,7 +301,6 @@ private fun SettingsHome(vm: MainViewModel, settings: AppSettings, onOpen: (Sett
     LaunchedEffect(Unit) { vm.refreshCacheSize() }
 
     val settingsScroll = rememberScrollState()
-    TrackScroll(settingsScroll)
     // 顶栏不再是固定条：往上滑时它才淡入成磨砂条，这里把滚动进度报上去
     com.kiite.player.ui.theme.TrackTopBar(settingsScroll)
     // 在设置主页时重复点「设置」标签 → 滚回顶部
@@ -308,18 +308,8 @@ private fun SettingsHome(vm: MainViewModel, settings: AppSettings, onOpen: (Sett
     LaunchedEffect(tabReselect) {
         if (tabReselect > 0) settingsScroll.animateScrollTo(0)
     }
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(settingsScroll)
-            // 设置页没有固定的头部，整页就是滚动内容。和曲库一样只让出状态栏：
-            // 大标题落在「顶栏那一条」里（顶栏停在顶部时是透明的），往下滚内容再穿过磨砂条。
-            // 让出整条栏高会在大标题上方多出一条空带，看着像漏了一格。
-            .padding(
-                top = LocalTopBarMetrics.current.safeTop,
-                bottom = LocalBottomBarInset.current,
-            ),
-    ) {
+    // 一级页骨架：整页滚动 + 顶部只让 safeTop + 底部消费 LocalBottomBarInset（不再手写 padding）
+    KiitePageScaffold(scrollState = settingsScroll) {
         // 大标题：跟着内容一起滚走，替代以前那条固定的「设置」（参考 HyperOS 的大标题）
         androidx.compose.material3.Text(
             "设置",
@@ -505,13 +495,13 @@ private fun SettingsHome(vm: MainViewModel, settings: AppSettings, onOpen: (Sett
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextAction(text = "清理", onClick = {
                     showClearCache = false
                     vm.clearCache()
-                }) { Text("清理") }
+                })
             },
             dismissButton = {
-                TextButton(onClick = { showClearCache = false }) { Text("取消") }
+                TextAction(text = "取消", onClick = { showClearCache = false })
             },
         )
     }
@@ -649,7 +639,6 @@ private fun SettingsSubPage(
     onLogin: () -> Unit,
     onBack: () -> Unit,
 ) {
-    androidx.activity.compose.BackHandler(enabled = true) { onBack() }
     var showPicker by remember { mutableStateOf(false) }
     val backgroundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -667,31 +656,17 @@ private fun SettingsSubPage(
     }
 
     val pageScroll = rememberScrollState()
-    TrackScroll(pageScroll)
     val isDownloads = page == SettingsPage.DOWNLOADS
     Box(Modifier.fillMaxSize()) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(pageScroll).padding(Spacing.md)
-            .padding(
-                top = LocalTopBarMetrics.current.total,
-                // 下载管理底部有吸底主按钮：滚动区多让出一条按钮 + 呼吸的高度，最后一项不被压住
-                bottom = LocalBottomBarInset.current + if (isDownloads) SettingsDim.downloadBarClearance else SettingsDim.none,
-            ),
+    // 统一二级页骨架：返回 + 标题 + safeDrawing + 顶栏/底栏悬浮层占位都在这里，
+    // 页面不再手写 top/bottom padding（下载管理的吸底主按钮用 extraBottom 追加高度）。
+    SubPageScaffold(
+        title = page.label,
+        onBack = onBack,
+        scrollState = pageScroll,
+        backDescription = "返回设置",
+        extraBottom = if (isDownloads) SettingsDim.downloadBarClearance else SettingsDim.none,
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "返回设置") }
-            Column(Modifier.weight(1f)) {
-                // 只留中文页名：之前标题下那行全大写英文（SCRIPT / BACKUP / TRANSFER…）
-                // 是纯装饰噪音，还会把标题行撑高、和首页的中文大标题不是一套。
-                Text(
-                    page.label,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
-        Spacer(Modifier.height(Spacing.itemGap))
-
         when (page) {
             SettingsPage.PROFILE -> ProfilePage(vm, settings, onLogin)
             SettingsPage.APPEARANCE -> AppearancePage(vm, settings, backgroundPicker)
@@ -708,7 +683,6 @@ private fun SettingsSubPage(
             SettingsPage.TERMS -> LegalPageWithStatus(settings, com.kiite.player.R.string.terms_of_use)
             SettingsPage.DISCLAIMER -> LegalPageWithStatus(settings, com.kiite.player.R.string.disclaimer)
         }
-        Spacer(Modifier.height(Spacing.xl))
     }
     if (isDownloads) {
         // 主按钮吸底但停在迷你播放器 / 胶囊底栏 / 系统手势区之上
@@ -937,7 +911,7 @@ private fun DownloadsPage(vm: MainViewModel, settings: AppSettings) {
         Box(
             Modifier
                 .size(Spacing.itemGap)
-                .clip(RoundedCornerShape(Radius.xxs))
+                .clip(asmrShape(Radius.xxs))
                 .background(
                     if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                 ),
@@ -1113,14 +1087,14 @@ private fun DownloadTaskRow(
                 Modifier
                     .fillMaxWidth()
                     .height(Stroke.thin)
-                    .clip(RoundedCornerShape(Radius.xs))
+                    .clip(asmrShape(Radius.xs))
                     .background(scheme.surfaceVariant),
             ) {
                 Box(
                     Modifier
                         .fillMaxWidth(task.progress.coerceIn(0f, 1f))
                         .height(Stroke.thin)
-                        .clip(RoundedCornerShape(Radius.xs))
+                        .clip(asmrShape(Radius.xs))
                         .background(if (task.status == com.kiite.player.core.DownloadTaskStatus.PAUSED) scheme.outline else scheme.primary),
                 )
             }
@@ -1311,14 +1285,14 @@ private fun DownloadTaskBlock(
             Modifier
                 .fillMaxWidth()
                 .height(SettingsDim.thinBar)
-                .clip(RoundedCornerShape(Radius.xs))
+                .clip(asmrShape(Radius.xs))
                 .background(scheme.surfaceVariant),
         ) {
             Box(
                 Modifier
                     .fillMaxWidth(progress.coerceIn(0f, 1f))
                     .height(SettingsDim.thinBar)
-                    .clip(RoundedCornerShape(Radius.xs))
+                    .clip(asmrShape(Radius.xs))
                     .background(if (failed) scheme.error else scheme.primary),
             )
         }
