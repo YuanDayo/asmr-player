@@ -32,8 +32,9 @@
 | `docs/ARCHITECTURE.md` | 分层与模块规模说明 |
 | `CHANGELOG.md` | 用户更新日志（发布段落，CI 校验） |
 
-## 发版状态提示
+## 发版状态提示（2026-12-24 更新）
 
-- 当前 `appVersionName/appVersionCode` 仍为 `2.6.3-beta6 / 108`（该 Tag 已存在，且当前 HEAD 在其后有 7 个提交）。
-- `version.json` 仍为 `2.6.2 / 102`（预发布期预期，正式版才更新并 purge）。
-- 下一个发布需先按 `docs/release-readiness.md` §1/§7 升版本号与写 CHANGELOG，由人工审批后执行；不要覆盖已有 Release 资产。
+- 已发布：`v2.6.3-beta7`（109，2026-12-23）与 `v2.6.3-beta8`（110，2026-12-24，Pre-release；含应用内下载更新修复、新功能教程、首启引导优化、捐赠二级页与弹窗布局修复）。
+- 当前 `appVersionName/appVersionCode` 为 `2.6.3-beta8 / 110`；`version.json` 仍为 `2.6.2 / 102`（预发布期预期，正式版才更新并 purge）。
+- 下一次发布需先升版本号与写 CHANGELOG，由人工审批后执行；不要覆盖已有 Release 资产。
+- 设备验收记录见 `docs/regression-checklist.md` §13 与 `docs/performance-report.md` §2；批次 9 的 `docs/release-readiness.md` 为 beta6 基线历史审批材料，当前状态以本段与 Releases 为准。

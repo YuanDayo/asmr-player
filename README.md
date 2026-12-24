@@ -2,13 +2,13 @@
 
 **Android ASMR 曲库播放器**：自动识别作品与台本 · 台本逐句跟读 · 在线资源直达下载 · 备份恢复与换机更稳
 
-[![最新 Release](https://img.shields.io/github/v/release/YuanDayo/asmr-player?label=最新版本&color=2ea44f)](https://github.com/YuanDayo/asmr-player/releases/latest)
+[![最新 Release](https://img.shields.io/github/v/release/YuanDayo/asmr-player?include_prereleases&label=最新版本&color=2ea44f)](https://github.com/YuanDayo/asmr-player/releases)
 [![累计下载](https://img.shields.io/github/downloads/YuanDayo/asmr-player/total?label=累计下载&color=blue)](https://github.com/YuanDayo/asmr-player/releases)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84?logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7f52ff?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![License](https://img.shields.io/github/license/YuanDayo/asmr-player?label=License&color=lightgrey)](LICENSE)
 
-[**⬇ 下载最新版本**](https://github.com/YuanDayo/asmr-player/releases/latest) ｜ [全部版本](https://github.com/YuanDayo/asmr-player/releases) ｜ [更新日志](CHANGELOG.md) ｜ [常见问题](#常见问题)
+[**⬇ 下载最新版本**](https://github.com/YuanDayo/asmr-player/releases) ｜ [全部版本 / 历史版本](https://github.com/YuanDayo/asmr-player/releases) ｜ [更新日志](CHANGELOG.md) ｜ [常见问题](#常见问题)
 
 ![Kiite Player](docs/promo/banner-2.6.1.png)
 
@@ -24,8 +24,8 @@
 
 | 通道 | 说明 | 去哪下 |
 | --- | --- | --- |
-| **最新发布** | 包含最新功能；目前新功能先以测试版（Pre-release）发布，稳定后再进正式通道 | [最新 Release](https://github.com/YuanDayo/asmr-player/releases/latest) |
-| 正式版 | 应用内「检查更新」默认收到的版本（更保守） | [全部 Releases](https://github.com/YuanDayo/asmr-player/releases) 里不带 `beta` 的版本 |
+| **最新版（当前为测试版）** | 包含最新功能，在 Releases 页面置顶显示；新功能先以测试版（Pre-release）发布，稳定后再进正式通道 | [Releases 页面](https://github.com/YuanDayo/asmr-player/releases) 最上面一条 |
+| 正式版 | 更保守，去掉 `beta` 后缀；应用内「检查更新」对正式版用户只推正式版 | [全部 Releases](https://github.com/YuanDayo/asmr-player/releases) 里不带 `beta` 的版本 |
 | 历史版本 | 回退或对比用 | [全部 Releases](https://github.com/YuanDayo/asmr-player/releases) |
 
 - 每个 Release 下都有 `com.kiite.player-<版本号>.apk` 安装包，以及 `v<版本号>-sha256.txt` 校验文件（可选核对）。
@@ -188,6 +188,8 @@ asmr-player/
 - [docs/UI-SPEC.md](docs/UI-SPEC.md)：界面令牌与交互规范
 - [docs/RELEASE-SPEC.md](docs/RELEASE-SPEC.md)：版本与发布规则
 - [docs/SECURITY.md](docs/SECURITY.md)：签名证书与数据说明
+- [docs/regression-checklist.md](docs/regression-checklist.md)：真机回归清单与已验记录
+- [docs/performance-report.md](docs/performance-report.md)：JVM 基线与真机性能采样
 - [CHANGELOG.md](CHANGELOG.md)：完整更新日志
 
 ## 许可

@@ -78,7 +78,7 @@ ExoPlayer，通知栏与锁屏由 Media3 负责；`AbLoop` / `AudioFxEngine` / `
 
 ## 6. 测试
 
-- `app/src/test/` 下是纯 JVM 单测（82 个测试类 / 711 个用例），覆盖版本比较、扫描/匹配、标签读写、通用时间与文案格式化、台本解析、备份恢复、下载状态机、睡眠定时、引导与教程触发等。
+- `app/src/test/` 下是纯 JVM 单测（82 个测试类 / 718 个用例），覆盖版本比较、扫描/匹配、标签读写、通用时间与文案格式化、台本解析、备份恢复、下载状态机、睡眠定时、引导与教程触发等。
 - 文件/网络边界用 `TemporaryFolder` 与自写的 `ServerSocket` 迷你 HTTP/TCP 服务（`TinyServer`）在 JVM 上跑，不依赖 MockWebServer。
 - 静态门禁：`scripts/check_ui_tokens.py`、`scripts/check_a11y.py`、`scripts/check_version.py`、`scripts/sync_changelog.py --check`。
 - 跑：`./gradlew :app:testDebugUnitTest`。测试分层、性能基线与设备验收脚本见 `docs/TESTING.md`、`docs/performance-report.md`、`docs/regression-checklist.md`。
