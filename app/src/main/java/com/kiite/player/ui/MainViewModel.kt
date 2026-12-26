@@ -2133,8 +2133,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openCloudDetail(source: com.kiite.player.core.CloudSource, id: String) {
+        com.kiite.player.data.AppLog.log("打开云端详情：" + source.name + " " + id)
         when (source) {
-            com.kiite.player.core.CloudSource.ASMR_ONE -> id.toLongOrNull()?.let { cloudCatalog.loadAsmr(it) }
+            com.kiite.player.core.CloudSource.ASMR_ONE -> {
+                // 详情页的音质开关每次打开都从「原流」开始
+                com.kiite.player.playback.RemotePlaybackRuntime.lowQualityPreferred = false
+                id.toLongOrNull()?.let { cloudCatalog.loadAsmr(it) }
+            }
             com.kiite.player.core.CloudSource.DLSITE -> cloudCatalog.loadDlsite(id)
             com.kiite.player.core.CloudSource.LOCAL -> Unit
         }
@@ -2150,13 +2155,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun retryCloudDetail(lowQuality: Boolean = false) {
         val current = cloudCatalog.detail.value
         when (current.source) {
-            com.kiite.player.core.CloudSource.ASMR_ONE -> current.id?.toLongOrNull()?.let { cloudCatalog.loadAsmr(it, lowQuality) }
+            com.kiite.player.core.CloudSource.ASMR_ONE -> {
+                com.kiite.player.playback.RemotePlaybackRuntime.lowQualityPreferred = lowQuality
+                current.id?.toLongOrNull()?.let { cloudCatalog.loadAsmr(it, lowQuality) }
+            }
             com.kiite.player.core.CloudSource.DLSITE -> current.id?.let { cloudCatalog.loadDlsite(it) }
             else -> Unit
         }
     }
 
     fun reloadAsmrDetail(lowQuality: Boolean) {
+        com.kiite.player.data.AppLog.log("切换 asmr.one 音质：" + if (lowQuality) "省流优先" else "原始音质")
+        com.kiite.player.playback.RemotePlaybackRuntime.lowQualityPreferred = lowQuality
         cloudCatalog.detail.value.id?.toLongOrNull()?.let { cloudCatalog.loadAsmr(it, lowQuality) }
     }
 
@@ -2169,11 +2179,72 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         say(if (added) "已加入本机收藏" else "已取消本机收藏")
     }
 
+    /** 云端作品在本地曲库已有同编号作品时返回（本地项目 + 可播放曲目），否则 null。 */
+    fun localProjectForCloudWork(work: com.kiite.player.core.CloudWork): Pair<ProjectEntry, List<TrackEntry>>? {
+        val code = work.sourceId.trim().uppercase().takeIf { it.isNotEmpty() } ?: return null
+        val result = library.scan.value ?: return null
+        val project = result.projects.firstOrNull { p ->
+            val localCode = (dlsiteCodeOf(p) ?: dlsiteCodeFor(p.path))?.trim()?.uppercase()
+            localCode == code
+        } ?: return null
+        val all = library.tracksOfProject(project.path)
+        val visible = visibleEpisodes(project, all).ifEmpty { all }
+        return if (visible.isEmpty()) null else project to visible
+    }
+
+    private fun cloudLocalTitleMatches(localTitle: String, cloudTitle: String): Boolean {
+        val a = localTitle.trim().lowercase()
+        val b = cloudTitle.trim().lowercase()
+        if (a.isEmpty() || b.isEmpty()) return false
+        return a == b || a.contains(b) || b.contains(a)
+    }
+
+    /**
+     * 云端详情 / 在线收藏点播放：本地已有同编号作品时直接播放本地资源，不再走在线流。
+     * [indexFallback] 为 false 时用于特典单曲：本地找不到同名曲目就回退到在线流。
+     */
+    fun playCloudOrLocal(
+        work: com.kiite.player.core.CloudWork,
+        tracks: List<com.kiite.player.core.CloudTrack>,
+        startIndex: Int = 0,
+        lowQuality: Boolean = false,
+        indexFallback: Boolean = true,
+    ) {
+        val localTracks = localProjectForCloudWork(work)?.second.orEmpty()
+        if (localTracks.isNotEmpty()) {
+            val cloudTrack = tracks.getOrNull(startIndex)
+            val matched = cloudTrack?.let { ct ->
+                localTracks.indexOfFirst { lt -> cloudLocalTitleMatches(lt.baseName, ct.title) }
+            } ?: -1
+            val idx = when {
+                matched >= 0 -> matched
+                indexFallback -> startIndex.coerceIn(0, localTracks.lastIndex)
+                else -> -1
+            }
+            if (idx >= 0) {
+                com.kiite.player.data.AppLog.log("云端作品本地已有，改播本地：" + work.title + " → " + localTracks[idx].baseName)
+                val queue = if (!indexFallback) listOf(localTracks[idx]) else localTracks
+                playTrack(localTracks[idx], queue)
+                say("本地已有该作品，正在播放本地版本")
+                return
+            }
+        }
+        playCloudTracks(work, tracks, startIndex, lowQuality = lowQuality)
+    }
+
     fun playCloudTracks(
         work: com.kiite.player.core.CloudWork,
         tracks: List<com.kiite.player.core.CloudTrack>,
         startIndex: Int = 0,
+        lowQuality: Boolean = false,
     ) {
+        // 真实播放由 RemoteStreamResolver 重新拉树并选择 streamUrl / lowStreamUrl，
+        // 这里把详情页当前的省流开关同步过去，否则播放器永远按原流解析。
+        com.kiite.player.playback.RemotePlaybackRuntime.lowQualityPreferred = lowQuality
+        com.kiite.player.data.AppLog.log(
+            "在线播放：" + work.title + " · " + tracks.size + " 首 · 起始 " + startIndex +
+                " · 音质=" + if (lowQuality) "省流优先" else "原流",
+        )
         val descriptors = com.kiite.player.playback.RemotePlaybackRuntime.descriptorsFor(work, tracks)
         if (descriptors.isEmpty()) {
             say("没有可播放的云端曲目")
@@ -2185,8 +2256,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         playback.playRemote(descriptors, startIndex.coerceIn(0, descriptors.size - 1))
     }
 
-    /** 列表里直接播放在线作品：先拉一次详情/选轨，再进统一远端播放队列。 */
+    /** 列表里直接播放在线作品：本地已有则播本地，否则先拉一次详情/选轨再进统一远端播放队列。 */
     fun quickPlayCloudWork(work: com.kiite.player.core.CloudWork) {
+        val local = localProjectForCloudWork(work)
+        if (local != null && local.second.isNotEmpty()) {
+            playTrack(local.second.first(), local.second)
+            say("本地已有该作品，正在播放本地版本")
+            return
+        }
+        com.kiite.player.playback.RemotePlaybackRuntime.lowQualityPreferred = false
         viewModelScope.launch {
             val result = runCatching {
                 when (work.source) {
@@ -3872,4 +3950,7 @@ data class LibraryIntent(
      * 变成需要跨层共享的类型（这一整个 data class 都留在 UI 层）。
      */
     val source: String? = null,
+    /** 跨页打开云端作品详情：`"asmrone"` / `"dlsite"`，配合 [cloudId]。 */
+    val cloudSource: String? = null,
+    val cloudId: String? = null,
 )

@@ -150,6 +150,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.kiite.player.core.LibraryFilterItem
 import com.kiite.player.core.LibraryFilterSpec
+import com.kiite.player.core.LibraryOrigin
 import com.kiite.player.core.ProjectEntry
 import com.kiite.player.core.ProjectTexts
 import com.kiite.player.core.ScanResult
@@ -344,6 +345,16 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
         val path = homeProjectIntent?.projectPath ?: return@LaunchedEffect
         vm.selectProject(path)
         vm.clearLibraryProjectIntent()
+    }
+    // 播放页「查看作品详情」跨页直达云端详情（远端曲目用）
+    LaunchedEffect(homeProjectIntent?.cloudSource, homeProjectIntent?.cloudId) {
+        val source = homeProjectIntent?.cloudSource ?: return@LaunchedEffect
+        val id = homeProjectIntent?.cloudId ?: return@LaunchedEffect
+        when (source) {
+            "asmrone" -> id.toLongOrNull()?.let { asmrDetailId = it }
+            "dlsite" -> dlsiteDetailCode = id
+        }
+        vm.consumeLibraryIntent()
     }
 
     // 首页「DLsite / asmr.one」入口带过来的来源：打开独立搜索页，并把来源预选到对应云端栏目。
@@ -987,9 +998,10 @@ internal class LibraryFilterState {
     val customTagFilter = mutableStateOf<String?>(null)
     val seriesFilter = mutableStateOf<String?>(null)
     val favoriteOnly = mutableStateOf(false)
+    val originFilter = mutableStateOf<String?>(null)
 
     companion object {
-        /** 把九项条件存成字符串列表，进程重建后恢复（空串表示 null）。 */
+        /** 把十项条件存成字符串列表，进程重建后恢复（空串表示 null）。 */
         val Saver = listSaver<LibraryFilterState, String>(
             save = { s ->
                 listOf(
@@ -1002,6 +1014,7 @@ internal class LibraryFilterState {
                     s.customTagFilter.value.orEmpty(),
                     s.seriesFilter.value.orEmpty(),
                     if (s.favoriteOnly.value) "1" else "0",
+                    s.originFilter.value.orEmpty(),
                 )
             },
             restore = { v ->
@@ -1015,6 +1028,7 @@ internal class LibraryFilterState {
                     customTagFilter.value = v.getOrNull(6)?.takeIf { it.isNotEmpty() }
                     seriesFilter.value = v.getOrNull(7)?.takeIf { it.isNotEmpty() }
                     favoriteOnly.value = v.getOrNull(8) == "1"
+                    originFilter.value = v.getOrNull(9)?.takeIf { it.isNotEmpty() }
                 }
             },
         )
@@ -1112,6 +1126,8 @@ private fun ProjectList(
     var seriesFilter by filters.seriesFilter
     // 只看收藏
     var favoriteOnly by filters.favoriteOnly
+    // 云端来源筛选：DLsite 已购 / asmr.one 收藏
+    var originFilter by filters.originFilter
     // 智能收藏：把「关键词 + 标签 + 收藏 + 分级」存成命名集合，一键整体应用
     val smartCollections by vm.smartCollections.collectAsStateWithLifecycle()
     // DLsite：已购列表（标记在线结果是否已购）与在线搜索状态（第三个搜索标签页）
@@ -1164,6 +1180,7 @@ private fun ProjectList(
             customTagFilter = null
             seriesFilter = null
             favoriteOnly = false
+            originFilter = null
             scriptFilter = 0
             ratingFilter = 0
         }
@@ -1200,6 +1217,37 @@ private fun ProjectList(
         vm.addProjectsToQueue(selected)
         selected = emptySet()
     }
+    // 本地作品的云端来源：编号命中 asmr.one 收藏 / DLsite 已购，下载到本地后仍保留标签
+    val asmrFavoriteCodes = remember(cloudFav.asmrFavoriteWorks, localFavs) {
+        buildSet {
+            cloudFav.asmrFavoriteWorks.forEach { c ->
+                c.sourceId.trim().uppercase().takeIf { it.isNotEmpty() }?.let(::add)
+            }
+            localFavs.forEach { f ->
+                if (f.work.source == com.kiite.player.core.CloudSource.ASMR_ONE) {
+                    f.work.sourceId.trim().uppercase().takeIf { it.isNotEmpty() }?.let(::add)
+                }
+            }
+        }
+    }
+    val dlsiteOwnedCodes = remember(purchases) {
+        purchases.mapNotNull { p -> p.code.trim().uppercase().takeIf { it.isNotEmpty() } }.toSet()
+    }
+    val localOrigins: Map<String, Set<String>> = remember(all, dlsiteMeta, asmrFavoriteCodes, dlsiteOwnedCodes) {
+        buildMap {
+            all.forEach { p ->
+                val codes = listOfNotNull(
+                    p.code?.trim()?.uppercase()?.takeIf { it.isNotEmpty() },
+                    vm.dlsiteCodeFor(p.path)?.trim()?.uppercase()?.takeIf { it.isNotEmpty() },
+                ).toSet()
+                val origins = buildSet {
+                    if (codes.any { it in dlsiteOwnedCodes }) add(LibraryOrigin.DLSITE_OWNED)
+                    if (codes.any { it in asmrFavoriteCodes }) add(LibraryOrigin.ASMR_FAVORITE)
+                }
+                if (origins.isNotEmpty()) put(p.path, origins)
+            }
+        }
+    }
     // 当前筛选条件快照（纯数据）：界面 chips、空态、清空都围绕它来，筛选规则在 core 里单测
     val spec = LibraryFilterSpec(
         query = query,
@@ -1211,6 +1259,7 @@ private fun ProjectList(
         customTag = customTagFilter,
         series = seriesFilter,
         favoriteOnly = favoriteOnly,
+        origin = originFilter,
     )
     val applySpec: (LibraryFilterSpec) -> Unit = { next ->
         query = next.query
@@ -1222,10 +1271,11 @@ private fun ProjectList(
         customTagFilter = next.customTag
         seriesFilter = next.series
         favoriteOnly = next.favoriteOnly
+        originFilter = next.origin
     }
     val base = remember(
         all, spec, settings.hideR18, manualRatings, dlsiteMeta, revealedR18,
-        manualTags, workMetaMap,
+        manualTags, workMetaMap, localOrigins,
     ) {
         all.filter { p ->
             val work = vm.dlsiteOf(p.path)
@@ -1242,6 +1292,7 @@ private fun ProjectList(
                     scriptCount = p.scriptCount,
                     rating = vm.ratingOf(p),
                     r18Hidden = vm.shouldHideR18(p, forceShowR18 = spec.rating == 1),
+                    origins = localOrigins[p.path].orEmpty(),
                 ),
             )
         }
@@ -1321,17 +1372,20 @@ private fun ProjectList(
         }
     }.let { list ->
         val q = query.trim()
-        if (q.isEmpty()) {
-            list
-        } else {
-            list.filter { item ->
-                val w = item.work
-                w.title.contains(q, ignoreCase = true) ||
-                    w.sourceId.contains(q, ignoreCase = true) ||
-                    w.circleName?.contains(q, ignoreCase = true) == true ||
-                    w.tags.any { it.contains(q, ignoreCase = true) } ||
-                    w.vas.any { it.contains(q, ignoreCase = true) }
+        val origin = spec.origin
+        list.filter { item ->
+            val queryOk = q.isEmpty() ||
+                item.work.title.contains(q, ignoreCase = true) ||
+                item.work.sourceId.contains(q, ignoreCase = true) ||
+                item.work.circleName?.contains(q, ignoreCase = true) == true ||
+                item.work.tags.any { it.contains(q, ignoreCase = true) } ||
+                item.work.vas.any { it.contains(q, ignoreCase = true) }
+            val originOk = when (origin) {
+                LibraryOrigin.DLSITE_OWNED -> item.work.source == com.kiite.player.core.CloudSource.DLSITE
+                LibraryOrigin.ASMR_FAVORITE -> item.work.source == com.kiite.player.core.CloudSource.ASMR_ONE
+                else -> true
             }
+            queryOk && originOk
         }
     }
     val openShelfItem: (CloudShelfItem) -> Unit = { item ->
@@ -1424,6 +1478,8 @@ private fun ProjectList(
                 onScriptFilter = { scriptFilter = it },
                 ratingFilter = ratingFilter,
                 onRatingFilter = { ratingFilter = it },
+                originFilter = originFilter,
+                onOrigin = { originFilter = it },
                 selectedCount = selected.size,
                 onMarkAdult = { markSelected(com.kiite.player.core.WorkRating.R18) },
                 onMarkAllAges = { markSelected(com.kiite.player.core.WorkRating.ALL) },
@@ -1578,10 +1634,20 @@ private fun ProjectList(
                 onClick = { favoriteOnly = !favoriteOnly },
                 label = { Text("收藏") },
             )
+            LibraryOrigin.ALL.forEach { origin ->
+                AsmrFilterChip(
+                    selected = originFilter == origin,
+                    onClick = {
+                        originFilter = if (originFilter == origin) null else origin
+                        scrollListToTop()
+                    },
+                    label = { Text(LibraryOrigin.label(origin)) },
+                )
+            }
             // 每一条生效的附带条件都单独成 chip、点一下只撤掉这一条：
             // 社团 / 类别 / 声优 / 自定义标签 / 系列 不再藏在「筛选」下拉里。
             spec.activeFilters()
-                .filter { it.kind !in setOf("script", "rating", "favorite") }
+                .filter { it.kind !in setOf("script", "rating", "favorite", "origin") }
                 .forEach { chip ->
                     AsmrFilterChip(
                         selected = true,
@@ -2156,7 +2222,8 @@ private fun ProjectList(
         }
         // 在线收藏区：asmr.one 收藏 / DLsite 已购与本地作品同级出现在曲库里，
         // 点卡片打开云端详情，点下载直接走既有下载链路（完成入库后自动变成普通本地作品）
-        val showCloudShelf = !searchOnly && showingProjects && !batch && !spec.hasActiveFilters
+        // 只有来源筛选时在线收藏区继续显示（按 DLsite / asmr.one 过滤），其它本地筛选才隐藏
+        val showCloudShelf = !searchOnly && showingProjects && !batch && !spec.copy(origin = null).hasActiveFilters
         if (showCloudShelf && cloudShelfItems.isNotEmpty()) {
             item(key = "cloud-shelf-header") { CloudShelfHeader(cloudShelfItems.size) }
             if (settings.projectLayout == "list") {
@@ -2640,6 +2707,7 @@ private fun ProjectList(
                             checked = selected.contains(project.path),
                             favorite = vm.isFavorite(project),
                             meta = ProjectTexts.projectMeta(project, vm.ratingOf(project)),
+                            originBadges = localOrigins[project.path]?.map { LibraryOrigin.label(it) }.orEmpty(),
                             onToggle = { toggle(project) },
                             onLongPress = { longPress(project) },
                         )
@@ -2663,6 +2731,7 @@ private fun ProjectList(
                                     checked = selected.contains(project.path),
                                     favorite = vm.isFavorite(project),
                                     meta = ProjectTexts.projectMeta(project, vm.ratingOf(project)),
+                                    originBadges = localOrigins[project.path]?.map { LibraryOrigin.label(it) }.orEmpty(),
                                     large = settings.projectLayout == "large",
                                     modifier = Modifier.weight(1f),
                                     onToggle = { toggle(project) },
@@ -2976,6 +3045,8 @@ private fun CompactFilterMenu(
     onScriptFilter: (Int) -> Unit,
     ratingFilter: Int,
     onRatingFilter: (Int) -> Unit,
+    originFilter: String?,
+    onOrigin: (String?) -> Unit,
     batch: Boolean,
     onBatch: (Boolean) -> Unit,
     selectedCount: Int,
@@ -3001,6 +3072,7 @@ private fun CompactFilterMenu(
     var open by remember { mutableStateOf(false) }
     val active = (if (scriptFilter != 0) 1 else 0) +
         (if (ratingFilter != 0) 1 else 0) +
+        (if (originFilter != null) 1 else 0) +
         (if (circleFilter != null) 1 else 0) +
         (if (tagFilter != null) 1 else 0) +
         (if (vaFilter != null) 1 else 0) +
@@ -3045,6 +3117,17 @@ private fun CompactFilterMenu(
                 DropdownMenuItem(
                     text = { Text((if (ratingFilter == i) "● " else "   ") + label) },
                     onClick = { onRatingFilter(i) },
+                )
+            }
+            FilterMenuLabel("云端来源")
+            DropdownMenuItem(
+                text = { Text((if (originFilter == null) "● " else "   ") + "全部") },
+                onClick = { onOrigin(null) },
+            )
+            LibraryOrigin.ALL.forEach { origin ->
+                DropdownMenuItem(
+                    text = { Text((if (originFilter == origin) "● " else "   ") + LibraryOrigin.label(origin)) },
+                    onClick = { onOrigin(if (originFilter == origin) null else origin) },
                 )
             }
             FilterMenuLabel("批量分类")
@@ -3128,7 +3211,10 @@ private fun CompactFilterMenu(
             if (active > 0) {
                 DropdownMenuItem(
                     text = { Text("清除全部筛选") },
-                    onClick = { onScriptFilter(0); onRatingFilter(0); onClearMeta(); onCustomTag(null); onSeries(null) },
+                    onClick = {
+                        onScriptFilter(0); onRatingFilter(0); onOrigin(null)
+                        onClearMeta(); onCustomTag(null); onSeries(null)
+                    },
                 )
             }
         }
@@ -4398,6 +4484,7 @@ private fun ProjectListRow(
     checked: Boolean,
     favorite: Boolean,
     meta: String,
+    originBadges: List<String> = emptyList(),
     onToggle: () -> Unit,
     onLongPress: () -> Unit = {},
 ) {
@@ -4463,20 +4550,12 @@ private fun ProjectListRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                // 「已匹配台本」：有歌词/台本的作品一眼可辨（参考图 4 的那颗淡蓝胶囊）。
-                // 用主色的低透明度底而不是写死的蓝：换皮肤/换深浅色都跟着走。
-                if (project.scriptCount > 0) {
-                    Spacer(Modifier.height(Spacing.xxs))
-                    Text(
-                        "已匹配台本",
-                        Modifier
-                            .clip(asmrShape(Radius.xl))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = AccentFill.tile))
-                            .padding(horizontal = Spacing.sm, vertical = Spacing.xxs),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                // 云端来源（DLsite 已购 / asmr.one 收藏）与「已匹配台本」都用同款淡蓝胶囊，一眼可辨
+                val badges = buildList {
+                    addAll(originBadges)
+                    if (project.scriptCount > 0) add("已匹配台本")
                 }
+                ProjectBadges(badges)
             }
             if (favorite) {
                 Spacer(Modifier.width(Spacing.sm))
@@ -4506,6 +4585,7 @@ private fun ProjectCard(
     checked: Boolean,
     favorite: Boolean,
     meta: String,
+    originBadges: List<String> = emptyList(),
     large: Boolean,
     modifier: Modifier = Modifier,
     onToggle: () -> Unit,
@@ -4581,6 +4661,33 @@ private fun ProjectCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+        val badges = buildList {
+            addAll(originBadges)
+            if (project.scriptCount > 0) add("已匹配台本")
+        }
+        ProjectBadges(badges)
+    }
+}
+
+@Composable
+private fun ProjectBadges(labels: List<String>) {
+    if (labels.isEmpty()) return
+    Spacer(Modifier.height(Spacing.xxs))
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+    ) {
+        labels.forEach { label ->
+            Text(
+                label,
+                Modifier
+                    .clip(asmrShape(Radius.xl))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = AccentFill.tile))
+                    .padding(horizontal = Spacing.sm, vertical = Spacing.xxs),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
     }
 }
 

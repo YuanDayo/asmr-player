@@ -426,6 +426,17 @@ private fun MainScaffold(vm: MainViewModel) {
     val chromeHidden by vm.chromeHidden.collectAsStateWithLifecycle()
     val miniBarOverlay by vm.miniBarOverlay.collectAsStateWithLifecycle()
     val miniBarOnly by vm.miniBarOnly.collectAsStateWithLifecycle()
+    val pendingLibraryIntent by vm.libraryIntent.collectAsStateWithLifecycle()
+    // 播放页里点「查看作品详情」或本地「返回作品详情」时：不管当前在哪个标签页，退出播放页后
+    // 自动切到曲库，由曲库消费意图并打开对应详情（避免落在首页/设置时意图没人消费）。
+    LaunchedEffect(pendingLibraryIntent, playerOpen) {
+        val intent = pendingLibraryIntent ?: return@LaunchedEffect
+        if (!playerOpen && tab != TAB_LIBRARY &&
+            (intent.projectPath != null || intent.cloudId != null)
+        ) {
+            tab = TAB_LIBRARY
+        }
+    }
     // 台本全屏阅读时顶部由 ReadModeBar 自己管；外层这颗 ⌄ 不能再显示，
     // 否则会和阅读条左侧的退出箭头叠在一起。
     val readerMode by vm.readerMode.collectAsStateWithLifecycle()

@@ -689,7 +689,7 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 ## 最新交接（2026-12-26，接新对话前先看这里）
 
 ### 当前仓库状态
-- 分支 `main`，最新提交 `fac3661`（统一云端详情页视觉并适配远端播放页本地菜单）；此前：`903739a`（更新交接说明）、`ebfd187`（修复启动闪退）、`954c1a3`（在线作品已购/免费优先、曲库在线视图、复用原始播放页）、`7e25525`（阶段 5 字幕磁盘缓存/文档）、`90bc14a`（阶段 4 云端发现与统一收藏）、`c99e86a`（阶段 3 DLsite Play 在线播放）、`b2892c4`（阶段 2 asmr.one 详情/字幕/本机收藏）、阶段 0/1 更早。
+- 分支 `main`，最新提交 `7733c0e`（详情页底部仅留迷你条、导航胶囊拖动切页与底部安全留白）；此前：`dd2fc7e`（在线详情迷你条/远端封面兜底/曲库在线收藏下载）、`fac3661`（统一云端详情页视觉并适配远端播放页本地菜单）、`903739a`（更新交接说明）、`ebfd187`（修复启动闪退）、`954c1a3`（在线作品已购/免费优先、曲库在线视图、复用原始播放页）、`7e25525`（阶段 5 字幕磁盘缓存/文档）、`90bc14a`（阶段 4 云端发现与统一收藏）、`c99e86a`（阶段 3 DLsite Play 在线播放）、`b2892c4`（阶段 2 asmr.one 详情/字幕/本机收藏）、阶段 0/1 更早。
 - 版本仍是 `2.6.3 / 113`，未改 `version.json`、CHANGELOG 未发版。
 - 全量 JVM 单测、`check_ui_tokens.py`、`check_a11y.py`、`assembleDebug` 通过。
 
@@ -717,6 +717,15 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 - **底部导航胶囊支持左右拖动切页**：`FloatingNavBar` 在胶囊上增加横向拖动（`NavSwipeThreshold = 40.dp`），拖动时选中块跟手平移，松手超过阈值切到相邻页（首页 ⇄ 曲库 ⇄ 设置），边界不越界；原有单击切换与重复点回顶部保留。
 - **无手势横条机型的底部留白**：底部悬浮栏在 `navigationBars` 底部 inset 小于 `Spacing.xl` 时自动补足到 `Spacing.xl` 再叠 `Spacing.sm`（有手势条机型观感不变，inset=0 时迷你条距屏幕底边约 32dp）。
 - 真机 WLZ-AN00（HBX4C19B28008294，Android 12）验证：本地详情页无 `kiite_nav_capsule`、迷你条保留（`.verify/cloud-shelf/05_local_detail_minibar_only.png`）；返回曲库后胶囊恢复；在胶囊上左滑 首页→曲库、曲库→设置均生效；云端详情页迷你条行为保持不变。
+
+### 2026-12-26 夜：本地来源标签与筛选 / 详情封面与本地优先播放 / 播放页详情入口 / 日志文件分享
+- **本地作品来源标签**：`LibraryScreen` 用项目编号（`project.code` / `vm.dlsiteCodeFor`）匹配 `vm.purchases` 与 asmr.one 喜欢+本机收藏编号，生成 `LibraryOrigin.DLSITE_OWNED` / `ASMR_FAVORITE`；本地 `ProjectListRow` / `ProjectCard` 增加 `DLsite 已购` / `asmr.one 收藏` 标签（与「已匹配台本」同款胶囊），下载到本地后仍保留。`LibraryFilterSpec` / `LibraryFilterItem` 增 `origin` / `origins`，筛选行新增「DLsite 已购」「asmr.one 收藏」chip（仅来源筛选时在线收藏区仍显示并按来源过滤），横屏 CompactFilterMenu 增「云端来源」分组；`LibraryFilterTest` 补来源筛选用例。
+- **云端详情封面大图**：`CloudWorkDetailHero` 封面可点开 `ImageViewer` 查看大图（支持远端 URL），点击封面有「查看封面大图」可访问性标签。
+- **云端播放页进入详情**：远端曲目 `TrackCard` 的「查看作品详情」按钮通过 `LibraryIntent(cloudSource, cloudId)` 跨页打开云端详情；AppRoot 在退出播放页后自动切到曲库并由 `LibraryScreen` 消费意图（本地作品的「返回作品详情」也走同一套切页逻辑）。`remoteCloudTarget` 从 `RemoteTrackDescriptor.workKey` / `workCode` 解析目标。
+- **本地已有作品优先播放**：`MainViewModel.localProjectForCloudWork` 按编号匹配本地项目；`playCloudOrLocal` / `quickPlayCloudWork` 命中本地时直接 `playTrack` 本地曲目，否则才走远端流；云端详情页显示「本地曲库已有该作品，播放将使用本地文件」，信息卡补「本地曲库」一行。
+- **省流优先修复**：之前 `RemotePlaybackRuntime.lowQualityPreferred` 从未随详情页开关更新，导致选了省流仍按原流解析；现 `reloadAsmrDetail` / `retryCloudDetail` / `openCloudDetail` / `playCloudTracks` / `playCloudOrLocal` 同步该标志，界面文案改为「音质：原始音质（原流）⇄ 省流优先（有低码率流时自动使用）」。
+- **日志升级**：`AppLog` 内存上限 2000 行、文件上限 1MB；新增未捕获异常（崩溃）堆栈记录、前台主线程卡顿监控（2.5s 阈值记录堆栈 / 恢复后记录耗时，后台不报）、`exportToFile()` 导出含版本/设备/系统/ABI/语言的日志文件；`AsmrApplication` 启动时初始化并安装处理器；设置 → 调试日志页改为「分享日志文件 / 复制全部 / 清空」，通过 FileProvider（`file_paths.xml` 增 `cache-path`）调起系统分享面板。
+- 真机 WLZ-AN00 验证：本地作品显示 `DLsite 已购` / `asmr.one 收藏` 标签，筛选 chip 过滤正确；云端详情点封面打开大图查看器；云端播放页出现「查看作品详情」按钮并成功跳回云端详情；本地已有作品（RJ243448）从云端详情打开显示本地优先提示，点播放全部后日志记录「云端作品本地已有，改播本地」并播放本地 `Tr1`；省流切换 UI 正常且播放日志记录「音质=省流优先」；调试日志页点「分享日志文件」生成带设备头的文本文件并成功调起华为分享面板。截图在 `.verify/cloud-shelf/`。
 
 ### 尚未完成 / 下一步优先
 1. 在线收藏区真机下载完成链路（asmr.one 直接下载 → 自动消失并变成本地作品；DLsite zip 自动解压 → 本地作品）尚未在真机点过，需在方便时用一部小体量作品复核。

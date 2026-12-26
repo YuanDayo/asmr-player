@@ -57,6 +57,10 @@ ExoPlayer，通知栏与锁屏由 Media3 负责；`AbLoop` / `AudioFxEngine` / `
 DLsite Play 签名后返回真实流地址；`ControlledHttpDataSource` 负责媒体请求（拒绝 Cookie、白名单头、
 跨域重定向去凭证）。`RemoteTrackRegistry` 只存元数据，`MediaItem` / 队列快照不保存 JWT、签名或临时 URL。
 混合队列（本地 + 远端）写 `cloud-play-queue.json`（`CloudQueueStore`），纯本地队列继续走旧的换行格式。
+`MainViewModel.localProjectForCloudWork` 按编号匹配本地项目，`playCloudOrLocal` / `quickPlayCloudWork`
+命中本地时直接播放本地曲目；`playCloudTracks` 把当前音质开关写入 `RemotePlaybackRuntime.lowQualityPreferred`
+供 `RemoteStreamResolver` 选择 `streamUrl` / `lowStreamUrl`。远端播放页「查看作品详情」通过
+`LibraryIntent(cloudSource, cloudId)` 交给曲库打开的云端详情页。
 `AsmrOneApi` 管理镜像池与同源 Bearer；`DlsitePlayClient` 管理 Play 会话 CookieJar、v4 已购、签名缓存与
 ziptree；`AsmrOneAccountStore` / `DlsiteStore` 的凭据用 Android Keystore AES-GCM 加密。
 Debug 构建在设置主页有「云端播放调试」入口（仅 debug）。
@@ -66,7 +70,7 @@ Debug 构建在设置主页有「云端播放调试」入口（仅 debug）。
 `LocalFavoriteStore` 存 `cloud-local-favorites.json` 本机收藏）；DLsite 搜索结果行进入同一详情的
 基础信息视图。云端详情版式与本地 `ProjectDetail` 统一：全宽头图 + 标题元信息胶囊、主操作区、
 可折叠简介（`CloudWork.synopsis`，DLsite 取自 `DlsiteWork.synopsis`）与 `AsmrCard` 作品信息卡、
-统一 `TrackListItem` 曲目行；DLsite Play 面板也走卡片容器；页面进入时通过 `miniBarOverlay`
+统一 `TrackListItem` 曲目行；头图封面可点开 `ImageViewer` 查看大图；DLsite Play 面板也走卡片容器；页面进入时通过 `miniBarOverlay`
 让 AppRoot 在底部继续展示迷你播放条（只出迷你条，不出导航胶囊）；本地 `ProjectDetail` 对应
 `miniBarOnly`，两种详情页底部统一只保留迷你条。`AppRoot` 的 `FloatingNavBar` 支持在胶囊上
 左右拖动切换首页 / 曲库 / 设置，且底部悬浮栏在 `navigationBars` inset 为 0 的机型上也保底
@@ -74,8 +78,10 @@ Debug 构建在设置主页有「云端播放调试」入口（仅 debug）。
 合并 asmr.one 喜欢歌单（`CloudFavoritesUiState.asmrFavoriteWorks`，缓存 `asmrLikedWorks`）、
 本机收藏（云端来源）与 `missingPurchases()` 的 DLsite 已购未下载，和本地作品同级显示，已下载/本地已有
 同编号作品自动隐藏；卡片直接调用 `downloadAsmrOne` / `downloadDlsiteOwned` 复用既有下载与入库链路
-（DLsite zip 完成后自动解压入库一次）。封面显示统一走 `ui/CoverModels.kt` 的 `coverModel()`，
-本地路径走 `File`、远端 URL 直接交给 Coil；`PlayerArtwork` 始终有不透明渐变兜底。播放页在 `currentRemote != null` 时通过
+（DLsite zip 完成后自动解压入库一次）。本地作品按编号命中 `LibraryOrigin`（`DLsite 已购` / `asmr.one 收藏`）
+显示来源标签，并参与 `LibraryFilterSpec.origin` 筛选（`LibraryFilterItem.origins`）。封面显示统一走 `ui/CoverModels.kt` 的 `coverModel()`，
+本地路径走 `File`、远端 URL 直接交给 Coil；`PlayerArtwork` 始终有不透明渐变兜底。`AppLog` 记录业务事件、
+未捕获异常堆栈与前台主线程卡顿（2.5s 阈值），并可通过 FileProvider 导出带设备/版本头的日志文件分享给作者。播放页在 `currentRemote != null` 时通过
 `RemoteTrackDescriptor.toDisplayTrackEntry()` 复用原始 `PlayerScreen`（封面 / 进度 / 倍速 / 睡眠定时 /
 音效 / 在线字幕），本地专属入口按远端状态隐藏：选择台本、写入标签、校准、资源诊断、书签（走带按钮与
 逐句书签）、换封面、返回本地作品详情与本地收藏；「作品详细」改为展示远端曲目信息，字幕加载失败可在

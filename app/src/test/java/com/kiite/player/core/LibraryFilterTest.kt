@@ -64,6 +64,21 @@ class LibraryFilterTest {
     }
 
     @Test
+    fun `云端来源筛选按本地作品的来源标记匹配`() {
+        val dlsite = base.copy(origins = setOf(LibraryOrigin.DLSITE_OWNED))
+        val asmr = base.copy(origins = setOf(LibraryOrigin.ASMR_FAVORITE))
+        assertTrue(LibraryFilterSpec(origin = LibraryOrigin.DLSITE_OWNED).matches(dlsite))
+        assertFalse(LibraryFilterSpec(origin = LibraryOrigin.DLSITE_OWNED).matches(asmr))
+        assertTrue(LibraryFilterSpec(origin = LibraryOrigin.ASMR_FAVORITE).matches(asmr))
+        assertFalse(LibraryFilterSpec(origin = LibraryOrigin.ASMR_FAVORITE).matches(dlsite))
+        assertTrue(LibraryFilterSpec().matches(base))
+        val spec = LibraryFilterSpec(origin = LibraryOrigin.DLSITE_OWNED)
+        assertEquals("来源 · DLsite 已购", spec.activeFilters().single().label)
+        assertEquals(null, spec.cleared("origin").origin)
+        assertEquals(null, spec.clearedFilters().origin)
+    }
+
+    @Test
     fun `隐藏R18时默认过滤但主动筛成人仍显示`() {
         val hidden = base.copy(rating = WorkRating.R18, r18Hidden = true)
         assertFalse(LibraryFilterSpec().matches(hidden))

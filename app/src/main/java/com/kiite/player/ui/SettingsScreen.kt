@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Cloud
@@ -2240,26 +2241,66 @@ private fun copyEmail(context: android.content.Context) {
     }
 }
 
-/** 调试日志：不用连电脑抓 logcat，直接把现场复制给作者。 */
+private fun shareLogFile(context: android.content.Context, vm: MainViewModel) {
+    val file = com.kiite.player.data.AppLog.exportToFile(context)
+    if (file == null) {
+        vm.say("导出日志文件失败")
+        return
+    }
+    runCatching {
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            context,
+            context.packageName + ".fileprovider",
+            file,
+        )
+        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            putExtra(android.content.Intent.EXTRA_SUBJECT, "Kiite Player 调试日志")
+            putExtra(android.content.Intent.EXTRA_TEXT, "Kiite Player 调试日志（v" + AppInfo.VERSION_NAME + "）")
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(android.content.Intent.createChooser(intent, "分享日志文件"))
+    }.onFailure {
+        vm.say("没有可用的分享应用：" + (it.message ?: "未知错误"))
+    }
+}
+
+/** 调试日志：不用连电脑抓 logcat，直接把现场导出成文件发给作者。 */
 @Composable
 private fun DebugPage(vm: MainViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val lines by com.kiite.player.data.AppLog.lines.collectAsStateWithLifecycle()
     SectionCard("调试日志（" + lines.size + " 行）") {
-        FieldHint("扫描、DLsite 识别、手动分级/标签等操作都会记到这里，重启后仍保留。出问题时点「复制全部」发给作者即可定位。")
+        FieldHint("扫描、DLsite 识别、云端播放、手动分级/标签以及崩溃、主线程卡顿都会记到这里，重启后仍保留。出问题时点「分享日志文件」把文件发给作者即可定位。")
         Spacer(Modifier.height(Spacing.itemGap))
-        Row {
-            TextButton(onClick = {
-                copyText(context, "kiite-log", com.kiite.player.data.AppLog.snapshot())
-                vm.say("日志已复制到剪贴板")
-            }) { Text("复制全部") }
-            TextButton(onClick = {
-                com.kiite.player.data.AppLog.clear()
-                vm.say("日志已清空")
-            }) { Text("清空") }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            PrimaryAction(
+                text = "分享日志文件",
+                icon = Icons.Default.Share,
+                onClick = { shareLogFile(context, vm) },
+            )
+            SecondaryAction(
+                text = "复制全部",
+                onClick = {
+                    copyText(context, "kiite-log", com.kiite.player.data.AppLog.snapshot())
+                    vm.say("日志已复制到剪贴板")
+                },
+            )
+            TextAction(
+                text = "清空",
+                color = MaterialTheme.colorScheme.error,
+                onClick = {
+                    com.kiite.player.data.AppLog.clear()
+                    vm.say("日志已清空")
+                },
+            )
         }
     }
-    SectionCard("最近记录（内存里最多 500 行）") {
+    SectionCard("最近记录（内存里最多 2000 行）") {
         if (lines.isEmpty()) {
             Text("暂无记录", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {

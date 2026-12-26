@@ -1116,7 +1116,17 @@ fun PlayerScreen(
                 { workProject?.let { vm.setFavorite(it, !favorite) } }
             }
             val cardOpenDetail: (() -> Unit)? = if (isRemote) {
-                null
+                val remote = remoteTrack
+                val target = remote?.let { remoteCloudTarget(it) }
+                if (target == null) {
+                    null
+                } else {
+                    {
+                        // 云端曲目：关掉播放页 → AppRoot 切到曲库 → 曲库消费意图打开云端详情
+                        vm.requestLibrary(LibraryIntent(cloudSource = target.first, cloudId = target.second))
+                        onExit()
+                    }
+                }
             } else {
                 {
                     val path = workProject?.path
@@ -2898,7 +2908,7 @@ private fun TrackCard(
                             ) {
                                 Icon(
                                     Icons.Default.LibraryMusic,
-                                    "返回作品详情",
+                                    "查看作品详情",
                                     Modifier.size(IconSize.md),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -4803,6 +4813,21 @@ private fun ImagePanel(images: List<String>, onOpen: (Int) -> Unit) {
             Spacer(Modifier.height(Spacing.sm))
         }
     }
+}
+
+/** 远端曲目 → 曲库可打开的云端详情目标：`("asmrone", id)` / `("dlsite", code)`。 */
+private fun remoteCloudTarget(
+    remote: com.kiite.player.core.RemoteTrackDescriptor,
+): Pair<String, String>? {
+    val parsed = com.kiite.player.core.CloudKeys.parseWork(remote.workKey)
+    if (parsed != null) {
+        if (parsed.asmrId != null) return "asmrone" to parsed.asmrId.toString()
+        if (!parsed.dlsiteCode.isNullOrBlank()) return "dlsite" to parsed.dlsiteCode
+    }
+    if (remote.source == com.kiite.player.core.CloudSource.DLSITE && !remote.workCode.isNullOrBlank()) {
+        return "dlsite" to remote.workCode
+    }
+    return null
 }
 
 /** 图片查看器既吃本地文件路径，也吃远端封面 URL。 */

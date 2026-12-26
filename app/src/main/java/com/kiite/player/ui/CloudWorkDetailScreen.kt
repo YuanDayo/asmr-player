@@ -125,8 +125,12 @@ fun CloudWorkDetailScreen(
             when {
                 detail.dlsitePlayable == true && w != null && detail.mainTracks.isNotEmpty() -> {
                     pendingDlsitePlay = false
-                    vm.playCloudTracks(w, detail.mainTracks, 0)
-                    vm.say("开始播放 DLsite Play：" + w.title + "（优化版音质）")
+                    if (vm.localProjectForCloudWork(w) != null) {
+                        vm.playCloudOrLocal(w, detail.mainTracks, 0)
+                    } else {
+                        vm.playCloudTracks(w, detail.mainTracks, 0)
+                        vm.say("开始播放 DLsite Play：" + w.title + "（优化版音质）")
+                    }
                 }
                 detail.dlsiteLoginRequired || detail.dlsiteCloudflareChallenge -> Unit
                 else -> {
@@ -280,8 +284,17 @@ private fun CloudDetailBody(
     }
     val synopsis = work.synopsis?.trim().orEmpty()
     val isFavorite = favorites.any { it.work.key == work.key }
-    val canPlay = detail.mainTracks.isNotEmpty() &&
-        (detail.source == CloudSource.ASMR_ONE || detail.dlsitePlayable == true)
+    // 本地曲库已有同编号作品时：播放优先用本地资源（不再重复拉在线流）
+    val scan by vm.scan.collectAsStateWithLifecycle()
+    val localTracks = remember(work, scan) { vm.localProjectForCloudWork(work)?.second.orEmpty() }
+    val hasLocalCopy = localTracks.isNotEmpty()
+    val canPlay = hasLocalCopy || (detail.mainTracks.isNotEmpty() &&
+        (detail.source == CloudSource.ASMR_ONE || detail.dlsitePlayable == true))
+    val coverUrl = work.coverUrl?.takeIf { it.isNotBlank() }
+    var showCoverViewer by remember { mutableStateOf(false) }
+    if (showCoverViewer && coverUrl != null) {
+        ImageViewer(listOf(coverUrl), 0, onClose = { showCoverViewer = false })
+    }
     val infoRows = buildList {
         work.circleName?.takeIf { it.isNotBlank() }?.let { add("社团" to it) }
         work.vas.takeIf { it.isNotEmpty() }?.let { add("声优" to it.joinToString("、")) }
@@ -306,6 +319,7 @@ private fun CloudDetailBody(
         work.purchased?.let { add("购买" to if (it) "已购买" else "未购买") }
         work.dlsitePlaySupported?.let { add("应用内播放" to if (it) "支持" else "不支持") }
         if (work.hasSubtitle) add("字幕" to "有字幕")
+        if (hasLocalCopy) add("本地曲库" to "已有本地版本")
         add(
             "来源" to when (work.source) {
                 CloudSource.ASMR_ONE -> "asmr.one"
@@ -327,6 +341,7 @@ private fun CloudDetailBody(
                 totalDurationText = totalDurationText,
                 onBack = onBack,
                 onRefresh = onRefresh,
+                onOpenCover = if (coverUrl != null) ({ showCoverViewer = true }) else null,
             )
         }
         item(key = "actions") {
@@ -339,7 +354,7 @@ private fun CloudDetailBody(
                     text = "播放全部",
                     icon = Icons.Default.PlayArrow,
                     enabled = canPlay,
-                    onClick = { vm.playCloudTracks(work, detail.mainTracks, 0) },
+                    onClick = { vm.playCloudOrLocal(work, detail.mainTracks, 0, lowQuality = lowQuality) },
                     modifier = Modifier.weight(1f),
                 )
                 if (detail.source == CloudSource.ASMR_ONE && onDownloadAsmr != null) {
@@ -356,6 +371,16 @@ private fun CloudDetailBody(
                     contentDescription = if (isFavorite) "已收藏，点击取消" else "本机收藏",
                     selected = isFavorite,
                     onClick = { vm.toggleLocalFavorite(work) },
+                )
+            }
+        }
+        if (hasLocalCopy) {
+            item(key = "local-hint") {
+                Text(
+                    "本地曲库已有该作品，播放将使用本地文件（离线可用）",
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.primary,
                 )
             }
         }
@@ -425,13 +450,13 @@ private fun CloudDetailBody(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        if (lowQuality) "音质：省流优先（有低码率流时）" else "音质：默认原流",
+                        if (lowQuality) "音质：省流优先（有低码率流时自动使用）" else "音质：原始音质（原流）",
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.labelMedium,
                         color = scheme.onSurfaceVariant,
                     )
                     TextAction(
-                        text = if (lowQuality) "切回原流" else "省流优先",
+                        text = if (lowQuality) "切回原始音质" else "切到省流优先",
                         onClick = onToggleLowQuality,
                     )
                 }
@@ -454,7 +479,7 @@ private fun CloudDetailBody(
                     track = track,
                     index = index,
                     playing = currentRemoteKey == track.stableKey,
-                    onClick = { vm.playCloudTracks(work, detail.mainTracks, index) },
+                    onClick = { vm.playCloudOrLocal(work, detail.mainTracks, index, lowQuality = lowQuality) },
                 )
             }
             if (detail.bonusTracks.isNotEmpty()) {
@@ -474,7 +499,12 @@ private fun CloudDetailBody(
                         track = track,
                         index = index,
                         playing = currentRemoteKey == track.stableKey,
-                        onClick = { vm.playCloudTracks(work, listOf(track), 0) },
+                        onClick = {
+                            vm.playCloudOrLocal(
+                                work, listOf(track), 0,
+                                lowQuality = lowQuality, indexFallback = false,
+                            )
+                        },
                     )
                 }
             }
@@ -514,7 +544,7 @@ private fun CloudDetailBody(
                         track = track,
                         index = index,
                         playing = currentRemoteKey == track.stableKey,
-                        onClick = { vm.playCloudTracks(work, detail.mainTracks, index) },
+                        onClick = { vm.playCloudOrLocal(work, detail.mainTracks, index) },
                     )
                 }
             }
@@ -527,7 +557,7 @@ private fun CloudDetailBody(
                         track = track,
                         index = index,
                         playing = currentRemoteKey == track.stableKey,
-                        onClick = { vm.playCloudTracks(work, listOf(track), 0) },
+                        onClick = { vm.playCloudOrLocal(work, listOf(track), 0, indexFallback = false) },
                     )
                 }
             }
@@ -543,6 +573,7 @@ private fun CloudDetailHero(
     totalDurationText: String?,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
+    onOpenCover: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     Box(
@@ -555,9 +586,13 @@ private fun CloudDetailHero(
         if (cover != null) {
             AsyncImage(
                 model = cover,
-                contentDescription = "作品封面",
+                contentDescription = "作品封面，点击查看封面大图",
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(enabled = onOpenCover != null, onClickLabel = "查看封面大图") {
+                        onOpenCover?.invoke()
+                    },
             )
         } else {
             Box(

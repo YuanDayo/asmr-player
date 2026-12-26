@@ -15,6 +15,10 @@ class AsmrApplication : Application(), coil.ImageLoaderFactory {
         com.kiite.player.domain.AsmrOneDownloads.init(this)
         // 下载任务队列（D1）：应用重启后恢复上次的任务状态
         com.kiite.player.domain.DownloadTasks.init(this)
+        // 日志尽早初始化：崩溃 / 主线程卡顿 / 导出文件都依赖它
+        com.kiite.player.data.AppLog.init(this)
+        com.kiite.player.data.AppLog.installCrashHandler()
+        com.kiite.player.data.AppLog.installMainThreadWatchdog(this)
     }
 
     /**
