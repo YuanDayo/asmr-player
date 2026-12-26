@@ -1,0 +1,225 @@
+{
+  "id": 243448,
+  "title": "幼馴染とドキドキ押し入れナイト!?in修学旅行【バイノーラル】",
+  "circle_id": 44418,
+  "name": "DLsite",
+  "nsfw": false,
+  "release": "2019-01-13",
+  "dl_count": 374085,
+  "price": 0,
+  "review_count": 216,
+  "rate_count": 49652,
+  "rate_average_2dp": 4.51,
+  "rate_count_detail": [
+    {
+      "review_point": 1,
+      "count": 679,
+      "ratio": 1
+    },
+    {
+      "review_point": 2,
+      "count": 878,
+      "ratio": 1
+    },
+    {
+      "review_point": 3,
+      "count": 5726,
+      "ratio": 11
+    },
+    {
+      "review_point": 4,
+      "count": 7516,
+      "ratio": 15
+    },
+    {
+      "review_point": 5,
+      "count": 34853,
+      "ratio": 70
+    }
+  ],
+  "rank": null,
+  "has_subtitle": false,
+  "create_date": "2019-01-13",
+  "vas": [
+    {
+      "id": "84ed307a-c654-5f5f-a6c5-f5baa92b7039",
+      "name": "加藤英美里"
+    }
+  ],
+  "tags": [
+    {
+      "id": 222,
+      "i18n": {
+        "en-us": {
+          "name": "Childhood Friend"
+        },
+        "ja-jp": {
+          "name": "幼なじみ"
+        },
+        "zh-cn": {
+          "name": "青梅竹马",
+          "history": [
+            {
+              "name": "青梅竹马",
+              "deprecatedAt": 1795785224697
+            },
+            {
+              "name": "幼なじみ",
+              "deprecatedAt": 1796045246804
+            }
+          ]
+        }
+      },
+      "name": "青梅竹马",
+      "upvote": 4,
+      "downvote": 0,
+      "voteRank": 19,
+      "voteStatus": 1,
+      "myVote": 0
+    },
+    {
+      "id": 496,
+      "i18n": {
+        "en-us": {
+          "name": "Binaural"
+        },
+        "ja-jp": {
+          "name": "バイノーラル/ダミヘ"
+        },
+        "zh-cn": {
+          "name": "双声道立体声/人头麦",
+          "history": [
+            {
+              "name": "环绕音",
+              "deprecatedAt": 1712218463247
+            },
+            {
+              "name": "双声道立体声/人头麦",
+              "deprecatedAt": 1795785224697
+            },
+            {
+              "name": "バイノーラル/ダミヘ",
+              "deprecatedAt": 1796045246805
+            }
+          ]
+        }
+      },
+      "name": "环绕音",
+      "upvote": 0,
+      "downvote": 0,
+      "voteRank": 15,
+      "voteStatus": 1,
+      "myVote": 0
+    },
+    {
+      "id": 497,
+      "i18n": {
+        "en-us": {
+          "name": "ASMR"
+        },
+        "ja-jp": {
+          "name": "ASMR"
+        },
+        "zh-cn": {
+          "name": "ASMR"
+        }
+      },
+      "name": "ASMR",
+      "upvote": 1,
+      "downvote": 0,
+      "voteRank": 16,
+      "voteStatus": 1,
+      "myVote": 0
+    },
+    {
+      "id": 4,
+      "i18n": {
+        "en-us": {
+          "name": "Lovey Dovey / Sweet Love"
+        },
+        "ja-jp": {
+          "name": "ラブラブ/あまあま"
+        },
+        "zh-cn": {
+          "name": "亲热/甜蜜",
+          "history": [
+            {
+              "name": "纯爱/甜蜜",
+              "deprecatedAt": 1712218463248
+            },
+            {
+              "name": "亲热/甜蜜",
+              "deprecatedAt": 1795785224696
+            },
+            {
+              "name": "ラブラブ/あまあま",
+              "deprecatedAt": 1796045246805
+            }
+          ]
+        }
+      },
+      "name": "纯爱/甜蜜",
+      "upvote": 3,
+      "downvote": 0,
+      "voteRank": 3,
+      "voteStatus": 0,
+      "myVote": 0
+    },
+    {
+      "id": 400,
+      "i18n": {
+        "en-us": {
+          "name": "Student"
+        },
+        "ja-jp": {
+          "name": "学生"
+        },
+        "zh-cn": {
+          "name": "学生"
+        }
+      },
+      "name": "学生",
+      "upvote": 1,
+      "downvote": 0,
+      "voteRank": 1,
+      "voteStatus": 0,
+      "myVote": 0
+    }
+  ],
+  "language_editions": [],
+  "original_workno": null,
+  "other_language_editions_in_db": [],
+  "translation_info": {
+    "lang": null,
+    "is_child": false,
+    "is_parent": false,
+    "is_original": true,
+    "is_volunteer": false,
+    "child_worknos": [],
+    "parent_workno": null,
+    "original_workno": null,
+    "is_translation_agree": false,
+    "translation_bonus_langs": [],
+    "is_translation_bonus_child": false
+  },
+  "work_attributes": "RG44418,male,SOU,SND,DLP,REV,JPN,496,497,222",
+  "age_category_string": "general",
+  "duration": 1988,
+  "source_type": "DLSITE",
+  "source_id": "RJ243448",
+  "source_url": "https://www.dlsite.com/maniax/work/=/product_id/RJ243448.html",
+  "userRating": null,
+  "review_text": null,
+  "progress": null,
+  "updated_at": null,
+  "user_name": "<REDACTED>",
+  "circle": {
+    "id": 44418,
+    "name": "DLsite",
+    "source_id": "RJ044418",
+    "source_type": "DLSITE"
+  },
+  "samCoverUrl": "https://api.asmr-200.com/api/cover/243448.jpg?type=sam",
+  "thumbnailCoverUrl": "https://api.asmr-200.com/api/cover/243448.jpg?type=240x240",
+  "mainCoverUrl": "https://api.asmr-200.com/api/cover/243448.jpg?type=main"
+}

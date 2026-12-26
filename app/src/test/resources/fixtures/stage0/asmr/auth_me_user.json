@@ -1,0 +1,11 @@
+{
+  "user": {
+    "loggedIn": true,
+    "name": "<REDACTED>",
+    "group": "user",
+    "email": "<REDACTED>",
+    "recommenderUuid": "<REDACTED-UUID>"
+  },
+  "auth": true,
+  "reg": true
+}

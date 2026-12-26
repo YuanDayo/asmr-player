@@ -1,0 +1,12 @@
+{
+  "keys": [
+    "pagination",
+    "works"
+  ],
+  "item_keys": [],
+  "pagination": {
+    "currentPage": 1,
+    "pageSize": 3,
+    "totalCount": 0
+  }
+}

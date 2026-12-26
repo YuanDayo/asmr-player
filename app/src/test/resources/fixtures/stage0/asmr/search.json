@@ -1,0 +1,432 @@
+{
+  "works": [
+    {
+      "id": 254160,
+      "title": "後輩彼女、ゆずきと癒されおうちデート♪～ドキドキ耳かきサロンごっこ～【バイノーラル】",
+      "circle_id": 44418,
+      "name": "DLsite",
+      "nsfw": false,
+      "release": "2019-05-26",
+      "dl_count": 337823,
+      "price": 0,
+      "review_count": 138,
+      "rate_count": 42659,
+      "rate_average_2dp": 4.51,
+      "rate_count_detail": [
+        {
+          "review_point": 1,
+          "count": 562,
+          "ratio": 1
+        },
+        {
+          "review_point": 2,
+          "count": 736,
+          "ratio": 1
+        },
+        {
+          "review_point": 3,
+          "count": 4867,
+          "ratio": 11
+        },
+        {
+          "review_point": 4,
+          "count": 6646,
+          "ratio": 15
+        },
+        {
+          "review_point": 5,
+          "count": 29848,
+          "ratio": 69
+        }
+      ],
+      "rank": null,
+      "has_subtitle": false,
+      "create_date": "2019-05-26",
+      "vas": [
+        {
+          "id": "d512972b-e1c7-5d95-97b2-bc412177acd8",
+          "name": "豊田萌絵"
+        }
+      ],
+      "tags": [
+        {
+          "id": 56,
+          "i18n": {
+            "en-us": {
+              "name": "Healing"
+            },
+            "ja-jp": {
+              "name": "癒し"
+            },
+            "zh-cn": {
+              "name": "治愈",
+              "history": [
+                {
+                  "name": "治愈",
+                  "deprecatedAt": 1795785224712
+                },
+                {
+                  "name": "癒し",
+                  "deprecatedAt": 1796045246815
+                }
+              ]
+            }
+          },
+          "name": "治愈",
+          "upvote": 0,
+          "downvote": 0,
+          "voteRank": 15,
+          "voteStatus": 1
+        },
+        {
+          "id": 285,
+          "i18n": {
+            "en-us": {
+              "name": "Junior / Senior (at work, school, etc)"
+            },
+            "ja-jp": {
+              "name": "先輩/後輩"
+            },
+            "zh-cn": {
+              "name": "前辈/后辈",
+              "history": [
+                {
+                  "name": "前辈/后辈",
+                  "deprecatedAt": 1795785224704
+                },
+                {
+                  "name": "先輩/後輩",
+                  "deprecatedAt": 1796045246810
+                }
+              ]
+            }
+          },
+          "name": "前辈/后辈",
+          "upvote": 0,
+          "downvote": 0,
+          "voteRank": 15,
+          "voteStatus": 1
+        },
+        {
+          "id": 442,
+          "i18n": {
+            "en-us": {
+              "name": "Ear Cleaning"
+            },
+            "ja-jp": {
+              "name": "耳かき"
+            },
+            "zh-cn": {
+              "name": "掏耳",
+              "history": [
+                {
+                  "name": "掏耳",
+                  "deprecatedAt": 1795785224705
+                },
+                {
+                  "name": "耳かき",
+                  "deprecatedAt": 1796045246809
+                }
+              ]
+            }
+          },
+          "name": "掏耳",
+          "upvote": 1,
+          "downvote": 0,
+          "voteRank": 16,
+          "voteStatus": 1
+        },
+        {
+          "id": 496,
+          "i18n": {
+            "en-us": {
+              "name": "Binaural"
+            },
+            "ja-jp": {
+              "name": "バイノーラル/ダミヘ"
+            },
+            "zh-cn": {
+              "name": "双声道立体声/人头麦",
+              "history": [
+                {
+                  "name": "环绕音",
+                  "deprecatedAt": 1712218463247
+                },
+                {
+                  "name": "双声道立体声/人头麦",
+                  "deprecatedAt": 1795785224697
+                },
+                {
+                  "name": "バイノーラル/ダミヘ",
+                  "deprecatedAt": 1796045246805
+                }
+              ]
+            }
+          },
+          "name": "环绕音",
+          "upvote": 0,
+          "downvote": 0,
+          "voteRank": 15,
+          "voteStatus": 1
+        },
+        {
+          "id": 497,
+          "i18n": {
+            "en-us": {
+              "name": "ASMR"
+            },
+            "ja-jp": {
+              "name": "ASMR"
+            },
+            "zh-cn": {
+              "name": "ASMR"
+            }
+          },
+          "name": "ASMR",
+          "upvote": 0,
+          "downvote": 0,
+          "voteRank": 15,
+          "voteStatus": 1
+        }
+      ],
+      "language_editions": [],
+      "original_workno": null,
+      "other_language_editions_in_db": [],
+      "translation_info": {
+        "lang": null,
+        "is_child": false,
+        "is_parent": false,
+        "is_original": true,
+        "is_volunteer": false,
+        "child_worknos": [],
+        "parent_workno": null,
+        "original_workno": null,
+        "is_translation_agree": false,
+        "translation_bonus_langs": [],
+        "is_translation_bonus_child": false
+      },
+      "work_attributes": "RG44418,male,SOU,SND,DLP,REV,JPN,496,497,285,442,056",
+      "age_category_string": "general",
+      "duration": 1165,
+      "source_type": "DLSITE",
+      "source_id": "RJ254160",
+      "source_url": "https://www.dlsite.com/maniax/work/=/product_id/RJ254160.html",
+      "userRating": null,
+      "playlistStatus": {
+        "__SYS_PLAYLIST_LIKED": false,
+        "__SYS_PLAYLIST_MARKED": false
+      },
+      "circle": {
+        "id": 44418,
+        "name": "DLsite",
+        "source_id": "RJ044418",
+        "source_type": "DLSITE"
+      },
+      "samCoverUrl": "https://api.asmr-200.com/api/cover/254160.jpg?type=sam",
+      "thumbnailCoverUrl": "https://api.asmr-200.com/api/cover/254160.jpg?type=240x240",
+      "mainCoverUrl": "https://api.asmr-200.com/api/cover/254160.jpg?type=main"
+    },
+    {
+      "id": 276179,
+      "title": "与猫咖店员一同度过，什～么都不干的时间【双路立体声】【日语版・英语版・中文版】",
+      "circle_id": 44418,
+      "name": "DLsite",
+      "nsfw": false,
+      "release": "2020-01-27",
+      "dl_count": 226070,
+      "price": 0,
+      "review_count": 119,
+      "rate_count": 31468,
+      "rate_average_2dp": 4.62,
+      "rate_count_detail": [
+        {
+          "review_point": 1,
+          "count": 258,
+          "ratio": 0
+        },
+        {
+          "review_point": 2,
+          "count": 317,
+          "ratio": 1
+        },
+        {
+          "review_point": 3,
+          "count": 2724,
+          "ratio": 8
+        },
+        {
+          "review_point": 4,
+          "count": 4541,
+          "ratio": 14
+        },
+        {
+          "review_point": 5,
+          "count": 23628,
+          "ratio": 75
+        }
+      ],
+      "rank": null,
+      "has_subtitle": false,
+      "create_date": "2020-01-27",
+      "vas": [
+        {
+          "id": "683ae5a6-a192-5821-86cd-855819d9c039",
+          "name": "門脇舞以"
+        }
+      ],
+      "tags": [
+        {
+          "id": 56,
+          "i18n": {
+            "en-us": {
+              "name": "Healing"
+            },
+            "ja-jp": {
+              "name": "癒し"
+            },
+            "zh-cn": {
+              "name": "治愈",
+              "history": [
+                {
+                  "name": "治愈",
+                  "deprecatedAt": 1795785224712
+                },
+                {
+                  "name": "癒し",
+                  "deprecatedAt": 1796045246815
+                }
+              ]
+            }
+          },
+          "name": "治愈",
+          "upvote": 0,
+          "downvote": 0,
+          "voteRank": 15,
+          "voteStatus": 1
+        },
+        {
+          "id": 442,
+          "i18n": {
+            "en-us": {
+              "name": "Ear Cleaning"
+            },
+            "ja-jp": {
+              "name": "耳かき"
+            },
+            "zh-cn": {
+              "name": "掏耳",
+              "history": [
+                {
+                  "name": "掏耳",
+                  "deprecatedAt": 1795785224705
+                },
+                {
+                  "name": "耳かき",
+                  "deprecatedAt": 1796045246809
+                }
+              ]
+            }
+          },
+          "name": "掏耳",
+          "upvote": 0,
+          "downvote": 0,
+          "voteRank": 15,
+          "voteStatus": 1
+        },
+        {
+          "id": 496,
+          "i18n": {
+            "en-us": {
+              "name": "Binaural"
+            },
+            "ja-jp": {
+              "name": "バイノーラル/ダミヘ"
+            },
+            "zh-cn": {
+              "name": "双声道立体声/人头麦",
+              "history": [
+                {
+                  "name": "环绕音",
+                  "deprecatedAt": 1712218463247
+                },
+                {
+                  "name": "双声道立体声/人头麦",
+                  "deprecatedAt": 1795785224697
+                },
+                {
+                  "name": "バイノーラル/ダミヘ",
+                  "deprecatedAt": 1796045246805
+                }
+              ]
+            }
+          },
+          "name": "环绕音",
+          "upvote": 0,
+          "downvote": 0,
+          "voteRank": 15,
+          "voteStatus": 1
+        },
+        {
+          "id": 497,
+          "i18n": {
+            "en-us": {
+              "name": "ASMR"
+            },
+            "ja-jp": {
+              "name": "ASMR"
+            },
+            "zh-cn": {
+              "name": "ASMR"
+            }
+          },
+          "name": "ASMR",
+          "upvote": 0,
+          "downvote": 0,
+          "voteRank": 15,
+          "voteStatus": 1
+        }
+      ],
+      "language_editions": [],
+      "original_workno": null,
+      "other_language_editions_in_db": [],
+      "translation_info": {
+        "lang": null,
+        "is_child": false,
+        "is_parent": false,
+        "is_original": true,
+        "is_volunteer": false,
+        "child_worknos": [],
+        "parent_workno": null,
+        "original_workno": null,
+        "is_translation_agree": false,
+        "translation_bonus_langs": [],
+        "is_translation_bonus_child": false
+      },
+      "work_attributes": "RG44418,male,SOU,ENG,CHI,JPN,CHI_HANT,CHI_HANS,DOT,SND,REV,DLP,VET,496,497,442,056",
+      "age_category_string": "general",
+      "duration": 1852,
+      "source_type": "DLSITE",
+      "source_id": "RJ276179",
+      "source_url": "https://www.dlsite.com/maniax/work/=/product_id/RJ276179.html",
+      "userRating": null,
+      "playlistStatus": {
+        "__SYS_PLAYLIST_LIKED": false,
+        "__SYS_PLAYLIST_MARKED": false
+      },
+      "circle": {
+        "id": 44418,
+        "name": "DLsite",
+        "source_id": "RJ044418",
+        "source_type": "DLSITE"
+      },
+      "samCoverUrl": "https://api.asmr-200.com/api/cover/276179.jpg?type=sam",
+      "thumbnailCoverUrl": "https://api.asmr-200.com/api/cover/276179.jpg?type=240x240",
+      "mainCoverUrl": "https://api.asmr-200.com/api/cover/276179.jpg?type=main"
+    }
+  ],
+  "pagination": {
+    "currentPage": 1,
+    "pageSize": 20,
+    "totalCount": 4816
+  }
+}

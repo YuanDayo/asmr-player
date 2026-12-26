@@ -1,0 +1,10 @@
+{
+  "user": {
+    "loggedIn": true,
+    "name": "guest",
+    "group": "user",
+    "email": "<REDACTED>",
+    "recommenderUuid": "441f15dc-a061-4ab3-a5cb-541bf5a75535"
+  },
+  "token": "<REDACTED>"
+}

@@ -1,0 +1,110 @@
+[
+  {
+    "type": "folder",
+    "title": "mp3",
+    "children": [
+      {
+        "type": "audio",
+        "hash": "243448/51934",
+        "title": "Tr1.mp3",
+        "work": {
+          "id": 243448,
+          "source_id": "RJ243448",
+          "source_type": "DLSITE"
+        },
+        "workTitle": "幼馴染とドキドキ押し入れナイト!?in修学旅行【バイノーラル】",
+        "mediaStreamUrl": "https://raw.kiko-play-niptan.one/media/stream/hvdb/5500-5599/RJ243448/mp3/Tr1.mp3",
+        "mediaDownloadUrl": "https://raw.kiko-play-niptan.one/media/download/hvdb/5500-5599/RJ243448/mp3/Tr1.mp3",
+        "streamLowQualityUrl": "",
+        "duration": 317.592,
+        "size": 7622278
+      },
+      {
+        "type": "audio",
+        "hash": "243448/461671",
+        "title": "Tr2.mp3",
+        "work": {
+          "id": 243448,
+          "source_id": "RJ243448",
+          "source_type": "DLSITE"
+        },
+        "workTitle": "幼馴染とドキドキ押し入れナイト!?in修学旅行【バイノーラル】",
+        "mediaStreamUrl": "https://raw.kiko-play-niptan.one/media/stream/hvdb/5500-5599/RJ243448/mp3/Tr2.mp3",
+        "mediaDownloadUrl": "https://raw.kiko-play-niptan.one/media/download/hvdb/5500-5599/RJ243448/mp3/Tr2.mp3",
+        "streamLowQualityUrl": "",
+        "duration": 1508.352,
+        "size": 36200518
+      },
+      {
+        "type": "audio",
+        "hash": "243448/51937",
+        "title": "Tr3.mp3",
+        "work": {
+          "id": 243448,
+          "source_id": "RJ243448",
+          "source_type": "DLSITE"
+        },
+        "workTitle": "幼馴染とドキドキ押し入れナイト!?in修学旅行【バイノーラル】",
+        "mediaStreamUrl": "https://raw.kiko-play-niptan.one/media/stream/hvdb/5500-5599/RJ243448/mp3/Tr3.mp3",
+        "mediaDownloadUrl": "https://raw.kiko-play-niptan.one/media/download/hvdb/5500-5599/RJ243448/mp3/Tr3.mp3",
+        "streamLowQualityUrl": "",
+        "duration": 162.504,
+        "size": 3900166
+      }
+    ]
+  },
+  {
+    "type": "folder",
+    "title": "wav",
+    "children": [
+      {
+        "type": "audio",
+        "hash": "243448/462216",
+        "title": "Tr1.wav",
+        "work": {
+          "id": 243448,
+          "source_id": "RJ243448",
+          "source_type": "DLSITE"
+        },
+        "workTitle": "幼馴染とドキドキ押し入れナイト!?in修学旅行【バイノーラル】",
+        "mediaStreamUrl": "https://raw.kiko-play-niptan.one/media/stream/hvdb/5500-5599/RJ243448/wav/Tr1.wav",
+        "mediaDownloadUrl": "https://raw.kiko-play-niptan.one/media/download/hvdb/5500-5599/RJ243448/wav/Tr1.wav",
+        "streamLowQualityUrl": "https://fast.kiko-play-niptan.one/media/stream/hvdb/5500-5599/RJ243448/wav/Tr1.m4a",
+        "duration": 317.54327,
+        "size": 91452608
+      },
+      {
+        "type": "audio",
+        "hash": "243448/462217",
+        "title": "Tr2.wav",
+        "work": {
+          "id": 243448,
+          "source_id": "RJ243448",
+          "source_type": "DLSITE"
+        },
+        "workTitle": "幼馴染とドキドキ押し入れナイト!?in修学旅行【バイノーラル】",
+        "mediaStreamUrl": "https://raw.kiko-play-niptan.one/media/stream/hvdb/5500-5599/RJ243448/wav/Tr2.wav",
+        "mediaDownloadUrl": "https://raw.kiko-play-niptan.one/media/download/hvdb/5500-5599/RJ243448/wav/Tr2.wav",
+        "streamLowQualityUrl": "https://fast.kiko-play-niptan.one/media/stream/hvdb/5500-5599/RJ243448/wav/Tr2.m4a",
+        "duration": 1508.3125,
+        "size": 434394146
+      },
+      {
+        "type": "audio",
+        "hash": "243448/462218",
+        "title": "Tr3.wav",
+        "work": {
+          "id": 243448,
+          "source_id": "RJ243448",
+          "source_type": "DLSITE"
+        },
+        "workTitle": "幼馴染とドキドキ押し入れナイト!?in修学旅行【バイノーラル】",
+        "mediaStreamUrl": "https://raw.kiko-play-niptan.one/media/stream/hvdb/5500-5599/RJ243448/wav/Tr3.wav",
+        "mediaDownloadUrl": "https://raw.kiko-play-niptan.one/media/download/hvdb/5500-5599/RJ243448/wav/Tr3.wav",
+        "streamLowQualityUrl": "https://fast.kiko-play-niptan.one/media/stream/hvdb/5500-5599/RJ243448/wav/Tr3.m4a",
+        "duration": 162.46635,
+        "size": 46790456
+      }
+    ]
+  }
+]

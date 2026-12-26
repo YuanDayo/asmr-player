@@ -1,0 +1,32 @@
+{
+  "keys": [
+    "pagination",
+    "playlists"
+  ],
+  "playlist_keys": [
+    "created_at",
+    "description",
+    "id",
+    "latestWorkID",
+    "locale",
+    "mainCoverUrl",
+    "name",
+    "playback_count",
+    "privacy",
+    "updated_at",
+    "user_name",
+    "works_count"
+  ],
+  "playlists": [
+    {
+      "id": "f7128a2e-2a40-45bb-a74f-e15ff19dfb06",
+      "name": "__SYS_PLAYLIST_LIKED",
+      "works_count": 1
+    },
+    {
+      "id": "5a41eb13-b501-4473-8b80-433473da965a",
+      "name": "__SYS_PLAYLIST_MARKED",
+      "works_count": 0
+    }
+  ]
+}

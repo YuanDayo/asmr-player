@@ -1,0 +1,237 @@
+[
+  {
+    "id": 509,
+    "name": "3D作品",
+    "i18n": {
+      "en-us": {
+        "name": "3D Works"
+      },
+      "ja-jp": {
+        "name": "3D作品"
+      },
+      "zh-cn": {
+        "name": "3D作品"
+      }
+    },
+    "count": 37
+  },
+  {
+    "id": 493,
+    "name": "ABO",
+    "i18n": {
+      "en-us": {
+        "name": "Omegaverse",
+        "history": []
+      },
+      "ja-jp": {
+        "name": "オメガバース"
+      },
+      "zh-cn": {
+        "name": "ABO世界观",
+        "history": [
+          {
+            "name": "ABO",
+            "deprecatedAt": 1754969048201
+          },
+          {
+            "name": "ABO世界观",
+            "deprecatedAt": 1795785224708
+          },
+          {
+            "name": "オメガバース",
+            "deprecatedAt": 1796045246813
+          }
+        ]
+      }
+    },
+    "count": 3
+  },
+  {
+    "id": 10000,
+    "name": "AI",
+    "i18n": {
+      "en-us": {
+        "name": null
+      },
+      "ja-jp": {
+        "name": null
+      },
+      "zh-cn": {
+        "name": null
+      }
+    },
+    "count": 10785
+  },
+  {
+    "id": 497,
+    "name": "ASMR",
+    "i18n": {
+      "en-us": {
+        "name": "ASMR"
+      },
+      "ja-jp": {
+        "name": "ASMR"
+      },
+      "zh-cn": {
+        "name": "ASMR"
+      }
+    },
+    "count": 18480
+  },
+  {
+    "id": 37,
+    "name": "BL/男同性恋",
+    "i18n": {
+      "en-us": {
+        "name": "Boys' Love",
+        "history": [
+          {
+            "name": "Boys Love",
+            "deprecatedAt": 1712218463252
+          }
+        ]
+      },
+      "ja-jp": {
+        "name": null
+      },
+      "zh-cn": {
+        "name": "BL",
+        "history": [
+          {
+            "name": "BL/男同性恋",
+            "deprecatedAt": 1754969048199
+          },
+          {
+            "name": "BL",
+            "deprecatedAt": 1795785224695
+          },
+          {
+            "name": "ボーイズラブ",
+            "deprecatedAt": 1796045246802
+          }
+        ]
+      }
+    },
+    "count": 92
+  },
+  {
+    "id": 644,
+    "name": "BSS/暗恋被抢",
+    "i18n": {
+      "en-us": {
+        "name": "BSS / Thwarted Love"
+      },
+      "ja-jp": {
+        "name": "BSS"
+      },
+      "zh-cn": {
+        "name": "BSS/暗恋被抢",
+        "history": [
+          {
+            "name": "BSS/暗恋被抢",
+            "deprecatedAt": 1795785224695
+          },
+          {
+            "name": "BSS",
+            "deprecatedAt": 1796045246802
+          }
+        ]
+      }
+    },
+    "count": 43
+  },
+  {
+    "id": 86,
+    "name": "cosplay/角色扮演",
+    "i18n": {
+      "en-us": {
+        "name": "Cosplay"
+      },
+      "ja-jp": {
+        "name": "コスプレ"
+      },
+      "zh-cn": {
+        "name": "Cosplay/角色扮演",
+        "history": [
+          {
+            "name": "cosplay/角色扮演",
+            "deprecatedAt": 1754969048197
+          },
+          {
+            "name": "Cosplay/角色扮演",
+            "deprecatedAt": 1795785224699
+          },
+          {
+            "name": "コスプレ",
+            "deprecatedAt": 1796045246805
+          }
+        ]
+      }
+    },
+    "count": 536
+  },
+  {
+    "id": 119,
+    "name": "GAY/男同",
+    "i18n": {
+      "en-us": {
+        "name": "Gay",
+        "history": [
+          {
+            "name": "Male Homosexuality",
+            "deprecatedAt": 1712218463253
+          }
+        ]
+      },
+      "ja-jp": {
+        "name": "ゲイ/男同士"
+      },
+      "zh-cn": {
+        "name": "GAY/男同",
+        "history": [
+          {
+            "name": "GAY/男同",
+            "deprecatedAt": 1795785224698
+          },
+          {
+            "name": "ゲイ/男同士",
+            "deprecatedAt": 1796045246805
+          }
+        ]
+      }
+    },
+    "count": 150
+  },
+  {
+    "id": 232,
+    "name": "OL",
+    "i18n": {
+      "en-us": {
+        "name": "Office Lady"
+      },
+      "ja-jp": {
+        "name": "OL"
+      },
+      "zh-cn": {
+        "name": "OL"
+      }
+    },
+    "count": 749
+  },
+  {
+    "id": 136,
+    "name": "SM",
+    "i18n": {
+      "en-us": {
+        "name": "SM"
+      },
+      "ja-jp": {
+        "name": "SM"
+      },
+      "zh-cn": {
+        "name": "SM"
+      }
+    },
+    "count": 1345
+  }
+]

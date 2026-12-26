@@ -1,0 +1,579 @@
+{
+  "version": "1.1",
+  "workno": "RJ01752211",
+  "revision": "01a1ba1f-cd34-77a7-aa15-d80a266c2b05",
+  "hash": "e8325977c11eaebe8eadfcf1642d3cec",
+  "updated_at": "2026-11-08 07:47:05",
+  "tree": [
+    {
+      "type": "folder",
+      "name": "【二次创作ASMR】Alla nuova vita～狼与安全屋～",
+      "path": "【二次创作ASMR】Alla nuova vita～狼与安全屋～",
+      "children": [
+        {
+          "type": "folder",
+          "name": "LRC字幕文件",
+          "path": "【二次创作ASMR】Alla nuova vita～狼与安全屋～/LRC字幕文件",
+          "children": [
+            {
+              "type": "file",
+              "name": "LRC文件使用说明.txt",
+              "hashname": "83d2b7cb2db6cda2ec92c96c3b1c7b40.txt"
+            }
+          ]
+        },
+        {
+          "type": "folder",
+          "name": "MP3",
+          "path": "【二次创作ASMR】Alla nuova vita～狼与安全屋～/MP3",
+          "children": [
+            {
+              "type": "file",
+              "name": "Track1-新沃尔西尼重逢（导入）.mp3",
+              "hashname": "cfff3a2a0aed0639707c56440923b4d1.mp3"
+            },
+            {
+              "type": "file",
+              "name": "Track2-老酒馆，老朋友.mp3",
+              "hashname": "3a5bf2a2d49cb746110c8205d844152b.mp3"
+            },
+            {
+              "type": "folder",
+              "name": "无BGM",
+              "path": "【二次创作ASMR】Alla nuova vita～狼与安全屋～/MP3/无BGM",
+              "children": []
+            }
+          ]
+        },
+        {
+          "type": "folder",
+          "name": "WAV",
+          "path": "【二次创作ASMR】Alla nuova vita～狼与安全屋～/WAV",
+          "children": [
+            {
+              "type": "folder",
+              "name": "无BGM",
+              "path": "【二次创作ASMR】Alla nuova vita～狼与安全屋～/WAV/无BGM",
+              "children": []
+            }
+          ]
+        },
+        {
+          "type": "folder",
+          "name": "赠品",
+          "path": "【二次创作ASMR】Alla nuova vita～狼与安全屋～/赠品",
+          "children": [
+            {
+              "type": "file",
+              "name": "中文台本.pdf",
+              "hashname": "53541cce1112a4efd841f2467d51a87e.pdf"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "playfile": {
+    "cfff3a2a0aed0639707c56440923b4d1.mp3": {
+      "type": "audio",
+      "length": 9608950,
+      "size": "9.2MB",
+      "audio": {
+        "optimized": {
+          "name": "cfff3a2a0aed0639707c56440923b4d1.mp3",
+          "duration": 326.16,
+          "bit_rate": 763908,
+          "length": 31144550,
+          "size": "29.7MB"
+        }
+      }
+    },
+    "3a5bf2a2d49cb746110c8205d844152b.mp3": {
+      "type": "audio",
+      "length": 42160903,
+      "size": "40.2MB",
+      "audio": {
+        "optimized": {
+          "name": "3a5bf2a2d49cb746110c8205d844152b.mp3",
+          "duration": 1682.52,
+          "bit_rate": 304739,
+          "length": 64091183,
+          "size": "61.1MB"
+        }
+      }
+    },
+    "1b733405da4e993aa0827ef1cc4c413e.mp3": {
+      "type": "audio",
+      "length": 11797639,
+      "size": "11.3MB",
+      "audio": {
+        "optimized": {
+          "name": "1b733405da4e993aa0827ef1cc4c413e.mp3",
+          "duration": 417.384,
+          "bit_rate": 621962,
+          "length": 32449655,
+          "size": "30.9MB"
+        }
+      }
+    },
+    "6f5b08a1ff196c25a4fe246f4c17b22a.mp3": {
+      "type": "audio",
+      "length": 20839687,
+      "size": "19.9MB",
+      "audio": {
+        "optimized": {
+          "name": "6f5b08a1ff196c25a4fe246f4c17b22a.mp3",
+          "duration": 794.136,
+          "bit_rate": 420940,
+          "length": 41785535,
+          "size": "39.8MB"
+        }
+      }
+    },
+    "83d2b7cb2db6cda2ec92c96c3b1c7b40.txt": {
+      "type": "text",
+      "length": 688,
+      "size": "688.0B",
+      "text": {
+        "optimized": {
+          "name": "83d2b7cb2db6cda2ec92c96c3b1c7b40.txt",
+          "encoding": "UTF-8",
+          "length": 688,
+          "size": "688.0B"
+        }
+      }
+    },
+    "53541cce1112a4efd841f2467d51a87e.pdf": {
+      "type": "pdf",
+      "length": 780195,
+      "size": "761.9KB",
+      "pdf": {
+        "page": [
+          {
+            "optimized": {
+              "name": "a43e84b97873450ca0d92554c2284ee6.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 113127,
+              "size": "110.5KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "5e31c124a80900ffa12d3745c1586d3a.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 88594,
+              "size": "86.5KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "5ee9f944e6bc4c6cb978cfec669a50cc.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 42931,
+              "size": "41.9KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "74ea4c3b521b7bf9331447ba01778128.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 120182,
+              "size": "117.4KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "dc8e89c3397233825d0a363245a7fea5.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 171329,
+              "size": "167.3KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "932ac22811a2a4ac56d2223f3eda0844.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 117844,
+              "size": "115.1KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "b2bfd68beb787249680be1576df97b56.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 138295,
+              "size": "135.1KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "fcadef48392e438e3329df46b00cdc6b.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 166843,
+              "size": "162.9KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "0f15c118ddae9137b72c757fff970f10.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 156325,
+              "size": "152.7KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "1199283353fb31a8ee59f49005956066.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 152296,
+              "size": "148.7KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "3b3c043a5422b6d86d64a1253a2ad6db.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 134723,
+              "size": "131.6KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "96840a854103a46fe07e73f068fd7cde.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 139510,
+              "size": "136.2KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "40a53a9773d22616553a0b8a72c20c8c.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 146265,
+              "size": "142.8KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "a2ce4a98a4073bfbf0685673025ca6ee.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 148917,
+              "size": "145.4KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "50b630b1aeb4b857f23e7b3aa8aaabb2.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 114439,
+              "size": "111.8KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "8d68ff313e4a076b0d211540872707e0.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 102936,
+              "size": "100.5KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "534a7c2c87583de34d09c3cbb8a4b7ba.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 33129,
+              "size": "32.4KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "81cb9cba7b9ed9a8bfdf238743b4ffdc.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 96276,
+              "size": "94KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "1fcc6b6f8539dd14f931f5f9f3ad2cc5.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 114586,
+              "size": "111.9KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "7a3135cac716cf6770dfcac566e9624e.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 97478,
+              "size": "95.2KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "39770f72135eac7bfb49fe0ed088c2d2.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 114127,
+              "size": "111.5KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "311c6c750ca19903a30169b5eb71d982.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 83803,
+              "size": "81.8KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "1adec3738fa86ef97be5b5c2d2ff7ff8.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 101880,
+              "size": "99.5KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "10a1efb80a56b8df652d4471e1c1f9cb.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 127902,
+              "size": "124.9KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "a5ffb2654ee2254377218ee8d9a5a53c.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 86399,
+              "size": "84.4KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "9f41a6cf2828627d61f75a0b652526ab.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 65514,
+              "size": "64KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "d6276ce239f444b31990f73fcdb9e791.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 95939,
+              "size": "93.7KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "76be5f19e447c22debadda0214a26bf3.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 113960,
+              "size": "111.3KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "87cda2078a692804559391dc9a22898c.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 120394,
+              "size": "117.6KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "6e54ff75de6999599d6883cf256ba5e7.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 30477,
+              "size": "29.8KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "bb62c06603c1f00b1053141ec2186553.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 67256,
+              "size": "65.7KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "2b73fab68d9ba044e9536eb693a463bb.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 72797,
+              "size": "71.1KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "12545ac3111c592c7620ca5ff7e53acd.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 127496,
+              "size": "124.5KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "f333683fa2c8cbfd931124e292f0a387.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 128692,
+              "size": "125.7KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "b9070f6bf6639f6bec81569b31eaf9ef.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 60942,
+              "size": "59.5KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "b59d3b48cf8b10c776a2c0d2aaec1954.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 67155,
+              "size": "65.6KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "bc228979999686af40e671b1ad8ace3a.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 94811,
+              "size": "92.6KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "fd6c28abc13ba1032c4e99597553eed1.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 97789,
+              "size": "95.5KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "239fcc5670fcde8aa4c218cae6fafc3d.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 68029,
+              "size": "66.4KB",
+              "crypt": true
+            }
+          },
+          {
+            "optimized": {
+              "name": "82a896438b64097dc0d70f054f05d6b0.jpg",
+              "width": 906,
+              "height": 1280,
+              "length": 90408,
+              "size": "88.3KB",
+              "crypt": true
+            }
+          }
+        ]
+      }
+    },
+    "8e3f33da6f7a61a461a5a59de954973d.jpg": {
+      "type": "image",
+      "length": 1432936,
+      "size": "1.4MB",
+      "image": {
+        "files": {
+          "name": "8e3f33da6f7a61a461a5a59de954973d.jpg",
+          "width": 5728,
+          "height": 3797,
+          "length": 1432936,
+          "size": "1.4MB",
+          "crypt": false
+        },
+        "optimized": {
+          "name": "8e3f33da6f7a61a461a5a59de954973d.jpg",
+          "width": 1280,
+          "height": 848,
+          "length": 217412,
+          "size": "212.3KB",
+          "crypt": true
+        }
+      }
+    }
+  }
+}

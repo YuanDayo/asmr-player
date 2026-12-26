@@ -1,0 +1,16 @@
+{
+  "keys": [
+    "expires",
+    "params",
+    "url"
+  ],
+  "url_host": "https://play.dl.dlsite.com/content/work/doujin/RJ01689000/RJ01688387/",
+  "params_type": "dict",
+  "params_keys": [
+    "Key-Pair-Id",
+    "Policy",
+    "Signature"
+  ],
+  "params_len": 632,
+  "expires": "2026-12-27T03:11:13+09:00"
+}

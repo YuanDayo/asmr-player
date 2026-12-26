@@ -1,0 +1,13 @@
+{
+  "keys": [
+    "account_id",
+    "customer_id",
+    "production_id",
+    "admin_id",
+    "is_super_user",
+    "login_id",
+    "created_at",
+    "can_use_manga_translation"
+  ],
+  "customer_id_present": true
+}
