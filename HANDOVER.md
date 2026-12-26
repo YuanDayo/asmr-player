@@ -749,6 +749,13 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 - **首页书签区**：`HomeScreen` 在「继续收听」卡下方新增书签区，展示按创建时间倒序的最近 3 条书签（时间点徽标、作品/曲目名、标签与备注/台本句摘要），点击调用 `vm.openBookmark(bm)` 继续播放；「查看全部」打开 `BookmarksPanel`；无书签时显示引导卡；`BookmarksPanel.clockOf` 改为 `internal` 复用。
 - 验证：`testReleaseUnitTest` 814 tests / 0 fail（新增分类接口解析、facet 路径编码、控制器按分类+升序请求、关键词+价格升序请求用例）；`assembleDebug` 通过；`check_ui_tokens.py` 与 `check_a11y.py` 通过。真机本轮被 PIN 锁屏拦住，未做 UI 点击验证。
 
+### 2026-12-27 凌晨：云端探索筛选收口 / 清理重复页面
+- **云端筛选集成**：`LibraryScreen` 云端探索控制区不再平铺排序 chip、有字幕、升降序、社团/声优/标签三行分类；改为「来源（DLsite / kikoeru）+ 排序 ▾（当前排序+方向）+ 筛选 N」一行，对齐曲库筛选交互。排序点开 `AppBottomSheet`（排序方式 FlowRow + kikoeru 升序/降序）；筛选点开 `CloudExploreFilterSheet` 底部弹层，顶部横向分区 chip（条件 / 社团 / 声优 / 标签，激活项带 ●），分区内为可搜索、按作品数降序的下拉列表（含重试与清除筛选）。生效筛选在控制行以独立 chip 展示，点一下只撤一条，另有「清除筛选」。kikoeru 账号行压缩为单行（已登录显示账号+收藏数+刷新）。
+- **移除重复的独立「在线作品」页**：删除 `CloudOnlineLibraryScreen.kt`（与融合进曲库搜索的云端探索重复，且用 M3 `FilterChip`、排序项少、无分类/登录）；曲库顶栏云图标改为打开曲库搜索页并展开 kikoeru 云端探索（`seedSourceTab = 3`），与首页「更多」同一落点。
+- **收藏页统一**：`CloudFavoritesScreen` 标题由「云端收藏」改为「收藏」（与首页入口一致），页内 Tab、歌单、文件夹、只看折扣 chip 从 M3 `FilterChip` 统一为 `AsmrFilterChip`。
+- **首页云端发现去重**：「热门 / 新作·高分·有字幕」两个都只做跳转的 TextAction 合并为一个状态说明 + 单个「浏览全部 · 筛选分类 / 排序筛选」入口。
+- 验证：`testReleaseUnitTest` 814 tests / 0 fail；`assembleDebug` 通过；UI 令牌与无障碍门禁通过（a11y 扫描 190 文件）。按用户要求本轮不推送。
+
 ### 尚未完成 / 下一步优先
 1. 在线收藏区真机下载完成链路（asmr.one 直接下载 → 自动消失并变成本地作品；DLsite zip 自动解压 → 本地作品）尚未在真机点过，需在方便时用一部小体量作品复核。
 2. asmr.one 正式账号写操作未在真实账号执行（请求体/回滚/退出隔离由单测覆盖）；DLsite 收藏多页/多文件夹与带真实字幕作品待账号数据复核（当前有 fixture/开源 fixture 覆盖）。

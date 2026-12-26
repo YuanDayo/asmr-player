@@ -129,13 +129,21 @@ fun CloudDiscoverSection(
                 else -> "热门"
             }
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = Spacing.xs),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextAction(text = sortLabel, onClick = { onOpenExplore(source) })
-                TextAction(text = if (source == CloudSource.ASMR_ONE) "新作 / 高分 / 有字幕 →" else "已购 / 免费 / 排行 / 折扣 →", onClick = {
-                    onOpenExplore(source)
-                })
+                Text(
+                    sortLabel,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                TextAction(
+                    text = if (source == CloudSource.ASMR_ONE) "浏览全部 · 筛选分类" else "浏览全部 · 排序筛选",
+                    onClick = { onOpenExplore(source) },
+                )
             }
             when {
                 state.loading && list.isEmpty() -> Text(

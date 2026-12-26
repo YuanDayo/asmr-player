@@ -27,7 +27,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +50,7 @@ import com.kiite.player.core.AsmrPlaylist
 import com.kiite.player.core.AsmrProgress
 import com.kiite.player.core.CloudSource
 import com.kiite.player.core.CloudWork
+import com.kiite.player.ui.components.AsmrFilterChip
 import com.kiite.player.ui.components.InlineLoading
 import com.kiite.player.ui.components.PrimaryAction
 import com.kiite.player.ui.components.SecondaryAction
@@ -129,7 +129,7 @@ fun CloudFavoritesScreen(
         ) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "返回") }
             Text(
-                "云端收藏",
+                "收藏",
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
@@ -143,7 +143,7 @@ fun CloudFavoritesScreen(
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             tabs.forEachIndexed { index, (label, count) ->
-                FilterChip(
+                AsmrFilterChip(
                     selected = tab == index,
                     onClick = { tab = index },
                     label = { Text(label + if (count > 0) " $count" else "") },
@@ -236,7 +236,7 @@ fun CloudFavoritesScreen(
                                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                             ) {
                                 state.asmrPlaylists.forEach { p ->
-                                    FilterChip(
+                                    AsmrFilterChip(
                                         selected = state.asmrSelectedPlaylistId == p.id,
                                         onClick = { vm.selectAsmrPlaylist(p.id) },
                                         label = { Text(p.displayName + if (p.worksCount > 0) " " + p.worksCount else "") },
@@ -299,16 +299,16 @@ fun CloudFavoritesScreen(
                                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.lg),
                                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                                 ) {
-                                    FilterChip(selected = folderFilter == null, onClick = { folderFilter = null }, label = { Text("全部文件夹") })
+                                    AsmrFilterChip(selected = folderFilter == null, onClick = { folderFilter = null }, label = { Text("全部文件夹") })
                                     folders.forEach { f ->
-                                        FilterChip(selected = folderFilter == f, onClick = { folderFilter = f }, label = { Text(f) })
+                                        AsmrFilterChip(selected = folderFilter == f, onClick = { folderFilter = f }, label = { Text(f) })
                                     }
                                 }
                             }
                         }
                         item(key = "dl-filters") {
                             Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg), verticalAlignment = Alignment.CenterVertically) {
-                                FilterChip(
+                                AsmrFilterChip(
                                     selected = onlyDiscount,
                                     onClick = { onlyDiscount = !onlyDiscount },
                                     label = { Text("只看折扣") },
