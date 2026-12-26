@@ -685,3 +685,30 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 - **阶段 4**：首页「云端发现」楼层 + `CloudExploreScreen`、`DlsiteStoreClient`（新作/排行/折扣 + info/ajax 批量补全）、`DlsiteWishlistClient` 只读收藏、`CloudFavoritesController` + `CloudFavoritesScreen`（本机 / DLsite / asmr.one 正式账号喜欢/歌单/标记/评分，乐观回滚与账号隔离）、`cloud-local-favorites.json` 加入备份白名单。
 - **阶段 5**：远端字幕写入 `cacheDir/remote-subtitles`（纳入设置页「清理缓存」统一统计/删除）；备份白名单仅含本机云端收藏，加密凭据与平台收藏缓存/远端队列不进备份；全量单测、UI 令牌/无障碍门禁通过。
 - **仍需真机/账号侧确认**：asmr.one 正式账号写操作未在真实账号执行（请求格式与回滚由 TinyServer 单测覆盖）；DLsite 收藏夹多页 / 多文件夹与字幕作品的真实响应仍待有对应账号数据时复核。
+
+## 最新交接（2026-12-26，接新对话前先看这里）
+
+### 当前仓库状态
+- 分支 `main`，最新提交 `ebfd187`（修复启动闪退）；此前：`954c1a3`（在线作品已购/免费优先、曲库在线视图、复用原始播放页）、`7e25525`（阶段 5 字幕磁盘缓存/文档）、`90bc14a`（阶段 4 云端发现与统一收藏）、`c99e86a`（阶段 3 DLsite Play 在线播放）、`b2892c4`（阶段 2 asmr.one 详情/字幕/本机收藏）、阶段 0/1 更早。
+- 版本仍是 `2.6.3 / 113`，未改 `version.json`、CHANGELOG 未发版。
+- 全量 JVM 单测、`check_ui_tokens.py`、`check_a11y.py`、`assembleDebug` 通过。
+
+### 已完成能力
+- asmr.one：搜索/详情、选轨（跨目录格式与 SE 去重）、guest 在线播放、字幕、本机收藏、云端探索（热门/最新/高分/发售/随机/有字幕）、正式账号登录与收藏中心（喜欢/歌单/标记/评分，写入接口均有单测）。
+- DLsite：已购 Play 在线播放（仅 SOU/MUS）、登录 WebView 后自动续播、CF 验证入口、优化音质与本地优先提示、未购仅 `[试听] 打开官方页面`、签名 401/403 重签且保留位置重试一次、收藏夹只读同步（文件夹/折扣筛选）、探索页排序 chips 为 **已购（默认）/免费/新作/排行/折扣**，首页 DLsite 楼层已购优先、否则免费。
+- 曲库页头部新增「在线作品」入口（`CloudOnlineLibraryScreen`）：只看在线作品、DLsite/asmr.one 切换、卡片播放键直接播放、点击进详情。
+- 播放页统一：`RemotePlayerContent.kt` 已删除；远端曲目通过 `RemoteTrackDescriptor.toDisplayTrackEntry()` 走原始 `PlayerScreen`（封面/进度/倍速/睡眠定时/音效/台本面板显示远端字幕）。`AppRoot` 迷你条支持远端。
+- 远端字幕写 `cacheDir/remote-subtitles/`，纳入设置页「清理缓存」；备份白名单仅加 `cloud-local-favorites.json`，加密凭据/平台收藏缓存不入备份。
+- 启动闪退（`_currentCover` 初始化前被订阅写入）已在 `ebfd187` 修复。
+
+### 尚未完成 / 下一步优先
+1. **云端作品详情页与本地曲库详情页视觉统一**（用户明确提出）：`CloudWorkDetailScreen` 目前仍是独立自定义布局，未套用本地 `ProjectDetail` 的 Miuix 卡片/头图/作品信息折叠/操作区样式；建议重做头部、信息区与曲目行样式，并补齐简介（`CloudWork` 可加 `synopsis` 字段，DLsite `DlsiteWork.synopsis` 已有）。
+2. 远端曲目进入原 `PlayerScreen` 后，本地专属菜单（选择台本/书签/校准/作品信息等）未按远端状态隐藏，需要逐一适配（当前点击可能无效果或写出无意义键）。
+3. 真机回归未逐项覆盖最新 UI（在线作品视图、统一播放页、DLsite 已购/免费筛选）；DLsite 已购详情与播放曾在真机验证通过。
+4. asmr.one 正式账号写操作未在真实账号执行（单测覆盖请求体/回滚/退出隔离）；DLsite 收藏多页/多文件夹与带真实字幕作品待账号数据复核（当前有 fixture/开源 fixture 覆盖）。
+5. 发布 beta 时按 AGENTS.md：走预发布通道、不动 `version.json`、先 `extract_changelog --check` / `sync_changelog --check`。
+
+### 本机设备 / 环境备忘
+- 手机 `HBX4C19B28008294`（Android 12）当前装的是最新 debug 包（`com.kiite.player` 2.6.3/113，与发布同签名，保留原数据），应用内 DLsite 已登录。
+- 为方便手机上打开 DLsite，当前保留了 USB 反向代理：PC 侧 FlClash `127.0.0.1:7890`；`adb reverse tcp:17890 tcp:7890`；设备 `settings put global http_proxy 127.0.0.1:17890`。撤销：`adb shell settings delete global http_proxy; adb reverse --remove-all`。
+- 构建环境：`JAVA_HOME=D:/android-dev/jdk/jdk-17.0.20.1+1`、`ANDROID_HOME=D:/android-dev/sdk`、`GRADLE_USER_HOME=D:/android-dev/gradle-home`、git 在 `D:/android-dev/git/ucrt64/bin`（PATH 需手动加）。本地探针脚本在仓库 `.tmp/cloud_probe.py`、`.tmp/cdp.py`（已 gitignore）。
