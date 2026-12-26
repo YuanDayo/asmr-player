@@ -4,6 +4,7 @@ import com.kiite.player.core.AsmrOneAuthResponse
 import com.kiite.player.core.AsmrOneSearchResponse
 import com.kiite.player.core.AsmrOneTreeNode
 import com.kiite.player.core.AsmrOneTree
+import com.kiite.player.core.AsmrOneWork
 import java.io.IOException
 import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
@@ -172,6 +173,13 @@ class AsmrOneApi(
         val (raw, target) = tracksRaw(workId, token, base)
         activeBase = target
         return AsmrOneTree.parseRoot(raw, json)
+    }
+
+    suspend fun work(workId: Long, base: String? = null): AsmrOneWork {
+        val target = base ?: resolveBase()
+        val resp = request(target, "/api/work/$workId")
+        if (resp.status !in 200..299) throw AsmrOneHttpException(resp.status, resp.text().take(120))
+        return json.decodeFromString(AsmrOneWork.serializer(), resp.text())
     }
 
     companion object {

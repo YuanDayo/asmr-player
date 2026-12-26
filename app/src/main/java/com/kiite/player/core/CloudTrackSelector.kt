@@ -52,8 +52,13 @@ object CloudTrackSelector {
     private val FORMAT_DIRS = AUDIO_EXTENSIONS.toSet()
     private val SE_TOKENS = listOf(
         "seなし", "se無し", "se无", "se off", "no se", "seあり", "se有り", "se有", "with se",
+        "se cut", "se_cut", "secut", "seカット",
     )
-    private val BONUS_WORDS = listOf("特典", "おまけ", "bonus", "after", "赠品", "贈品")
+    private val BONUS_WORDS = listOf("特典", "おまけ", "omake", "bonus", "after", "赠品", "贈品")
+    private val FORMAT_DIR_REGEX = Regex(
+        "^(?:\\d+[\\s_.\\-]*)?(mp3|wav|flac|m4a|aac|ogg|opus)(?:[\\s_.\\-]*(?:版|ファイル|音源))?$",
+        RegexOption.IGNORE_CASE,
+    )
     private val SUBTITLE_LANG_PATTERNS = listOf(
         "zh-hans" to Regex("zh[-_]?hans|zh[-_]?cn|简体|简中|\\bchs\\b|\\bsc\\b"),
         "zh-hant" to Regex("zh[-_]?hant|zh[-_]?tw|繁體|繁体|繁中|\\bcht\\b|\\btc\\b"),
@@ -89,7 +94,10 @@ object CloudTrackSelector {
     fun isBonusPath(path: String): Boolean =
         path.replace('\\', '/').split('/').any { isBonusDir(it) }
 
-    fun isFormatDir(segment: String): Boolean = segment.trim().lowercase() in FORMAT_DIRS
+    fun isFormatDir(segment: String): Boolean {
+        val trimmed = segment.trim()
+        return trimmed.lowercase() in FORMAT_DIRS || FORMAT_DIR_REGEX.matches(trimmed)
+    }
 
     fun isSeVariantDir(segment: String): Boolean {
         val lower = segment.trim().lowercase()
@@ -111,6 +119,7 @@ object CloudTrackSelector {
         for (token in SE_TOKENS) {
             s = s.replace(token, " ")
         }
+        s = s.replace(Regex("[()\\[\\]【】]"), " ")
         s = s.replace(Regex("[\\s_]+"), " ").trim()
         s = s.replace(Regex("(?<![0-9])0+(\\d)"), "$1")
         return s

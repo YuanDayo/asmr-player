@@ -533,6 +533,8 @@ private fun MainScaffold(vm: MainViewModel) {
         }
     }
     val current by vm.currentTrack.collectAsStateWithLifecycle()
+    val currentRemote by vm.currentRemote.collectAsStateWithLifecycle()
+    val hasNowPlaying = current != null || currentRemote != null
     // 注意：不要在根部收集 vm.player（positionMs 每 400ms 变一次）——
     // 那会让整个 Scaffold 每次进度 tick 都重组，是掉帧主因。
     // 播放进度只留给真正需要它的 MiniPlayerCard 内部去收集。
@@ -604,7 +606,7 @@ private fun MainScaffold(vm: MainViewModel) {
     // 拖拽期间这条栏必须留在组合里：手势的 pointerInput 就挂在迷你条上，
     // 一退出组合，drag 回调当场被取消 —— 卡片会僵在半路，松手也收不到。
     val showFloatingBar = (!videoFull && !videoMode && !chromeHidden && !playerOpen && !libraryOverlay) || lifting
-    val miniBarShown = (!playerOpen && !libraryOverlay && current != null) || (lifting && current != null)
+    val miniBarShown = (!playerOpen && !libraryOverlay && hasNowPlaying) || (lifting && hasNowPlaying)
     val gapPx = with(density) { Spacing.sm.roundToPx() }
     val barHeightPx = navBarPx + gapPx + if (miniBarShown) miniBarPx + gapPx else 0
     // 悬浮栏的实际占位 = 栏本身 + 系统手势条 + 栏与内容之间的视觉间隙。
@@ -708,7 +710,7 @@ private fun MainScaffold(vm: MainViewModel) {
                         LocalSharedElementScope provides pageScope,
                         // 共享封面的 key 带 trackId：换歌后两端 key 不相等，自动降级成普通进出场，
                         // 不会出现「新封面从上一首的位置飞进来」
-                        LocalNowPlayingTrack provides current?.path,
+                        LocalNowPlayingTrack provides (current?.path ?: currentRemote?.stableKey),
                         LocalCoverFlight provides coverFlying,
                     ) {
                         when (page) {
@@ -872,11 +874,12 @@ private fun MainScaffold(vm: MainViewModel) {
                     exit = fadeOut(Motion.exit(Motion.FLASH)) +
                         slideOutVertically(Motion.exit(Motion.MEDIUM)) { it / 4 },
                 ) {
-                    current?.let { track ->
+                    if (hasNowPlaying) {
+                        val nowKey = current?.path ?: currentRemote?.stableKey ?: ""
                         // 进度状态在这个子组件里收集：tick 只重组迷你条本身
                         CompositionLocalProvider(
                             LocalSharedElementScope provides this,
-                            LocalNowPlayingTrack provides track.path,
+                            LocalNowPlayingTrack provides nowKey,
                         ) {
                             // 高度只记最大值：退场时内容会被移出布局，跟着改会把
                             // LocalBottomBarInset 拖着一帧一帧变（那是之前「顿一下」的根因）
@@ -896,9 +899,9 @@ private fun MainScaffold(vm: MainViewModel) {
                                 ) {
                                     MiniPlayerCard(
                                         vm = vm,
-                                        title = track.baseName,
-                                        subtitle = track.folderName,
-                                        cover = coverPath,
+                                        title = current?.baseName ?: currentRemote?.title.orEmpty(),
+                                        subtitle = current?.folderName ?: currentRemote?.artist.orEmpty(),
+                                        cover = if (current != null) coverPath else currentRemote?.coverUrl,
                                         onToggle = { vm.playPause() },
                                         // 点一下：直接回到上次退出时的那一档（半屏或全屏），落点在 DataStore 里
                                         onOpen = {
@@ -994,13 +997,13 @@ private fun MainScaffold(vm: MainViewModel) {
                 // 变形头几帧的「原样」：和主页那颗迷你条长得一模一样，
                 // 于是「条 → 卡片」中间不会出现「条消失、卡片已在半空」的空档。
                 miniBar = {
-                    current?.let { track ->
+                    if (hasNowPlaying) {
                         CompositionLocalProvider(LocalCoverFlight provides true) {
                             MiniPlayerCard(
                                 vm = vm,
-                                title = track.baseName,
-                                subtitle = track.folderName,
-                                cover = coverPath,
+                                title = current?.baseName ?: currentRemote?.title.orEmpty(),
+                                subtitle = current?.folderName ?: currentRemote?.artist.orEmpty(),
+                                cover = if (current != null) coverPath else currentRemote?.coverUrl,
                                 onToggle = {},
                                 onOpen = {},
                                 onLift = {},

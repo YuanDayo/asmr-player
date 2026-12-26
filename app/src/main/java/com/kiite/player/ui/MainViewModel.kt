@@ -188,6 +188,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val playMode: StateFlow<String> = playback.playMode
     val queueVersion: StateFlow<Int> = playback.queueVersion
 
+    private val localFavoriteStore = com.kiite.player.data.LocalFavoriteStore(File(app.filesDir, "cloud-local-favorites.json"))
+    private val _localFavorites = MutableStateFlow<List<com.kiite.player.data.LocalFavorite>>(
+        runCatching { localFavoriteStore.load() }.getOrDefault(emptyList()),
+    )
+    val localFavorites: StateFlow<List<com.kiite.player.data.LocalFavorite>> = _localFavorites.asStateFlow()
+
+    private val cloudCatalog: com.kiite.player.domain.CloudCatalogController = run {
+        com.kiite.player.playback.RemotePlaybackRuntime.ensureConfigured()
+        com.kiite.player.domain.CloudCatalogController(
+            api = com.kiite.player.playback.RemotePlaybackRuntime.api!!,
+            guestTokens = com.kiite.player.playback.RemotePlaybackRuntime.guestTokens!!,
+            scope = viewModelScope,
+            dlsiteFetcher = { code ->
+                withContext(Dispatchers.IO) {
+                    com.kiite.player.data.DlsiteClient.fetch(
+                        code,
+                        runCatching { com.kiite.player.data.dlsiteCookieHeader() }.getOrNull(),
+                    ).getOrNull()
+                }
+            },
+        )
+    }
+    val cloudDetail: StateFlow<com.kiite.player.domain.CloudDetailState> = cloudCatalog.detail
+
+    private val cloudSubtitles: com.kiite.player.domain.CloudSubtitleController = run {
+        val runtime = com.kiite.player.playback.RemotePlaybackRuntime
+        com.kiite.player.domain.CloudSubtitleController(
+            loader = com.kiite.player.data.RemoteSubtitleLoader(runtime.api!!, runtime.guestTokens!!),
+            scope = viewModelScope,
+            notify = { say(it) },
+        )
+    }
+    val remoteSubtitle: StateFlow<com.kiite.player.domain.RemoteSubtitleUi> = cloudSubtitles.state
+
+    init {
+        viewModelScope.launch {
+            playback.currentRemote.collect { remote -> cloudSubtitles.onTrackChanged(remote?.stableKey) }
+        }
+    }
+
     /**
      * DLsite：识别、封面、登录态、已购、应用内下载。
      * 这一块与播放/台本/曲库结构无关，只对外部网络和几个回调负责，见 [DlsiteController]。
@@ -2005,6 +2045,58 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 say("DLsite Play 播放准备失败：" + (e.message ?: e.javaClass.simpleName))
             }
         }
+    }
+
+    // ---------- 阶段 2：云端详情 / 本机收藏 / 在线播放 ----------
+
+    fun openCloudDetail(source: com.kiite.player.core.CloudSource, id: String) {
+        when (source) {
+            com.kiite.player.core.CloudSource.ASMR_ONE -> id.toLongOrNull()?.let { cloudCatalog.loadAsmr(it) }
+            com.kiite.player.core.CloudSource.DLSITE -> cloudCatalog.loadDlsite(id)
+            com.kiite.player.core.CloudSource.LOCAL -> Unit
+        }
+    }
+
+    fun closeCloudDetail() {
+        cloudCatalog.clear()
+    }
+
+    fun retryCloudDetail(lowQuality: Boolean = false) {
+        val current = cloudCatalog.detail.value
+        when (current.source) {
+            com.kiite.player.core.CloudSource.ASMR_ONE -> current.id?.toLongOrNull()?.let { cloudCatalog.loadAsmr(it, lowQuality) }
+            com.kiite.player.core.CloudSource.DLSITE -> current.id?.let { cloudCatalog.loadDlsite(it) }
+            else -> Unit
+        }
+    }
+
+    fun reloadAsmrDetail(lowQuality: Boolean) {
+        cloudCatalog.detail.value.id?.toLongOrNull()?.let { cloudCatalog.loadAsmr(it, lowQuality) }
+    }
+
+    fun toggleLocalFavorite(work: com.kiite.player.core.CloudWork) {
+        val (next, added) = runCatching { localFavoriteStore.toggle(work) }.getOrElse { e ->
+            say("本机收藏保存失败：" + (e.message ?: e.javaClass.simpleName))
+            return
+        }
+        _localFavorites.value = next
+        say(if (added) "已加入本机收藏" else "已取消本机收藏")
+    }
+
+    fun playCloudTracks(
+        work: com.kiite.player.core.CloudWork,
+        tracks: List<com.kiite.player.core.CloudTrack>,
+        startIndex: Int = 0,
+    ) {
+        val descriptors = com.kiite.player.playback.RemotePlaybackRuntime.descriptorsFor(work, tracks)
+        if (descriptors.isEmpty()) {
+            say("没有可播放的云端曲目")
+            return
+        }
+        cloudSubtitles.setRefs(
+            tracks.mapNotNull { track -> track.subtitleRef?.let { ref -> track.stableKey to ref } }.toMap(),
+        )
+        playback.playRemote(descriptors, startIndex.coerceIn(0, descriptors.size - 1))
     }
 
     fun playPause() = playback.playPause()

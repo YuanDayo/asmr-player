@@ -126,6 +126,28 @@ class CloudTrackSelectorTest {
     }
 
     @Test
+    fun `numbered format dirs and secut variants merge`() {
+        val files = listOf(
+            file("01_mp3/track01.mp3"),
+            file("02_wav/track01.wav"),
+            file("03_SEcut/01_mp3/track01(SECut).mp3"),
+            file("01_mp3/track01.mp3.vtt"),
+        )
+        val sel = CloudTrackSelector.select(
+            files,
+            subtitles = listOf(CloudSubtitleCandidate("01_mp3/track01.mp3.vtt", "https://cdn/1.vtt")),
+        )
+        assertEquals(listOf("01_mp3/track01.mp3"), sel.main.map { it.relativePath })
+        assertNotNull(sel.main.single().subtitle)
+        assertTrue(CloudTrackSelector.isFormatDir("01_mp3"))
+        assertTrue(CloudTrackSelector.isFormatDir("02_wav"))
+        assertEquals(
+            CloudTrackSelector.variantGroup("01_mp3/track01.mp3"),
+            CloudTrackSelector.variantGroup("03_SEcut/01_mp3/track01(SECut).mp3"),
+        )
+    }
+
+    @Test
     fun `real dlsite style tree picks mp3 and keeps nobgm folder separate`() {
         val files = listOf(
             file("WAV/Track1.wav", low = "https://fast/1.m4a"),

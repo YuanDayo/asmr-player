@@ -552,6 +552,7 @@ fun PlayerScreen(
 ) {
     val appCtx = androidx.compose.ui.platform.LocalContext.current
     val track by vm.currentTrack.collectAsStateWithLifecycle()
+    val remoteTrack by vm.currentRemote.collectAsStateWithLifecycle()
     val ui by vm.player.collectAsStateWithLifecycle()
     val script by vm.script.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -640,6 +641,10 @@ fun PlayerScreen(
     com.kiite.player.ui.theme.TopBarClear()
 
     val current = track
+    if (current == null && remoteTrack != null) {
+        RemotePlayerContent(vm, remoteTrack!!, onExit)
+        return
+    }
     // 当前这一集被标记过的台本行号：台本行右侧的小图标靠它打亮
     val bookmarkedLines = remember(bookmarks, current?.path) {
         bookmarks.asSequence()

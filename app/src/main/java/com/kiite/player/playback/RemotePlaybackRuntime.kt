@@ -4,7 +4,9 @@ import com.kiite.player.core.AsmrOneTree
 import com.kiite.player.core.CloudFileCandidate
 import com.kiite.player.core.CloudKeys
 import com.kiite.player.core.CloudSource
+import com.kiite.player.core.CloudTrack
 import com.kiite.player.core.CloudTrackSelector
+import com.kiite.player.core.CloudWork
 import com.kiite.player.core.CredentialKind
 import com.kiite.player.core.DlsitePlayTree
 import com.kiite.player.core.RemoteTrackDescriptor
@@ -64,6 +66,25 @@ object RemotePlaybackRuntime {
         ensureConfigured()
         return resolver ?: error("远端播放未初始化")
     }
+
+    /** 详情页选好的曲目 → 播放描述符（封面 / 艺术家来自作品元数据，不写任何临时 URL / token）。 */
+    fun descriptorsFor(work: CloudWork, tracks: List<CloudTrack>): List<RemoteTrackDescriptor> =
+        tracks.mapNotNull { track ->
+            val parsed = CloudKeys.parseTrack(track.stableKey) ?: return@mapNotNull null
+            val isAsmr = work.source == CloudSource.ASMR_ONE
+            RemoteTrackDescriptor(
+                stableKey = track.stableKey,
+                source = work.source,
+                title = track.title,
+                artist = work.circleName,
+                workKey = work.key,
+                coverUrl = work.coverUrl,
+                durationHintMs = track.durationMs ?: (work.durationSec?.let { it * 1000L }),
+                credentialKind = if (isAsmr) CredentialKind.ASMR_GUEST_JWT else CredentialKind.DLSITE_SIGNED_URL,
+                workCode = if (isAsmr) null else parsed.dlsiteCode,
+                fileName = parsed.asmrFileId ?: parsed.dlsiteFileName,
+            )
+        }
 
     /**
      * debug 入口：拉取 asmr.one 文件树 → 选轨 → 生成远端描述（stableKey 为唯一持久化 ID）。

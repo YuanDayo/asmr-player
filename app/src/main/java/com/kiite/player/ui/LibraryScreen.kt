@@ -301,6 +301,8 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
     // 「下载」先打开文件选择页（像网站里那样挑文件），确认后走原生 API 下载
     var asmrBrowse by remember { mutableStateOf<com.kiite.player.core.AsmrOneWork?>(null) }
     var asmrPick by remember { mutableStateOf<com.kiite.player.core.AsmrOneWork?>(null) }
+    var asmrDetailId by remember { mutableStateOf<Long?>(null) }
+    var dlsiteDetailCode by remember { mutableStateOf<String?>(null) }
     var scriptPickerTrack by remember { mutableStateOf<TrackEntry?>(null) }
     // 台本匹配报告的开关放在这一层：曲库顶栏与筛选弹窗都能打开它
     var scriptReportOpen by remember { mutableStateOf(false) }
@@ -318,6 +320,8 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
         buyCode = null
         asmrBrowse = null
         asmrPick = null
+        asmrDetailId = null
+        dlsiteDetailCode = null
         if (selectedProjectNow != null) {
             vm.selectProject(null)
         } else {
@@ -354,9 +358,10 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
     // 二级页面（下载页 / 作品页 / asmr.one 选文件）打开期间要通知外层「别接左右划切页」。
     // 这些页面里是 WebView：右滑会被当成「切到播放页」，网页自己的横向手势反而抢不到事件。
     // 用回调往上报而不是读 VM：这是纯 UI 层的临时状态，不该进 ViewModel。
-    LaunchedEffect(downloadCode, buyCode, asmrBrowse, asmrPick, searchPageOpen) {
+    LaunchedEffect(downloadCode, buyCode, asmrBrowse, asmrPick, asmrDetailId, dlsiteDetailCode, searchPageOpen) {
         onOverlayChange(
-            downloadCode != null || buyCode != null || asmrBrowse != null || asmrPick != null || searchPageOpen,
+            downloadCode != null || buyCode != null || asmrBrowse != null || asmrPick != null ||
+                asmrDetailId != null || dlsiteDetailCode != null || searchPageOpen,
         )
     }
 
@@ -381,6 +386,32 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
     }
     asmrPick?.let { w ->
         AsmrOnePickerScreen(vm, w) { asmrPick = null }
+        return
+    }
+    asmrDetailId?.let { id ->
+        CloudWorkDetailScreen(
+            vm = vm,
+            source = com.kiite.player.core.CloudSource.ASMR_ONE,
+            id = id.toString(),
+            onBack = { asmrDetailId = null },
+            onDownloadAsmr = { w ->
+                asmrDetailId = null
+                asmrPick = w
+            },
+        )
+        return
+    }
+    dlsiteDetailCode?.let { code ->
+        CloudWorkDetailScreen(
+            vm = vm,
+            source = com.kiite.player.core.CloudSource.DLSITE,
+            id = code,
+            onBack = { dlsiteDetailCode = null },
+            onOpenDlsiteWeb = { c ->
+                dlsiteDetailCode = null
+                buyCode = c
+            },
+        )
         return
     }
 
@@ -468,6 +499,8 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
                         onBuy = { buyCode = it },
                         onAsmrBrowse = { asmrBrowse = it },
                         onAsmrPick = { asmrPick = it },
+                        onAsmrDetail = { asmrDetailId = it.id },
+                        onDlsiteDetail = { dlsiteDetailCode = it },
                         onOpen = { vm.selectProject(it) },
                         showSearch = searchOpen,
                         listState = listState,
@@ -565,6 +598,8 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
                                 onBuy = { buyCode = it },
                                 onAsmrBrowse = { asmrBrowse = it },
                                 onAsmrPick = { asmrPick = it },
+                        onAsmrDetail = { asmrDetailId = it.id },
+                        onDlsiteDetail = { dlsiteDetailCode = it },
                                 onOpen = { vm.selectProject(it) },
                                 showSearch = searchOpen,
                                 listState = listState,
@@ -644,6 +679,8 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
                         onBuy = { buyCode = it },
                         onAsmrBrowse = { asmrBrowse = it },
                         onAsmrPick = { asmrPick = it },
+                        onAsmrDetail = { asmrDetailId = it.id },
+                        onDlsiteDetail = { dlsiteDetailCode = it },
                         // 从搜索结果打开作品：先关掉搜索页，让详情正常从卡片位置长出来
                         onOpen = {
                             searchPageOpen = false
@@ -958,6 +995,9 @@ private fun ProjectList(
     onAsmrBrowse: (com.kiite.player.core.AsmrOneWork) -> Unit,
     /** asmr.one 免费站：「下载」打开文件选择页（确认后原生下载）。 */
     onAsmrPick: (com.kiite.player.core.AsmrOneWork) -> Unit,
+    /** 打开云端详情（asmr.one 完整详情 / DLsite 基础详情）。 */
+    onAsmrDetail: (com.kiite.player.core.AsmrOneWork) -> Unit = {},
+    onDlsiteDetail: (String) -> Unit = {},
     onOpen: (String) -> Unit,
     /** 是否显示搜索框（默认收起，点顶部放大镜展开）。 */
     showSearch: Boolean = true,
@@ -2177,6 +2217,7 @@ private fun ProjectList(
                         .clip(asmrShape(Radius.md))
                         .background(asmrRowColor())
                         .then(asmrBorder(asmrShape(Radius.md)))
+                        .clickable { onDlsiteDetail(hit.code) }
                         .padding(horizontal = Spacing.gap14, vertical = Spacing.gap10),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -2250,7 +2291,12 @@ private fun ProjectList(
                     )
                 }
             }
-            itemsIndexed(asmrSearchState.hits, key = { _, w -> "asmr:" + w.id }) { _, w ->
+            val asmrHits = if (settings.hideR18) {
+                asmrSearchState.hits.filter { !com.kiite.player.core.asmrOneLooksR18(it.ageCategory) }
+            } else {
+                asmrSearchState.hits
+            }
+            itemsIndexed(asmrHits, key = { _, w -> "asmr:" + w.id }) { _, w ->
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -2258,6 +2304,7 @@ private fun ProjectList(
                         .clip(asmrShape(Radius.md))
                         .background(asmrRowColor())
                         .then(asmrBorder(asmrShape(Radius.md)))
+                        .clickable { onAsmrDetail(w) }
                         .padding(horizontal = Spacing.gap14, vertical = Spacing.gap10),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

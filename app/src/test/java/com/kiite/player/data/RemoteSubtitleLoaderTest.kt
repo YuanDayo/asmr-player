@@ -1,0 +1,130 @@
+package com.kiite.player.data
+
+import com.kiite.player.core.RemoteSubtitleRef
+import java.io.IOException
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RemoteSubtitleLoaderTest {
+
+    private val vtt = "WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.500\nこんにちは\n\n2\n00:00:03.000 --> 00:00:04.000\n二行目\n"
+
+    @Test
+    fun `same origin subtitle sends guest bearer and parses webvtt`() = runBlocking {
+        val srv = TestHttpServer { req ->
+            when (req.path) {
+                "/api/health" -> TestResponse(200, "OK")
+                "/api/auth/me" -> TestResponse(200, """{"token":"guest-tok"}""")
+                "/api/media/download/243448/vtt" ->
+                    if (req.headers["authorization"] == "Bearer guest-tok") TestResponse(200, vtt, listOf("Content-Type" to "text/vtt"))
+                    else TestResponse(401, """{"error":"invalid token"}""")
+                else -> TestResponse(404, "no")
+            }
+        }
+        try {
+            val api = AsmrOneApi(bases = listOf(srv.base))
+            val loader = RemoteSubtitleLoader(api, AsmrGuestTokenProvider(api))
+            val parsed = loader.load(RemoteSubtitleRef(path = "mp3/Tr1.wav.vtt", url = "/api/media/download/243448/vtt"))
+            assertEquals(2, parsed.timedLines.size)
+            assertEquals("こんにちは", parsed.timedLines[0].text)
+            val subReq = srv.requests.first { it.path.contains("/api/media/download/243448/vtt") }
+            assertEquals("Bearer guest-tok", subReq.headers["authorization"])
+        } finally {
+            srv.close()
+        }
+    }
+
+    @Test
+    fun `cross origin subtitle never receives bearer`() = runBlocking {
+        val other = TestHttpServer { TestResponse(200, vtt) }
+        val srv = TestHttpServer { req ->
+            when (req.path) {
+                "/api/health" -> TestResponse(200, "OK")
+                "/api/auth/me" -> TestResponse(200, """{"token":"guest-tok"}""")
+                else -> TestResponse(404, "no")
+            }
+        }
+        try {
+            val api = AsmrOneApi(bases = listOf(srv.base))
+            val loader = RemoteSubtitleLoader(api, AsmrGuestTokenProvider(api))
+            val parsed = loader.load(RemoteSubtitleRef(path = "sub.vtt", url = other.base + "/sub.vtt"))
+            assertEquals(2, parsed.timedLines.size)
+            assertNull(other.requests.single().headers["authorization"])
+        } finally {
+            other.close()
+            srv.close()
+        }
+    }
+
+    @Test
+    fun `oversized subtitle rejected`() = runBlocking {
+        val srv = TestHttpServer { req ->
+            when (req.path) {
+                "/api/health" -> TestResponse(200, "OK")
+                "/api/auth/me" -> TestResponse(200, """{"token":"t"}""")
+                "/sub.vtt" -> TestResponse(200, vtt)
+                else -> TestResponse(404, "no")
+            }
+        }
+        try {
+            val api = AsmrOneApi(bases = listOf(srv.base))
+            val loader = RemoteSubtitleLoader(api, AsmrGuestTokenProvider(api), maxBytes = 10)
+            try {
+                loader.load(RemoteSubtitleRef(path = "sub.vtt", url = "/sub.vtt"))
+                throw AssertionError("expected size failure")
+            } catch (e: IOException) {
+                assertTrue(e.message.orEmpty().contains("大小上限"))
+            }
+        } finally {
+            srv.close()
+        }
+    }
+
+    @Test
+    fun `http error propagates`() = runBlocking {
+        val srv = TestHttpServer { req ->
+            when (req.path) {
+                "/api/health" -> TestResponse(200, "OK")
+                "/api/auth/me" -> TestResponse(200, """{"token":"t"}""")
+                "/missing.vtt" -> TestResponse(404, "nope")
+                else -> TestResponse(404, "no")
+            }
+        }
+        try {
+            val api = AsmrOneApi(bases = listOf(srv.base))
+            val loader = RemoteSubtitleLoader(api, AsmrGuestTokenProvider(api))
+            try {
+                loader.load(RemoteSubtitleRef(path = "missing.vtt", url = "/missing.vtt"))
+                throw AssertionError("expected http failure")
+            } catch (e: IOException) {
+                assertTrue(e.message.orEmpty().contains("404"))
+            }
+        } finally {
+            srv.close()
+        }
+    }
+
+    @Test
+    fun `dlsite webvtt json converted and parsed`() = runBlocking {
+        val srv = TestHttpServer { req ->
+            when (req.path) {
+                "/api/health" -> TestResponse(200, "OK")
+                "/api/auth/me" -> TestResponse(200, """{"token":"t"}""")
+                "/sub.json" -> TestResponse(200, """{"webvtt":[{"start_time":"00:00:01.200","end_time":"00:00:03.400","subtitles":["一行目"]}]}""")
+                else -> TestResponse(404, "no")
+            }
+        }
+        try {
+            val api = AsmrOneApi(bases = listOf(srv.base))
+            val loader = RemoteSubtitleLoader(api, AsmrGuestTokenProvider(api))
+            val parsed = loader.load(RemoteSubtitleRef(path = "sub.vtt", url = "/sub.json"))
+            assertEquals(1, parsed.timedLines.size)
+            assertEquals("一行目", parsed.timedLines.first().text)
+        } finally {
+            srv.close()
+        }
+    }
+}

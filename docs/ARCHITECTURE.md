@@ -61,6 +61,13 @@ DLsite Play 签名后返回真实流地址；`ControlledHttpDataSource` 负责�
 ziptree；`AsmrOneAccountStore` / `DlsiteStore` 的凭据用 Android Keystore AES-GCM 加密。
 Debug 构建在设置主页有「云端播放调试」入口（仅 debug）。
 
+**云端详情与收藏（阶段 2）**：`LibraryScreen` 的 asmr.one 搜索结果点击行进入 `CloudWorkDetailScreen`
+（`CloudCatalogController` 拉取 `/api/work/{id}` 与文件树，经 `CloudTrackSelector` 选轨并匹配字幕；
+`LocalFavoriteStore` 存 `cloud-local-favorites.json` 本机收藏）；DLsite 搜索结果行进入同一详情的
+基础信息视图。播放页在 `currentRemote != null` 时切到 `RemotePlayerContent`（标题 / 封面 / 进度条 /
+上一首 / 播放暂停 / 下一首 / 匹配字幕），迷你播放条同步支持远端曲目。`RemoteSubtitleLoader` 负责
+字幕下载（≤5MB、同源才带 Bearer），`CloudSubtitleController` 异步加载且失败不影响音频播放。
+
 ### 在线下载（asmr.one 与 DLsite）
 两条链路共用一套体验：`DownloadService` 前台服务 + 通知栏进度 + 取消。
 - asmr.one：`AsmrOneClient` 拿直链 → `AsmrOneDownloads` 写 `.kiite-part` → 校验后改名。
