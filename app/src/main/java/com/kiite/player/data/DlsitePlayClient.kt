@@ -213,18 +213,37 @@ class DlsitePlayClient(
         throw DlsitePlayException("ziptree 重签后仍失败")
     }
 
-    /** 生成带 CloudFront 签名的 optimized 音频流地址；不附带任何 Cookie。 */
+    /** 生成带 CloudFront 签名的 optimized 音频 / 字幕流地址；不附带任何 Cookie。 */
     suspend fun streamUrl(code: String, optimizedName: String): DlsiteSignedStream = withContext(Dispatchers.IO) {
         val normalized = CloudKeys.normalizeDlsiteCode(code)
             ?: throw DlsitePlayException("非法 DLsite 作品编号：$code")
         val zip = ziptree(normalized)
-        val exists = zip.playfile.values.any { it.audio?.optimized?.name == optimizedName }
+        val exists = zip.playfile.values.any { record ->
+            record.audio?.optimized?.name == optimizedName ||
+                record.text?.optimized?.name == optimizedName ||
+                record.vtt?.optimized?.name == optimizedName
+        }
         if (!exists) throw DlsitePlayException("文件不在 Play 清单中：$optimizedName")
         val entry = sign(normalized)
         val url = entry.baseUrl + "optimized/" + encodeSegment(optimizedName) +
             "?v=" + encodeSegment(zip.revision) +
             "&" + encodeParams(entry.params)
         DlsiteSignedStream(url, normalized, entry.expiresAtMs)
+    }
+
+    /** 当前 WebView 是否存有格式合法的 `__DLsite_SID`（仅判断本地会话，不代表已授权）。 */
+    fun hasSession(): Boolean = validSid() != null
+
+    /** 已购作品（sales 批次 → v4 详情），默认过滤用户在 Play 里隐藏的作品。 */
+    suspend fun ownedWorks(): List<DlsitePlayWork> = withContext(Dispatchers.IO) {
+        val sales = sales(0)
+        if (sales.isEmpty()) return@withContext emptyList()
+        val ignored = runCatching { ignore().works.map { it.uppercase() }.toSet() }.getOrDefault(emptySet())
+        val codes = sales.map { it.workno }
+            .filterNot { it.uppercase() in ignored }
+            .mapNotNull { CloudKeys.normalizeDlsiteCode(it) }
+            .distinct()
+        if (codes.isEmpty()) emptyList() else works(codes)
     }
 
     fun invalidate(code: String) {

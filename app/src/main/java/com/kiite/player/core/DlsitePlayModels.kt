@@ -70,6 +70,10 @@ data class DlsitePlayWork(
 
     val isAudio: Boolean
         get() = workType in setOf("SOU", "MUS") || appType == "sound"
+
+    /** 仅音声（SOU）/ 音乐（MUS）且 Play 标记可播时进入原生音频播放；漫画/游戏等走官方页。 */
+    val isNativeAudioPlayable: Boolean
+        get() = workType in setOf("SOU", "MUS") && playable != false
 }
 
 @Serializable

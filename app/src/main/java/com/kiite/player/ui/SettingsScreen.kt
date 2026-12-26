@@ -271,7 +271,7 @@ fun SettingsScreen(
     // 因为应用的三态主题不走系统夜间模式的 LocalConfiguration。强调色跟随当前皮肤。
     AsmrMiuixTheme {
         if (showLogin) {
-            DlsiteLoginScreen {
+            DlsiteLoginScreen(startUrl = "https://www.dlsite.com/maniax/") {
                 showLogin = false
                 vm.refreshDlsiteLogin()
             }

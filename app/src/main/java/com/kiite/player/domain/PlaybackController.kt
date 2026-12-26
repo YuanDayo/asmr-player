@@ -225,8 +225,33 @@ class PlaybackController(
             override fun onPlayerError(error: PlaybackException) {
                 com.kiite.player.data.AppLog.log("播放失败：" + error.errorCodeName + " · " + (error.message ?: ""))
                 val currentId = controller?.currentMediaItem?.mediaId.orEmpty()
-                val isRemote = _currentRemote.value != null || CloudKeys.isRemoteTrackKey(currentId)
+                val remote = _currentRemote.value
                 val causeMessage = error.cause?.message ?: error.message
+                if (remote != null &&
+                    remote.credentialKind == CredentialKind.DLSITE_SIGNED_URL &&
+                    RemotePlaybackErrors.isSignatureFailure(causeMessage) &&
+                    forbiddenRetryKey != remote.stableKey
+                ) {
+                    forbiddenRetryKey = remote.stableKey
+                    val resumeAt = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+                    scope.launch {
+                        val renewed = runCatching {
+                            RemotePlaybackRuntime.requireResolver().resolveAfterForbidden(remote.stableKey)
+                        }.isSuccess
+                        val c = controller
+                        if (renewed && c != null) {
+                            val index = c.currentMediaItemIndex.coerceAtLeast(0)
+                            c.seekTo(index, resumeAt)
+                            c.prepare()
+                            c.play()
+                            notify("云端签名已刷新，正在从上次位置继续播放")
+                        } else {
+                            notify("云端播放授权已失效，请重新登录或稍后重试")
+                        }
+                    }
+                    return
+                }
+                val isRemote = remote != null || CloudKeys.isRemoteTrackKey(currentId)
                 notify(RemotePlaybackErrors.message(isRemote, causeMessage))
             }
         })
@@ -326,6 +351,7 @@ class PlaybackController(
         scope.launch {
             val c = controller ?: connect().also { attach(it) }
             remoteRegistry.registerAll(descriptors)
+            forbiddenRetryKey = null
             val items = descriptors.map { toRemoteMediaItem(it) }
             val index = startIndex.coerceIn(0, items.size - 1)
             val key = descriptors[index].stableKey
@@ -566,6 +592,9 @@ class PlaybackController(
 
     /** 队列只恢复一次（连接和扫描谁先完成都行）。 */
     private var queueRestored = false
+
+    /** DLsite 签名失效（401/403）已自动重签重试过的稳定 key：同一首只重试一次，避免死循环。 */
+    private var forbiddenRetryKey: String? = null
 
     /**
      * 播放列表 = 播放器里**真实的队列**（所以能增删）。

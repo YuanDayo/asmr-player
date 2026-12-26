@@ -208,6 +208,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     ).getOrNull()
                 }
             },
+            dlsitePlay = com.kiite.player.playback.RemotePlaybackRuntime.dlsitePlay,
         )
     }
     val cloudDetail: StateFlow<com.kiite.player.domain.CloudDetailState> = cloudCatalog.detail
@@ -215,7 +216,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val cloudSubtitles: com.kiite.player.domain.CloudSubtitleController = run {
         val runtime = com.kiite.player.playback.RemotePlaybackRuntime
         com.kiite.player.domain.CloudSubtitleController(
-            loader = com.kiite.player.data.RemoteSubtitleLoader(runtime.api!!, runtime.guestTokens!!),
+            loader = com.kiite.player.data.RemoteSubtitleLoader(
+                runtime.api!!,
+                runtime.guestTokens!!,
+                dlsitePlay = runtime.dlsitePlay,
+            ),
             scope = viewModelScope,
             notify = { say(it) },
         )

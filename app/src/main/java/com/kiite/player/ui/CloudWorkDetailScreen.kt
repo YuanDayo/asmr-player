@@ -53,6 +53,7 @@ import com.kiite.player.core.CloudSource
 import com.kiite.player.core.CloudTrack
 import com.kiite.player.core.TimeFormat
 import com.kiite.player.ui.components.InlineLoading
+import com.kiite.player.domain.CloudDetailState
 import com.kiite.player.ui.theme.IconSize
 import com.kiite.player.ui.theme.Radius
 import com.kiite.player.ui.theme.Spacing
@@ -73,15 +74,36 @@ fun CloudWorkDetailScreen(
     id: String,
     onBack: () -> Unit,
     onDownloadAsmr: (AsmrOneWork) -> Unit = {},
-    onOpenDlsiteWeb: (String) -> Unit = {},
+    onOpenDlsiteWeb: (code: String, url: String) -> Unit = { _, _ -> },
 ) {
     val detail by vm.cloudDetail.collectAsStateWithLifecycle()
     val favorites by vm.localFavorites.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val currentRemote by vm.currentRemote.collectAsStateWithLifecycle()
+    val dlsiteMeta by vm.dlsite.collectAsStateWithLifecycle()
     var lowQuality by remember(id) { mutableStateOf(false) }
+    var showDlsiteLogin by remember { mutableStateOf(false) }
+    var dlsiteLoginStartUrl by remember { mutableStateOf("https://www.dlsite.com/maniax/") }
+    var pendingDlsitePlay by remember(id) { mutableStateOf(false) }
 
     LaunchedEffect(source, id) { vm.openCloudDetail(source, id) }
+    LaunchedEffect(detail.loading, detail.dlsitePlayable, detail.dlsiteOwned, detail.mainTracks.size, detail.source) {
+        if (pendingDlsitePlay && !detail.loading && detail.source == CloudSource.DLSITE) {
+            val w = detail.work
+            when {
+                detail.dlsitePlayable == true && w != null && detail.mainTracks.isNotEmpty() -> {
+                    pendingDlsitePlay = false
+                    vm.playCloudTracks(w, detail.mainTracks, 0)
+                    vm.say("开始播放 DLsite Play：" + w.title + "（优化版音质）")
+                }
+                detail.dlsiteLoginRequired || detail.dlsiteCloudflareChallenge -> Unit
+                else -> {
+                    pendingDlsitePlay = false
+                    if (detail.dlsiteOwned == false) vm.say("该作品未购买，无法应用内在线播放")
+                }
+            }
+        }
+    }
     DisposableEffect(Unit) {
         vm.setChromeHidden(true)
         onDispose {
@@ -90,6 +112,14 @@ fun CloudWorkDetailScreen(
         }
     }
     BackHandler { onBack() }
+    if (showDlsiteLogin) {
+        DlsiteLoginScreen(startUrl = dlsiteLoginStartUrl) {
+            showDlsiteLogin = false
+            vm.refreshDlsiteLogin()
+            vm.retryCloudDetail()
+        }
+        return
+    }
 
     Column(
         Modifier
@@ -322,30 +352,62 @@ fun CloudWorkDetailScreen(
                         )
                     }
                 } else {
-                    item(key = "dlsite-info") {
-                        Column(Modifier.padding(top = Spacing.md)) {
-                            HorizontalDivider()
-                            Spacer(Modifier.height(Spacing.sm))
+                    item(key = "dlsite-play") {
+                        val code = work.sourceId
+                        val officialPlayUrl = com.kiite.player.core.DlsiteAuth.playUrl(code)
+                        val officialWorkUrl = com.kiite.player.core.DlsiteAuth.workUrl(code)
+                        val localDownloaded = dlsiteMeta.values.any { w ->
+                            w.code.equals(code, ignoreCase = true) ||
+                                w.originalCode?.equals(code, ignoreCase = true) == true
+                        }
+                        DlsitePlayPanel(
+                            detail = detail,
+                            localDownloaded = localDownloaded,
+                            onLogin = {
+                                pendingDlsitePlay = true
+                                dlsiteLoginStartUrl = "https://www.dlsite.com/maniax/"
+                                showDlsiteLogin = true
+                            },
+                            onVerify = {
+                                pendingDlsitePlay = true
+                                dlsiteLoginStartUrl = "https://play.dlsite.com/"
+                                showDlsiteLogin = true
+                            },
+                            onRetry = { vm.retryCloudDetail() },
+                            onPlayAll = { vm.playCloudTracks(work, detail.mainTracks, 0) },
+                            onOpenPlayOfficial = { onOpenDlsiteWeb(code, officialPlayUrl) },
+                            onOpenWorkOfficial = { onOpenDlsiteWeb(code, officialWorkUrl) },
+                        )
+                    }
+                    if (detail.mainTracks.isNotEmpty()) {
+                        item(key = "dlsite-tracks-header") {
                             Text(
-                                "DLsite 作品详情（基础信息）",
+                                "曲目（" + detail.mainTracks.size + "）",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                             )
-                            Spacer(Modifier.height(Spacing.xs))
-                            Text(
-                                if (work.purchased == true) {
-                                    "已购。曲目列表与在线播放可在应用内下载后本地播放，或打开官方页面。"
-                                } else {
-                                    "未购。应用内不提供完整版在线播放，请在官方页面查看或购买。"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        }
+                        itemsIndexed(detail.mainTracks, key = { _, t -> "dltrack:" + t.stableKey }) { index, track ->
+                            CloudTrackRow(
+                                track = track,
+                                playing = currentRemote?.stableKey == track.stableKey,
+                                onClick = { vm.playCloudTracks(work, detail.mainTracks, index) },
                             )
-                            Spacer(Modifier.height(Spacing.sm))
-                            com.kiite.player.ui.components.SecondaryAction(
-                                text = "打开官方页面",
-                                icon = Icons.Default.Language,
-                                onClick = { onOpenDlsiteWeb(work.sourceId) },
+                        }
+                    }
+                    if (detail.bonusTracks.isNotEmpty()) {
+                        item(key = "dlsite-bonus-header") {
+                            Text(
+                                "特典 / 附赠（默认不连播，点击单曲播放）",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        itemsIndexed(detail.bonusTracks, key = { _, t -> "dlbonus:" + t.stableKey }) { _, track ->
+                            CloudTrackRow(
+                                track = track,
+                                playing = currentRemote?.stableKey == track.stableKey,
+                                onClick = { vm.playCloudTracks(work, listOf(track), 0) },
                             )
                         }
                     }
@@ -398,5 +460,133 @@ private fun CloudTrackRow(
                 )
             }
         }
+    }
+}
+
+
+@Composable
+private fun DlsitePlayPanel(
+    detail: CloudDetailState,
+    localDownloaded: Boolean,
+    onLogin: () -> Unit,
+    onVerify: () -> Unit,
+    onRetry: () -> Unit,
+    onPlayAll: () -> Unit,
+    onOpenPlayOfficial: () -> Unit,
+    onOpenWorkOfficial: () -> Unit,
+) {
+    Column(Modifier.padding(top = Spacing.md)) {
+        HorizontalDivider()
+        Spacer(Modifier.height(Spacing.sm))
+        Text(
+            "DLsite Play",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(Spacing.xs))
+        when {
+            detail.dlsiteLoginRequired -> {
+                Text(
+                    "登录 DLsite 后可检查已购状态，并在应用内播放支持 Play 的已购音声。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!detail.dlsitePlayError.isNullOrBlank()) {
+                    Text(
+                        detail.dlsitePlayError!!,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Spacer(Modifier.height(Spacing.sm))
+                com.kiite.player.ui.components.PrimaryAction(text = "登录 DLsite", onClick = onLogin)
+            }
+            detail.dlsiteCloudflareChallenge -> {
+                Text(
+                    "DLsite Play 需要完成一次人机验证，完成后会自动继续播放。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(Spacing.sm))
+                com.kiite.player.ui.components.PrimaryAction(text = "去验证", onClick = onVerify)
+            }
+            detail.dlsiteOwned == false -> {
+                Text(
+                    "未购买该作品：应用内不提供完整版在线播放，可在官方页面试听或购买。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(Spacing.sm))
+                com.kiite.player.ui.components.PrimaryAction(
+                    text = "[试听] 打开官方页面",
+                    icon = Icons.Default.Language,
+                    onClick = onOpenPlayOfficial,
+                )
+            }
+            detail.dlsiteOwned == true && detail.dlsitePlayable == false -> {
+                Text(
+                    "已购，但该作品类型不支持应用内 Play 在线播放（仅音声 / 音乐支持）。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(Spacing.sm))
+                com.kiite.player.ui.components.SecondaryAction(
+                    text = "打开 DLsite Play 官方页",
+                    icon = Icons.Default.Language,
+                    onClick = onOpenPlayOfficial,
+                )
+            }
+            detail.dlsitePlayable == true -> {
+                Text(
+                    "DLsite Play 在线流为优化版音质；原始音质请下载后播放。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (localDownloaded) {
+                    Text(
+                        "本地已有该作品：建议在曲库播放本地版本。",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Spacer(Modifier.height(Spacing.sm))
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    com.kiite.player.ui.components.PrimaryAction(
+                        text = "播放全部（优化版音质）",
+                        icon = Icons.Default.PlayArrow,
+                        enabled = detail.mainTracks.isNotEmpty(),
+                        onClick = onPlayAll,
+                    )
+                    com.kiite.player.ui.components.SecondaryAction(
+                        text = "官方 Play 页",
+                        icon = Icons.Default.Language,
+                        onClick = onOpenPlayOfficial,
+                    )
+                }
+            }
+            else -> {
+                if (!detail.dlsitePlayError.isNullOrBlank()) {
+                    Text(
+                        detail.dlsitePlayError!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Spacer(Modifier.height(Spacing.sm))
+                    com.kiite.player.ui.components.SecondaryAction(
+                        text = "重试",
+                        icon = Icons.Default.Refresh,
+                        onClick = onRetry,
+                    )
+                } else {
+                    Text(
+                        "正在检查 DLsite Play 状态…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(Spacing.xs))
+        com.kiite.player.ui.components.TextAction(text = "打开作品官方页面", onClick = onOpenWorkOfficial)
     }
 }

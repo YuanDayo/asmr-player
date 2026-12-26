@@ -5,8 +5,13 @@ import com.kiite.player.core.CloudSource
 import com.kiite.player.core.DlsiteWork
 import com.kiite.player.data.AsmrGuestTokenProvider
 import com.kiite.player.data.AsmrOneApi
+import com.kiite.player.data.DlsitePlayClient
+import com.kiite.player.data.HttpRequest
+import com.kiite.player.data.HttpResponse
+import com.kiite.player.data.HttpTransport
 import com.kiite.player.data.TestHttpServer
 import com.kiite.player.data.TestResponse
+import java.util.Collections
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -137,6 +142,150 @@ class CloudCatalogControllerTest {
         assertEquals("work:dlsite:RJ01688387", state.work!!.key)
         assertEquals("DL 作品", state.work!!.title)
         assertTrue(state.work!!.isR18)
+        assertTrue(state.mainTracks.isEmpty())
+    }
+
+    private fun scriptedTransport(requests: MutableList<HttpRequest>, handler: (HttpRequest) -> HttpResponse) =
+        HttpTransport { req ->
+            requests.add(req)
+            handler(req)
+        }
+
+    private fun jsonResp(body: String, status: Int = 200, headers: Map<String, List<String>> = emptyMap()) =
+        HttpResponse(status, headers, body.toByteArray())
+
+    private val dlsiteZip = """{"version":"1.1","workno":"RJ01688387","revision":"rev1","hash":"h","updated_at":"","tree":[{"type":"folder","name":"RJ01688387","children":[{"type":"folder","name":"本編","children":[{"type":"file","name":"01_雨.wav","hashname":"a1.wav"},{"type":"file","name":"01_雨.wav.vtt","hashname":"b1.vtt"},{"type":"file","name":"02_夜.wav","hashname":"a2.wav"}]}]}],"playfile":{"a1.wav":{"type":"audio","length":10,"audio":{"optimized":{"name":"opt1.mp3","duration":12.5,"length":10}}},"a2.wav":{"type":"audio","length":20,"audio":{"optimized":{"name":"opt2.mp3","duration":20.0,"length":20}}},"b1.vtt":{"type":"vtt","length":5,"vtt":{"optimized":{"name":"sub1.json","length":5}}}}}"""
+
+    private fun playClient(requests: MutableList<HttpRequest>, worksBody: String, authorizeBody: String = """{"customer_id":"SFT1"}"""): DlsitePlayClient {
+        return DlsitePlayClient(
+            transport = scriptedTransport(requests) { req ->
+                when {
+                    req.url.contains("/api/authorize") -> jsonResp(authorizeBody)
+                    req.url.contains("/api/v4/content/sales") -> jsonResp("""[{"workno":"RJ01688387","sales_date":"2026-01-01T00:00:00Z"}]""")
+                    req.url.contains("/api/ignore") -> jsonResp("""{"works":[]}""")
+                    req.url.contains("/api/v4/content/works") -> jsonResp(worksBody)
+                    req.url.contains("/api/v4/download/sign/url") ->
+                        jsonResp("""{"url":"https://play.dl.dlsite.com/content/work/doujin/RJ01689000/RJ01688387/","params":{"Key-Pair-Id":"k","Policy":"p","Signature":"s"},"expires":"2030-01-01T00:00:00+09:00"}""")
+                    req.url.contains("ziptree.json") -> jsonResp(dlsiteZip)
+                    else -> jsonResp("{}", 404)
+                }
+            },
+            sidProvider = { "aaaaaaaaaaaaaaaa" },
+        )
+    }
+
+    @Test
+    fun `dlsite owned playable work builds tracks and subtitle refs via signed ziptree`() = runBlocking {
+        val api = AsmrOneApi(bases = listOf("http://127.0.0.1:1"))
+        val requests = Collections.synchronizedList(mutableListOf<HttpRequest>())
+        val play = playClient(requests, """{"works":[{"workno":"RJ01688387","work_type":"SOU","app_type":"sound","playable":true}]}""")
+        val controller = CloudCatalogController(
+            api = api,
+            guestTokens = AsmrGuestTokenProvider(api),
+            scope = CoroutineScope(Dispatchers.Unconfined),
+            dlsiteFetcher = { code -> DlsiteWork(code = code, title = "DL 音声") },
+            dlsitePlay = play,
+        )
+        val state = controller.fetchDlsiteDetail("RJ01688387")
+        assertEquals(true, state.dlsiteOwned)
+        assertEquals(true, state.dlsitePlayable)
+        assertTrue(state.dlsitePlayError.isNullOrBlank())
+        assertEquals(true, state.work?.purchased)
+        assertEquals(true, state.work?.dlsitePlaySupported)
+        assertEquals(listOf("01_雨", "02_夜"), state.mainTracks.map { it.title })
+        val first = state.mainTracks.first()
+        assertEquals("remote:dlsite:RJ01688387:opt1.mp3", first.stableKey)
+        val sub = first.subtitleRef
+        assertNotNull(sub)
+        assertEquals("RJ01688387", sub!!.dlsiteCode)
+        assertEquals("sub1.json", sub.optimizedName)
+        assertTrue(sub.url == null)
+        assertTrue(state.mainTracks[1].subtitleRef == null)
+        // 未调用非 Play 的商店接口；授权通过后才请求 sales/works/sign/ziptree
+        assertTrue(requests.any { it.url.contains("/api/authorize") })
+        assertTrue(requests.any { it.url.contains("/api/v4/download/sign/url") })
+    }
+
+    @Test
+    fun `dlsite unowned work never requests signed stream`() = runBlocking {
+        val api = AsmrOneApi(bases = listOf("http://127.0.0.1:1"))
+        val requests = Collections.synchronizedList(mutableListOf<HttpRequest>())
+        val play = playClient(requests, """{"works":[{"workno":"RJ999999","work_type":"SOU","playable":true}]}""")
+        val controller = CloudCatalogController(
+            api = api,
+            guestTokens = AsmrGuestTokenProvider(api),
+            scope = CoroutineScope(Dispatchers.Unconfined),
+            dlsiteFetcher = { code -> DlsiteWork(code = code, title = "DL 音声") },
+            dlsitePlay = play,
+        )
+        val state = controller.fetchDlsiteDetail("RJ01688387")
+        assertEquals(false, state.dlsiteOwned)
+        assertEquals(false, state.dlsitePlayable)
+        assertTrue(state.mainTracks.isEmpty())
+        assertFalse(requests.any { it.url.contains("sign/url") || it.url.contains("ziptree") })
+    }
+
+    @Test
+    fun `dlsite non audio work or not playable never builds tracks`() = runBlocking {
+        val api = AsmrOneApi(bases = listOf("http://127.0.0.1:1"))
+        val requests = Collections.synchronizedList(mutableListOf<HttpRequest>())
+        val play = playClient(requests, """{"works":[{"workno":"RJ01688387","work_type":"MNG","app_type":"library","playable":true}]}""")
+        val controller = CloudCatalogController(
+            api = api,
+            guestTokens = AsmrGuestTokenProvider(api),
+            scope = CoroutineScope(Dispatchers.Unconfined),
+            dlsiteFetcher = { code -> DlsiteWork(code = code, title = "DL 漫画") },
+            dlsitePlay = play,
+        )
+        val state = controller.fetchDlsiteDetail("RJ01688387")
+        assertEquals(true, state.dlsiteOwned)
+        assertEquals(false, state.dlsitePlayable)
+        assertTrue(state.mainTracks.isEmpty())
+        assertFalse(requests.any { it.url.contains("ziptree") })
+    }
+
+    @Test
+    fun `dlsite missing session or unauthorized requires login`() = runBlocking {
+        val api = AsmrOneApi(bases = listOf("http://127.0.0.1:1"))
+        val noSessionReq = Collections.synchronizedList(mutableListOf<HttpRequest>())
+        val noSession = DlsitePlayClient(
+            transport = scriptedTransport(noSessionReq) { jsonResp("{}") },
+            sidProvider = { null },
+        )
+        val c1 = CloudCatalogController(
+            api, AsmrGuestTokenProvider(api), CoroutineScope(Dispatchers.Unconfined),
+            dlsiteFetcher = { DlsiteWork(code = it, title = "t") }, dlsitePlay = noSession,
+        )
+        val s1 = c1.fetchDlsiteDetail("RJ01688387")
+        assertTrue(s1.dlsiteLoginRequired)
+        assertTrue(noSessionReq.isEmpty())
+
+        val unauthReq = Collections.synchronizedList(mutableListOf<HttpRequest>())
+        val unauth = playClient(unauthReq, """{"works":[]}""", authorizeBody = "{}")
+        val c2 = CloudCatalogController(
+            api, AsmrGuestTokenProvider(api), CoroutineScope(Dispatchers.Unconfined),
+            dlsiteFetcher = { DlsiteWork(code = it, title = "t") }, dlsitePlay = unauth,
+        )
+        val s2 = c2.fetchDlsiteDetail("RJ01688387")
+        assertTrue(s2.dlsiteLoginRequired)
+        assertFalse(unauthReq.any { it.url.contains("sales") })
+    }
+
+    @Test
+    fun `dlsite cloudflare challenge maps to dedicated state`() = runBlocking {
+        val api = AsmrOneApi(bases = listOf("http://127.0.0.1:1"))
+        val reqs = Collections.synchronizedList(mutableListOf<HttpRequest>())
+        val play = DlsitePlayClient(
+            transport = scriptedTransport(reqs) { HttpResponse(403, mapOf("cf-mitigated" to listOf("challenge")), ByteArray(0)) },
+            sidProvider = { "aaaaaaaaaaaaaaaa" },
+        )
+        val controller = CloudCatalogController(
+            api, AsmrGuestTokenProvider(api), CoroutineScope(Dispatchers.Unconfined),
+            dlsiteFetcher = { DlsiteWork(code = it, title = "t") }, dlsitePlay = play,
+        )
+        val state = controller.fetchDlsiteDetail("RJ01688387")
+        assertTrue(state.dlsiteCloudflareChallenge)
+        assertFalse(state.dlsiteLoginRequired)
         assertTrue(state.mainTracks.isEmpty())
     }
 }

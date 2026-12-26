@@ -303,6 +303,7 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
     var asmrPick by remember { mutableStateOf<com.kiite.player.core.AsmrOneWork?>(null) }
     var asmrDetailId by remember { mutableStateOf<Long?>(null) }
     var dlsiteDetailCode by remember { mutableStateOf<String?>(null) }
+    var dlsiteWebPage by remember { mutableStateOf<Pair<String, String>?>(null) }
     var scriptPickerTrack by remember { mutableStateOf<TrackEntry?>(null) }
     // 台本匹配报告的开关放在这一层：曲库顶栏与筛选弹窗都能打开它
     var scriptReportOpen by remember { mutableStateOf(false) }
@@ -322,6 +323,7 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
         asmrPick = null
         asmrDetailId = null
         dlsiteDetailCode = null
+        dlsiteWebPage = null
         if (selectedProjectNow != null) {
             vm.selectProject(null)
         } else {
@@ -358,10 +360,10 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
     // 二级页面（下载页 / 作品页 / asmr.one 选文件）打开期间要通知外层「别接左右划切页」。
     // 这些页面里是 WebView：右滑会被当成「切到播放页」，网页自己的横向手势反而抢不到事件。
     // 用回调往上报而不是读 VM：这是纯 UI 层的临时状态，不该进 ViewModel。
-    LaunchedEffect(downloadCode, buyCode, asmrBrowse, asmrPick, asmrDetailId, dlsiteDetailCode, searchPageOpen) {
+    LaunchedEffect(downloadCode, buyCode, asmrBrowse, asmrPick, asmrDetailId, dlsiteDetailCode, dlsiteWebPage, searchPageOpen) {
         onOverlayChange(
             downloadCode != null || buyCode != null || asmrBrowse != null || asmrPick != null ||
-                asmrDetailId != null || dlsiteDetailCode != null || searchPageOpen,
+                asmrDetailId != null || dlsiteDetailCode != null || dlsiteWebPage != null || searchPageOpen,
         )
     }
 
@@ -401,15 +403,25 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
         )
         return
     }
+    dlsiteWebPage?.let { (code, url) ->
+        DlsiteDownloadScreen(
+            vm = vm,
+            code = code,
+            owned = false,
+            startUrl = url,
+            heading = "DLsite 官方页面 · " + code,
+            hint = "官方页面用于查看、验证或试听；完成后返回云端详情继续",
+        ) { dlsiteWebPage = null }
+        return
+    }
     dlsiteDetailCode?.let { code ->
         CloudWorkDetailScreen(
             vm = vm,
             source = com.kiite.player.core.CloudSource.DLSITE,
             id = code,
             onBack = { dlsiteDetailCode = null },
-            onOpenDlsiteWeb = { c ->
-                dlsiteDetailCode = null
-                buyCode = c
+            onOpenDlsiteWeb = { c, url ->
+                dlsiteWebPage = c to url
             },
         )
         return
@@ -542,6 +554,7 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
                                 onBack = { vm.selectProject(null) },
                                 onPickScript = { scriptPickerTrack = it },
                                 onDownload = { downloadCode = it },
+                                onPlayDlsite = { dlsiteDetailCode = it },
                                 listState = detailListState,
                                 onOverlayChange = onOverlayChange,
                             )
@@ -632,6 +645,7 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
                             onBack = { vm.selectProject(null) },
                             onPickScript = { scriptPickerTrack = it },
                             onDownload = { downloadCode = it },
+                            onPlayDlsite = { dlsiteDetailCode = it },
                             listState = detailListState,
                             // 窄屏二级页没有大标题垫在顶栏下：顶栏常驻磨砂，别留一条透明的空带
                             frostTopBar = true,
@@ -2040,6 +2054,7 @@ private fun ProjectList(
                         .clip(asmrShape(Radius.md))
                         .background(asmrRowColor())
                         .then(asmrBorder(asmrShape(Radius.md)))
+                        .clickable { onDlsiteDetail(item.code) }
                         .padding(horizontal = Spacing.gap14, vertical = Spacing.gap10),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -3148,6 +3163,8 @@ private fun ProjectDetail(
     onBack: () -> Unit,
     onPickScript: (TrackEntry) -> Unit,
     onDownload: (String) -> Unit,
+    /** DLsite 在线播放统一路由：打开云端详情并在 Play 面板发起播放（必要时先登录）。 */
+    onPlayDlsite: (String) -> Unit = {},
     /** 由外层持有，上滑时连同曲库那行统计一起收起。 */
     listState: LazyListState,
     /**
@@ -3909,8 +3926,8 @@ private fun ProjectDetail(
                                     DropdownMenuItem(
                                         text = { Text("在线播放") },
                                         onClick = {
-                                            uriHandler.openUri(com.kiite.player.core.DlsiteAuth.playUrl(code))
                                             dlsiteMore = false
+                                            onPlayDlsite(code)
                                         },
                                     )
                                     DropdownMenuItem(

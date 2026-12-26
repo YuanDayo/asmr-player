@@ -2,8 +2,10 @@ package com.kiite.player.data
 
 import com.kiite.player.core.RemoteSubtitleRef
 import java.io.IOException
+import java.util.Collections
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -105,6 +107,31 @@ class RemoteSubtitleLoaderTest {
         } finally {
             srv.close()
         }
+    }
+
+    @Test
+    fun `dlsite subtitle resolves signed metadata url without cookie and parses webvtt json`() = runBlocking {
+        val reqs = Collections.synchronizedList(mutableListOf<HttpRequest>())
+        val transport = HttpTransport { req ->
+            reqs.add(req)
+            when {
+                req.url.contains("/sign/url") -> HttpResponse(200, emptyMap(), """{"url":"https://play.dl.dlsite.com/content/work/doujin/RJ01689000/RJ01688387/","params":{"Key-Pair-Id":"k","Policy":"p","Signature":"s"},"expires":"2030-01-01T00:00:00+09:00"}""".toByteArray())
+                req.url.contains("ziptree.json") -> HttpResponse(200, emptyMap(), """{"workno":"RJ01688387","revision":"rev1","tree":[],"playfile":{"b.vtt":{"type":"vtt","vtt":{"optimized":{"name":"sub1.json","length":5}}}}}""".toByteArray())
+                req.url.contains("/optimized/sub1.json") -> HttpResponse(200, emptyMap(), """{"webvtt":[{"start_time":"00:00:01.000","end_time":"00:00:02.000","subtitles":["一行目"]}]}""".toByteArray())
+                else -> HttpResponse(404, emptyMap(), ByteArray(0))
+            }
+        }
+        val play = DlsitePlayClient(transport = transport, sidProvider = { "aaaaaaaaaaaaaaaa" })
+        val api = AsmrOneApi(bases = listOf("http://127.0.0.1:1"))
+        val loader = RemoteSubtitleLoader(api, AsmrGuestTokenProvider(api), transport = transport, dlsitePlay = play)
+        val parsed = loader.load(
+            RemoteSubtitleRef(path = "本編/01_雨.wav.vtt", dlsiteCode = "RJ01688387", optimizedName = "sub1.json"),
+        )
+        assertEquals(1, parsed.timedLines.size)
+        assertEquals("一行目", parsed.timedLines.first().text)
+        val mediaReq = reqs.first { it.url.contains("/optimized/sub1.json") }
+        assertNull(mediaReq.headers["Cookie"])
+        assertFalse(mediaReq.headers.keys.any { it.equals("Cookie", ignoreCase = true) })
     }
 
     @Test

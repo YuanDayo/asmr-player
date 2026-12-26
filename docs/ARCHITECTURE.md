@@ -68,6 +68,16 @@ Debug 构建在设置主页有「云端播放调试」入口（仅 debug）。
 上一首 / 播放暂停 / 下一首 / 匹配字幕），迷你播放条同步支持远端曲目。`RemoteSubtitleLoader` 负责
 字幕下载（≤5MB、同源才带 Bearer），`CloudSubtitleController` 异步加载且失败不影响音频播放。
 
+**DLsite Play 在线播放（阶段 3）**：`CloudCatalogController.fetchDlsiteDetail` 在检测到 `__DLsite_SID`
+后调用 `DlsitePlayClient.authorize()` → `ownedWorks()`（sales + v4 works，过滤 ignore）判断
+已购与 `isNativeAudioPlayable`（仅 SOU / MUS），已购可播才拉签名 ziptree 并选轨；未购 / 非音声
+不请求签名地址，详情页只给「[试听] 打开官方页面」/ 官方页兜底。缺少会话或 401 时详情显示登录入口，
+CF challenge 显示去验证入口；点击后打开 `DlsiteLoginScreen(startUrl=…)`，返回后刷新登录态并重载详情，
+保留的待播放意图会在曲目可用时自动续播。DLsite 字幕通过 `RemoteSubtitleRef.dlsiteCode + optimizedName`
+在加载时换取签名地址（零 Cookie）；`PlaybackController` 对 DLSITE_SIGNED_URL 播放中的 401/403
+调用 `resolveAfterForbidden` 重签并保留当前位置重试一次。已购未下载列表、DLsite 搜索结果与本地作品
+DLsite 菜单的「在线播放」统一路由到云端详情页。
+
 ### 在线下载（asmr.one 与 DLsite）
 两条链路共用一套体验：`DownloadService` 前台服务 + 通知栏进度 + 取消。
 - asmr.one：`AsmrOneClient` 拿直链 → `AsmrOneDownloads` 写 `.kiite-part` → 校验后改名。

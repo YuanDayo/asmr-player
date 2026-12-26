@@ -24,6 +24,9 @@ data class RemoteSubtitleRef(
     val path: String? = null,
     val url: String? = null,
     val language: String? = null,
+    /** DLsite Play 字幕：运行时通过签名接口换取临时地址，绝不在此字段存签名 URL。 */
+    val dlsiteCode: String? = null,
+    val optimizedName: String? = null,
 )
 
 @Serializable

@@ -48,10 +48,13 @@ private const val CHROME_UA =
  * （Dialog 里的 WebView 在部分机型上会渲染成黑屏。）
  */
 @Composable
-fun DlsiteLoginScreen(onBack: () -> Unit) {
+fun DlsiteLoginScreen(
+    startUrl: String = "https://www.dlsite.com/maniax/",
+    onBack: () -> Unit,
+) {
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    var url by remember { mutableStateOf("https://www.dlsite.com/maniax/") }
+    var url by remember { mutableStateOf(startUrl) }
     var webView by remember { mutableStateOf<WebView?>(null) }
 
     // 工具条改成**浮在 WebView 之上**的一层。
@@ -134,7 +137,7 @@ fun DlsiteLoginScreen(onBack: () -> Unit) {
                             }
                         }
                         webView = this
-                        loadUrl("https://www.dlsite.com/maniax/")
+                        loadUrl(startUrl)
                     }
                 },
             )

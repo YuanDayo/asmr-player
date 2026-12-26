@@ -169,6 +169,12 @@ object RemotePlaybackRuntime {
 object RemotePlaybackErrors {
     const val LOCAL_MESSAGE = "无法播放这首音频（文件可能已被移动、删除或损坏）"
 
+    fun isSignatureFailure(causeMessage: String?): Boolean {
+        val text = causeMessage.orEmpty()
+        return text.contains("HTTP 401") || text.contains("HTTP 403") ||
+            text.contains("401") || text.contains("403")
+    }
+
     fun message(isRemote: Boolean, causeMessage: String?): String {
         if (!isRemote) return LOCAL_MESSAGE
         val text = causeMessage.orEmpty().lowercase()

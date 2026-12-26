@@ -236,6 +236,34 @@ class DlsitePlayClientTest {
     }
 
     @Test
+    fun `stream url accepts text and vtt optimized names and owned works filter ignored`() = runBlocking {
+        val reqs = Collections.synchronizedList(mutableListOf<HttpRequest>())
+        val transport = HttpTransport { req ->
+            reqs.add(req)
+            when {
+                req.url.contains("/api/v4/content/sales") -> json("""[{"workno":"RJ111111"},{"workno":"RJ222222"}]""")
+                req.url.contains("/api/ignore") -> json("""{"works":["RJ222222"]}""")
+                req.url.contains("/api/v4/content/works") -> json("""{"works":[{"workno":"RJ111111","work_type":"SOU","playable":true}]}""")
+                req.url.contains("/sign/url") -> json("""{"url":"https://play.dl.dlsite.com/content/work/doujin/RJ01110000/RJ111111/","params":{"Key-Pair-Id":"k","Policy":"p","Signature":"s"},"expires":"2030-01-01T00:00:00+09:00"}""")
+                req.url.contains("ziptree.json") -> json("""{"workno":"RJ111111","revision":"rev1","tree":[],"playfile":{"a.wav":{"type":"audio","audio":{"optimized":{"name":"a.mp3","duration":1.0,"length":1}}},"b.vtt":{"type":"vtt","vtt":{"optimized":{"name":"b.json","length":2}}}}}""")
+                else -> json("{}")
+            }
+        }
+        val client = DlsitePlayClient(transport = transport, sidProvider = { "aaaaaaaaaaaaaaaa" })
+        val owned = client.ownedWorks()
+        assertEquals(listOf("RJ111111"), owned.map { it.workno })
+        val worksReq = reqs.firstOrNull { it.url.contains("/api/v4/content/works") }
+            ?: error("REQS=" + reqs.joinToString { it.method + " " + it.url })
+        assertFalse(worksReq.body?.toString(Charsets.UTF_8)?.contains("RJ222222") == true)
+        val textStream = client.streamUrl("RJ111111", "b.json")
+        assertTrue(textStream.url.contains("/optimized/b.json?v=rev1&"))
+        val zipReq = reqs.firstOrNull { it.url.contains("ziptree.json") }
+            ?: error("REQS2=" + reqs.joinToString { it.method + " " + it.url })
+        assertNull(zipReq.headers["Cookie"])
+        assertTrue(client.hasSession())
+    }
+
+    @Test
     fun `play sid format validation and cookie extraction helpers`() {
         assertEquals("aaaaaaaaaaaaaaaa", validDlsitePlaySid(" aaaaaaaaaaaaaaaa "))
         assertNull(validDlsitePlaySid("short"))

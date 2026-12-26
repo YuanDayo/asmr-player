@@ -12,11 +12,16 @@ import com.kiite.player.core.CloudTrack
 import com.kiite.player.core.CloudTrackSelector
 import com.kiite.player.core.CloudTrackSlot
 import com.kiite.player.core.CloudWork
+import com.kiite.player.core.DlsitePlayCloudflareChallengeException
+import com.kiite.player.core.DlsitePlayException
+import com.kiite.player.core.DlsitePlayTree
+import com.kiite.player.core.DlsitePlayUnauthorizedException
 import com.kiite.player.core.DlsiteWork
 import com.kiite.player.core.RemoteSubtitleRef
 import com.kiite.player.core.asmrOneLooksR18
 import com.kiite.player.data.AsmrGuestTokenProvider
 import com.kiite.player.data.AsmrOneApi
+import com.kiite.player.data.DlsitePlayClient
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -25,8 +30,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
+
+private const val DLSITE_SUBTITLE_TAG = "dlsite:"
 
 data class CloudDetailState(
     val source: CloudSource? = null,
@@ -37,6 +42,12 @@ data class CloudDetailState(
     val bonusTracks: List<CloudTrack> = emptyList(),
     val loading: Boolean = false,
     val error: String? = null,
+    // DLsite Play 状态（stage 3）
+    val dlsiteLoginRequired: Boolean = false,
+    val dlsiteCloudflareChallenge: Boolean = false,
+    val dlsiteOwned: Boolean? = null,
+    val dlsitePlayable: Boolean? = null,
+    val dlsitePlayError: String? = null,
 ) {
     /** R18 详情不能展示标题 / 封面 / 曲目（hideR18 开启时）。 */
     val isBlockedByR18: Boolean get() = work?.isR18 == true
@@ -54,6 +65,7 @@ class CloudCatalogController(
     private val guestTokens: AsmrGuestTokenProvider,
     private val scope: CoroutineScope,
     private val dlsiteFetcher: suspend (String) -> DlsiteWork? = { null },
+    private val dlsitePlay: DlsitePlayClient? = null,
 ) {
     private val _detail = MutableStateFlow(CloudDetailState())
     val detail: StateFlow<CloudDetailState> = _detail.asStateFlow()
@@ -172,29 +184,115 @@ class CloudCatalogController(
     suspend fun fetchDlsiteDetail(code: String): CloudDetailState {
         val normalized = CloudKeys.normalizeDlsiteCode(code)
             ?: throw IOException("非法 DLsite 作品编号：$code")
-        val fetched = dlsiteFetcher(normalized) ?: throw IOException("没有找到该 DLsite 作品")
-        val cloud = CloudWork(
-            key = CloudKeys.dlsiteWork(normalized),
-            source = CloudSource.DLSITE,
-            numericId = null,
-            sourceId = normalized,
-            title = fetched.title.orEmpty().ifBlank { normalized },
-            circleName = fetched.circle,
-            vas = fetched.voiceActors,
-            tags = fetched.tags,
-            coverUrl = fetched.coverUrl,
-            ageCategory = if (fetched.r18) "adult" else "all",
-            isR18 = fetched.r18,
-            releaseDate = fetched.releaseDate,
-            hasSubtitle = false,
-            purchased = fetched.owned,
-        )
-        return CloudDetailState(
-            source = CloudSource.DLSITE,
-            id = normalized,
-            work = cloud,
-            loading = false,
-        )
+        val fetched = runCatching { dlsiteFetcher(normalized) }.getOrNull()
+        val cloud = if (fetched != null) {
+            CloudWork(
+                key = CloudKeys.dlsiteWork(normalized),
+                source = CloudSource.DLSITE,
+                numericId = null,
+                sourceId = normalized,
+                title = fetched.title.orEmpty().ifBlank { normalized },
+                circleName = fetched.circle,
+                vas = fetched.voiceActors,
+                tags = fetched.tags,
+                coverUrl = fetched.coverUrl,
+                ageCategory = if (fetched.r18) "adult" else "all",
+                isR18 = fetched.r18,
+                releaseDate = fetched.releaseDate,
+                hasSubtitle = false,
+                purchased = fetched.owned,
+            )
+        } else {
+            CloudWork(
+                key = CloudKeys.dlsiteWork(normalized),
+                source = CloudSource.DLSITE,
+                numericId = null,
+                sourceId = normalized,
+                title = normalized,
+            )
+        }
+        val base = CloudDetailState(source = CloudSource.DLSITE, id = normalized, work = cloud, loading = false)
+        val play = dlsitePlay ?: return base
+        if (!play.hasSession()) return base.copy(dlsiteLoginRequired = true)
+        return try {
+            play.authorize()
+            val owned = play.ownedWorks()
+            val match = owned.firstOrNull { CloudKeys.normalizeDlsiteCode(it.workno) == normalized }
+            if (match == null) {
+                return base.copy(
+                    work = cloud.copy(purchased = false, dlsitePlaySupported = false),
+                    dlsiteOwned = false,
+                    dlsitePlayable = false,
+                )
+            }
+            val playable = match.isNativeAudioPlayable
+            val work = cloud.copy(
+                title = cloud.title.takeIf { it.isNotBlank() && it != normalized } ?: match.displayName().ifBlank { normalized },
+                purchased = true,
+                dlsitePlaySupported = playable,
+            )
+            if (!playable) {
+                return base.copy(work = work, dlsiteOwned = true, dlsitePlayable = false)
+            }
+            val zip = play.ziptree(normalized)
+            val entries = DlsitePlayTree.audioEntries(zip)
+            val subtitleCandidates = DlsitePlayTree.textEntries(zip)
+                .filter { it.isWebvttJson || CloudTrackSelector.isSubtitlePath(it.relativePath) }
+                .map { entry ->
+                    CloudSubtitleCandidate(
+                        path = entry.relativePath,
+                        url = DLSITE_SUBTITLE_TAG + entry.optimizedName,
+                        language = CloudTrackSelector.subtitleLanguage(entry.relativePath),
+                    )
+                }
+            val selection = CloudTrackSelector.select(
+                files = DlsitePlayTree.toCloudCandidates(entries),
+                subtitles = subtitleCandidates,
+            )
+            val byPath = entries.associateBy { it.relativePath }
+            fun mapSlots(slots: List<CloudTrackSlot>): List<CloudTrack> = slots.mapNotNull { slot ->
+                val entry = byPath[slot.relativePath] ?: return@mapNotNull null
+                val subtitle = slot.subtitle?.let { sub ->
+                    RemoteSubtitleRef(
+                        path = sub.path,
+                        url = null,
+                        language = CloudTrackSelector.subtitleLanguage(sub.path, sub.language),
+                        dlsiteCode = normalized,
+                        optimizedName = sub.url.removePrefix(DLSITE_SUBTITLE_TAG),
+                    )
+                }
+                CloudTrack(
+                    stableKey = CloudKeys.dlsiteTrack(normalized, entry.optimizedName),
+                    workKey = work.key,
+                    title = slot.title,
+                    relativePath = slot.relativePath,
+                    streamSourceUrl = "",
+                    downloadSourceUrl = null,
+                    lowStreamSourceUrl = null,
+                    durationMs = entry.durationMs,
+                    sizeBytes = entry.sizeBytes,
+                    format = entry.optimizedName.substringAfterLast('.', "").lowercase(),
+                    variantGroup = slot.variantGroup,
+                    subtitleRef = subtitle,
+                    isBonus = slot.isBonus,
+                )
+            }
+            base.copy(
+                work = work,
+                mainTracks = mapSlots(selection.main),
+                bonusTracks = mapSlots(selection.bonuses),
+                dlsiteOwned = true,
+                dlsitePlayable = true,
+            )
+        } catch (e: DlsitePlayCloudflareChallengeException) {
+            base.copy(dlsiteCloudflareChallenge = true, dlsitePlayError = "DLsite Play 需要完成人机验证")
+        } catch (e: DlsitePlayUnauthorizedException) {
+            base.copy(dlsiteLoginRequired = true, dlsitePlayError = "DLsite 登录已失效，请重新登录")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            base.copy(dlsitePlayError = "DLsite Play 检查失败：" + readable(e))
+        }
     }
 
     private fun subtreeMediaSpec(workId: Long, node: AsmrOneTreeNode): String? {

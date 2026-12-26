@@ -1,5 +1,6 @@
 package com.kiite.player.data
 
+import com.kiite.player.core.DlsitePlayException
 import com.kiite.player.core.DlsiteSubtitleVtt
 import com.kiite.player.core.ParsedScript
 import com.kiite.player.core.RemoteSubtitleRef
@@ -20,8 +21,12 @@ class RemoteSubtitleLoader(
     private val guestTokens: AsmrGuestTokenProvider,
     private val transport: HttpTransport = UrlConnectionTransport(),
     private val maxBytes: Int = MAX_BYTES,
+    private val dlsitePlay: DlsitePlayClient? = null,
 ) {
     suspend fun load(ref: RemoteSubtitleRef): ParsedScript = withContext(Dispatchers.IO) {
+        if (!ref.dlsiteCode.isNullOrBlank() && !ref.optimizedName.isNullOrBlank()) {
+            return@withContext loadDlsite(ref)
+        }
         val raw = ref.url?.trim().orEmpty()
         if (raw.isEmpty()) throw IOException("字幕地址为空")
         val base = api.resolveBase()
@@ -55,6 +60,49 @@ class RemoteSubtitleLoader(
         } else {
             parser.parseText(formatName, text)
         }
+    }
+
+    private suspend fun loadDlsite(ref: RemoteSubtitleRef): ParsedScript {
+        val code = ref.dlsiteCode.orEmpty()
+        val optimizedName = ref.optimizedName.orEmpty()
+        val play = dlsitePlay ?: throw IOException("DLsite Play 客户端未初始化")
+        var lastError: Throwable? = null
+        for (attempt in 0..1) {
+            try {
+                val signed = play.streamUrl(code, optimizedName)
+                val resp = HttpRedirects.executeFollowing(
+                    HttpRequest(
+                        method = "GET",
+                        url = signed.url,
+                        headers = mapOf("Accept" to "*/*"),
+                        connectTimeoutMs = 12_000,
+                        readTimeoutMs = 20_000,
+                    ),
+                    transport,
+                )
+                if (resp.status in setOf(401, 403) && attempt == 0) {
+                    play.invalidate(code)
+                    continue
+                }
+                if (resp.status !in 200..299) throw IOException("字幕 HTTP ${resp.status}")
+                if (resp.body.size > maxBytes) throw IOException("字幕文件超过大小上限")
+                val text = resp.body.toString(Charsets.UTF_8).removePrefix("\uFEFF")
+                val parser = ScriptParser()
+                val pathName = ref.path?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+                return if (pathName?.endsWith(".json", true) == true || text.trimStart().startsWith("{")) {
+                    parser.parseText("subtitle.vtt", DlsiteSubtitleVtt.fromJson(text))
+                } else {
+                    parser.parseText(pathName ?: "subtitle.vtt", text)
+                }
+            } catch (e: DlsitePlayException) {
+                lastError = e
+                throw e
+            } catch (e: IOException) {
+                lastError = e
+                throw e
+            }
+        }
+        throw IOException(lastError?.message ?: "DLsite 字幕加载失败")
     }
 
     private fun validateUrl(url: String) {

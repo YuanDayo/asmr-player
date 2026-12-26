@@ -170,5 +170,40 @@ class RemoteStreamResolverTest {
         assertTrue(RemotePlaybackErrors.message(true, "HTTP 404").contains("不存在"))
         assertTrue(RemotePlaybackErrors.message(true, "unable to resolve host").contains("网络"))
         assertTrue(RemotePlaybackErrors.message(true, "weird").contains("稍后重试"))
+        assertTrue(RemotePlaybackErrors.isSignatureFailure("HTTP 403"))
+        assertTrue(RemotePlaybackErrors.isSignatureFailure("HTTP 401"))
+        assertFalse(RemotePlaybackErrors.isSignatureFailure("timeout"))
+    }
+
+    @Test
+    fun `resolveAfterForbidden invalidates dlsite signature and re-signs`() = runBlocking {
+        var signCalls = 0
+        var zipCalls = 0
+        val requests = Collections.synchronizedList(mutableListOf<HttpRequest>())
+        val transport = HttpTransport { req ->
+            requests.add(req)
+            val body = when {
+                req.url.contains("/api/v4/download/sign/url") -> {
+                    signCalls++
+                    """{"url":"https://play.dl.dlsite.com/content/work/doujin/RJ01689000/RJ01688387/","params":{"Key-Pair-Id":"k","Policy":"p","Signature":"sig$signCalls"},"expires":"2030-01-01T00:00:00+09:00"}"""
+                }
+                req.url.contains("ziptree.json") -> {
+                    zipCalls++
+                    """{"version":"1.1","workno":"RJ01688387","revision":"rev9","tree":[],"playfile":{"h1.mp3":{"type":"audio","audio":{"optimized":{"name":"opt.mp3","duration":10.0,"length":10}}}}}"""
+                }
+                else -> "{}"
+            }
+            HttpResponse(200, emptyMap(), body.toByteArray())
+        }
+        val play = DlsitePlayClient(transport = transport, sidProvider = { "aaaaaaaaaaaaaaaa" })
+        val api = AsmrOneApi(bases = listOf("http://127.0.0.1:1"))
+        val resolver = RemoteStreamResolver(api, play, AsmrGuestTokenProvider(api), registry = RemoteTrackRegistry())
+        val key = CloudKeys.dlsiteTrack("RJ01688387", "opt.mp3")
+        val first = resolver.resolve(key)
+        assertTrue(first.url.contains("Signature=sig1"))
+        val second = resolver.resolveAfterForbidden(key)
+        assertTrue(second.url.contains("Signature=sig2"))
+        assertEquals(2, signCalls)
+        assertEquals(2, zipCalls)
     }
 }
