@@ -227,3 +227,20 @@ object CloudKeys {
             ?.takeIf { isRemoteTrackKey(it) }
     }
 }
+
+
+/** 远端曲目在原生播放页里的展示适配（不落盘、不代表本地文件）；path 只放稳定 key。 */
+fun RemoteTrackDescriptor.toDisplayTrackEntry(): TrackEntry {
+    val ext = fileName?.substringAfterLast('.', "")?.takeIf { it.isNotBlank() }
+        ?: stableKey.substringAfterLast('.', "").takeIf { it.length in 2..5 && it.all { c -> c.isLetterOrDigit() } }
+    val name = if (ext != null) title + "." + ext else title
+    return TrackEntry(
+        path = stableKey,
+        name = name,
+        folderPath = "",
+        folderName = artist?.takeIf { it.isNotBlank() } ?: "云端曲目",
+        sizeBytes = 0L,
+        modifiedMs = 0L,
+        durationMs = durationHintMs,
+    )
+}

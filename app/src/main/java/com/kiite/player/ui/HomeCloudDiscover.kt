@@ -124,7 +124,7 @@ fun CloudDiscoverSection(
             }
             val list = if (source == CloudSource.ASMR_ONE) state.asmr else state.dlsite
             val sortLabel = when {
-                source == CloudSource.DLSITE -> "排行"
+                source == CloudSource.DLSITE -> "已购 / 免费"
                 settings.hideR18 -> "热门 · 已隐藏 R18"
                 else -> "热门"
             }
@@ -133,7 +133,7 @@ fun CloudDiscoverSection(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 TextAction(text = sortLabel, onClick = { onOpenExplore(source) })
-                TextAction(text = if (source == CloudSource.ASMR_ONE) "新作 / 高分 / 有字幕 →" else "新作 / 排行 / 折扣 →", onClick = {
+                TextAction(text = if (source == CloudSource.ASMR_ONE) "新作 / 高分 / 有字幕 →" else "已购 / 免费 / 排行 / 折扣 →", onClick = {
                     onOpenExplore(source)
                 })
             }

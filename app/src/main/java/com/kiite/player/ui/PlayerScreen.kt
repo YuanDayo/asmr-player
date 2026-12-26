@@ -196,6 +196,7 @@ import com.kiite.player.core.ReadingState
 import com.kiite.player.core.TimedLine
 import com.kiite.player.core.TimeFormat
 import com.kiite.player.core.TrackEntry
+import com.kiite.player.core.toDisplayTrackEntry
 import com.kiite.player.ui.components.AppDialog
 import com.kiite.player.ui.components.AsmrSlider
 import com.kiite.player.ui.components.PrimaryAction
@@ -553,15 +554,26 @@ fun PlayerScreen(
     val appCtx = androidx.compose.ui.platform.LocalContext.current
     val track by vm.currentTrack.collectAsStateWithLifecycle()
     val remoteTrack by vm.currentRemote.collectAsStateWithLifecycle()
+    val remoteSubtitle by vm.remoteSubtitle.collectAsStateWithLifecycle()
+    val isRemote = track == null && remoteTrack != null
     val ui by vm.player.collectAsStateWithLifecycle()
-    val script by vm.script.collectAsStateWithLifecycle()
+    val localScript by vm.script.collectAsStateWithLifecycle()
+    val script = if (isRemote) {
+        com.kiite.player.domain.ScriptUi(
+            parsed = remoteSubtitle.parsed,
+            loading = remoteSubtitle.loading,
+            error = remoteSubtitle.error,
+        )
+    } else {
+        localScript
+    }
     val settings by vm.settings.collectAsStateWithLifecycle()
     val manualLinks by vm.manualLinks.collectAsStateWithLifecycle()
     val cover by vm.currentCover.collectAsStateWithLifecycle()
     // 封面主色：玻璃 tint、进度条、播放键内辉光都跟它走；采不到时各调用点退回 primary
     val coverTint = rememberCoverTint(cover)
     val activePath by vm.activePath.collectAsStateWithLifecycle()
-    val images = remember(track) { vm.imagesOfCurrent() }
+    val images = remember(track) { if (track == null) emptyList() else vm.imagesOfCurrent() }
     val videoFull by vm.videoFullscreen.collectAsStateWithLifecycle()
     val playMode by vm.playMode.collectAsStateWithLifecycle()
     val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
@@ -640,11 +652,7 @@ fun PlayerScreen(
     // 给封面顶部压一道渐隐的暗角，⌄ 与状态栏都读得清，也没有「两层材质」。
     com.kiite.player.ui.theme.TopBarClear()
 
-    val current = track
-    if (current == null && remoteTrack != null) {
-        RemotePlayerContent(vm, remoteTrack!!, onExit)
-        return
-    }
+    val current = track ?: remoteTrack?.toDisplayTrackEntry()
     // 当前这一集被标记过的台本行号：台本行右侧的小图标靠它打亮
     val bookmarkedLines = remember(bookmarks, current?.path) {
         bookmarks.asSequence()

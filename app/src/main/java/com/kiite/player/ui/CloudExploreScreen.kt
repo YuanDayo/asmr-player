@@ -51,7 +51,7 @@ import com.kiite.player.ui.theme.Radius
 import com.kiite.player.ui.theme.Spacing
 
 private val ASMR_SORTS = listOf("dl_count" to "热门", "new" to "最新", "rating" to "高分", "release" to "发售", "review" to "评价多", "random" to "随机")
-private val DLSITE_SORTS = listOf("new" to "新作", "ranking" to "排行", "discount" to "折扣")
+private val DLSITE_SORTS = listOf("owned" to "已购", "free" to "免费", "new" to "新作", "ranking" to "排行", "discount" to "折扣")
 
 /**
  * 云端探索页：双来源（asmr.one / DLsite）的发现、搜索、排序、分页。
@@ -70,7 +70,7 @@ fun CloudExploreScreen(
     var source by remember { mutableStateOf(if (initialSource == CloudSource.DLSITE) CloudSource.DLSITE else CloudSource.ASMR_ONE) }
     var queryInput by remember { mutableStateOf("") }
     var appliedQuery by remember { mutableStateOf("") }
-    var sort by remember { mutableStateOf(if (source == CloudSource.DLSITE) "new" else "dl_count") }
+    var sort by remember { mutableStateOf(if (source == CloudSource.DLSITE) "owned" else "dl_count") }
     var subtitleOnly by remember { mutableStateOf(false) }
     var reloadTick by remember { mutableIntStateOf(0) }
 
@@ -136,7 +136,7 @@ fun CloudExploreScreen(
                 selected = source == CloudSource.DLSITE,
                 onClick = {
                     source = CloudSource.DLSITE
-                    sort = "new"
+                    sort = "owned"
                     subtitleOnly = false
                 },
                 label = { Text("DLsite") },

@@ -15,6 +15,7 @@ import com.kiite.player.core.CloudWork
 import com.kiite.player.core.DlsitePlayCloudflareChallengeException
 import com.kiite.player.core.DlsitePlayException
 import com.kiite.player.core.DlsitePlayTree
+import com.kiite.player.core.DlsitePlayWork
 import com.kiite.player.core.DlsitePlayUnauthorizedException
 import com.kiite.player.core.DlsiteWork
 import com.kiite.player.core.RemoteSubtitleRef
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.contentOrNull
 
 private const val PAGE_SIZE = 20
 private const val DLSITE_SUBTITLE_TAG = "dlsite:"
@@ -129,8 +131,11 @@ class CloudCatalogController(
             }
             try {
                 val store = dlsiteStore ?: throw IOException("商店客户端未初始化")
-                dlsite = store.fetchList(DlsiteListKind.RANKING, 12)
-                if (hideR18()) dlsite = dlsite.filter { !it.isR18 }
+                val owned: List<CloudWork> = dlsitePlay?.takeIf { it.hasSession() }?.let { play ->
+                    runCatching { play.authorize(); play.ownedWorks().map { it.toCloudWork() } }.getOrNull()
+                }.orEmpty()
+                val base: List<CloudWork> = if (owned.isNotEmpty()) owned else store.fetchList(DlsiteListKind.FREE, 12)
+                dlsite = if (hideR18()) base.filter { !it.isR18 } else base
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -275,10 +280,16 @@ class CloudCatalogController(
                 val hits = withContext(Dispatchers.IO) { DlsiteClient.search(query).getOrThrow() }
                 val codes = hits.map { it.code }
                 withContext(Dispatchers.IO) { store.fetchByCodes(codes) }
+            } else if (sort == "owned") {
+                val play = dlsitePlay ?: throw IOException("DLsite Play 未初始化")
+                if (!play.hasSession()) throw IOException("请先登录 DLsite 后查看已购作品")
+                play.authorize()
+                play.ownedWorks().map { it.toCloudWork() }.distinctBy { it.key }
             } else {
                 val kind = when (sort) {
                     "ranking" -> DlsiteListKind.RANKING
                     "discount" -> DlsiteListKind.DISCOUNT
+                    "free" -> DlsiteListKind.FREE
                     else -> DlsiteListKind.NEW
                 }
                 withContext(Dispatchers.IO) { store.fetchList(kind, PAGE_SIZE) }
@@ -550,3 +561,29 @@ fun AsmrOneWork.toCloudWork(): CloudWork = CloudWork(
     dlsitePlaySupported = null,
     purchased = null,
 )
+
+
+/** DLsite Play 已购作品（v4 works）→ 统一云端模型。 */
+fun DlsitePlayWork.toCloudWork(): CloudWork {
+    val code = CloudKeys.normalizeDlsiteCode(workno) ?: workno.uppercase()
+    val makerName = (maker as? kotlinx.serialization.json.JsonObject)?.get("name")?.let { el ->
+        when (el) {
+            is kotlinx.serialization.json.JsonObject -> el.values.firstOrNull()?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull }
+            is kotlinx.serialization.json.JsonPrimitive -> el.contentOrNull
+            else -> null
+        }
+    }
+    return CloudWork(
+        key = CloudKeys.dlsiteWork(code),
+        source = CloudSource.DLSITE,
+        numericId = null,
+        sourceId = code,
+        title = displayName().ifBlank { code },
+        circleName = makerName,
+        ageCategory = age,
+        isR18 = age?.contains("r18", true) == true || age?.contains("adult", true) == true,
+        hasSubtitle = false,
+        dlsitePlaySupported = playable,
+        purchased = true,
+    )
+}

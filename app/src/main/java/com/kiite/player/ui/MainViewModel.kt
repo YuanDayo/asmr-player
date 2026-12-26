@@ -251,7 +251,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            playback.currentRemote.collect { remote -> cloudSubtitles.onTrackChanged(remote?.stableKey) }
+            playback.currentRemote.collect { remote ->
+                cloudSubtitles.onTrackChanged(remote?.stableKey)
+                if (remote != null) _currentCover.value = remote.coverUrl
+                else if (playback.currentTrack.value == null) _currentCover.value = null
+            }
         }
     }
 
@@ -2172,6 +2176,49 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             tracks.mapNotNull { track -> track.subtitleRef?.let { ref -> track.stableKey to ref } }.toMap(),
         )
         playback.playRemote(descriptors, startIndex.coerceIn(0, descriptors.size - 1))
+    }
+
+    /** 列表里直接播放在线作品：先拉一次详情/选轨，再进统一远端播放队列。 */
+    fun quickPlayCloudWork(work: com.kiite.player.core.CloudWork) {
+        viewModelScope.launch {
+            val result = runCatching {
+                when (work.source) {
+                    com.kiite.player.core.CloudSource.ASMR_ONE -> {
+                        val id = work.numericId ?: error("缺少作品 id")
+                        cloudCatalog.fetchAsmrDetail(id)
+                    }
+                    com.kiite.player.core.CloudSource.DLSITE -> cloudCatalog.fetchDlsiteDetail(work.sourceId)
+                    com.kiite.player.core.CloudSource.LOCAL -> error("不是在线作品")
+                }
+            }
+            result.onSuccess { detail ->
+                val tracks = detail.mainTracks
+                if (tracks.isEmpty()) {
+                    say(
+                        when {
+                            detail.dlsiteOwned == false -> "未购买该作品，不能应用内在线播放"
+                            detail.dlsiteLoginRequired -> "请先登录 DLsite 后播放已购作品"
+                            detail.dlsiteCloudflareChallenge -> "需要先完成 DLsite 人机验证"
+                            detail.dlsitePlayable == false -> "该作品类型不支持应用内播放"
+                            else -> detail.error ?: "没有可播放的曲目"
+                        },
+                    )
+                } else {
+                    cloudSubtitles.setRefs(
+                        tracks.mapNotNull { t -> t.subtitleRef?.let { ref -> t.stableKey to ref } }.toMap(),
+                    )
+                    val desc = com.kiite.player.playback.RemotePlaybackRuntime.descriptorsFor(detail.work ?: work, tracks)
+                    if (desc.isEmpty()) {
+                        say("没有可播放的曲目")
+                    } else {
+                        playback.playRemote(desc, 0)
+                        say("开始播放：" + tracks.first().title)
+                    }
+                }
+            }.onFailure { e ->
+                say("在线播放失败：" + (e.message ?: e.javaClass.simpleName))
+            }
+        }
     }
 
     fun playPause() = playback.playPause()

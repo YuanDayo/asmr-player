@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,6 +43,7 @@ fun CloudWorkCard(
     onClick: () -> Unit,
     badge: String? = null,
     modifier: Modifier = Modifier,
+    onPlay: (() -> Unit)? = null,
 ) {
     Row(
         modifier
@@ -110,6 +112,15 @@ fun CloudWorkCard(
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (onPlay != null) {
+            androidx.compose.material3.IconButton(onClick = onPlay) {
+                Icon(
+                    Icons.Default.PlayArrow,
+                    contentDescription = "直接播放 " + work.title,
+                    tint = MaterialTheme.colorScheme.primary,
                 )
             }
         }

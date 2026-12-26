@@ -22,6 +22,7 @@ enum class DlsiteListKind(val label: String, val url: String) {
     NEW("新作", "https://www.dlsite.com/maniax/new/"),
     RANKING("排行", "https://www.dlsite.com/maniax/ranking/day?category=voice"),
     DISCOUNT("折扣", "https://www.dlsite.com/maniax/works/discount/"),
+    FREE("免费", "https://www.dlsite.com/maniax/fsr/=/work_category/doujin/work_type/SOU/is_free/1/order/release_d"),
 }
 
 /** DLsite 公开商店列表页解析 + product/info/ajax 批量补全（避免逐卡 N+1 请求）。 */

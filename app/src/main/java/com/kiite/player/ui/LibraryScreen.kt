@@ -44,6 +44,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Description
@@ -304,6 +305,7 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
     var asmrDetailId by remember { mutableStateOf<Long?>(null) }
     var dlsiteDetailCode by remember { mutableStateOf<String?>(null) }
     var dlsiteWebPage by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var onlineLibraryOpen by remember { mutableStateOf(false) }
     var scriptPickerTrack by remember { mutableStateOf<TrackEntry?>(null) }
     // 台本匹配报告的开关放在这一层：曲库顶栏与筛选弹窗都能打开它
     var scriptReportOpen by remember { mutableStateOf(false) }
@@ -324,6 +326,7 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
         asmrDetailId = null
         dlsiteDetailCode = null
         dlsiteWebPage = null
+        onlineLibraryOpen = false
         if (selectedProjectNow != null) {
             vm.selectProject(null)
         } else {
@@ -360,10 +363,10 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
     // 二级页面（下载页 / 作品页 / asmr.one 选文件）打开期间要通知外层「别接左右划切页」。
     // 这些页面里是 WebView：右滑会被当成「切到播放页」，网页自己的横向手势反而抢不到事件。
     // 用回调往上报而不是读 VM：这是纯 UI 层的临时状态，不该进 ViewModel。
-    LaunchedEffect(downloadCode, buyCode, asmrBrowse, asmrPick, asmrDetailId, dlsiteDetailCode, dlsiteWebPage, searchPageOpen) {
+    LaunchedEffect(downloadCode, buyCode, asmrBrowse, asmrPick, asmrDetailId, dlsiteDetailCode, dlsiteWebPage, onlineLibraryOpen, searchPageOpen) {
         onOverlayChange(
             downloadCode != null || buyCode != null || asmrBrowse != null || asmrPick != null ||
-                asmrDetailId != null || dlsiteDetailCode != null || dlsiteWebPage != null || searchPageOpen,
+                asmrDetailId != null || dlsiteDetailCode != null || dlsiteWebPage != null || onlineLibraryOpen || searchPageOpen,
         )
     }
 
@@ -388,6 +391,15 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
     }
     asmrPick?.let { w ->
         AsmrOnePickerScreen(vm, w) { asmrPick = null }
+        return
+    }
+    if (onlineLibraryOpen) {
+        CloudOnlineLibraryScreen(
+            vm = vm,
+            onBack = { onlineLibraryOpen = false },
+            onOpenAsmrDetail = { asmrDetailId = it },
+            onOpenDlsiteDetail = { dlsiteDetailCode = it },
+        )
         return
     }
     asmrDetailId?.let { id ->
@@ -494,6 +506,7 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
                         matched = scan?.withScriptCount ?: 0,
                         searchOpen = searchOpen,
                         onToggleSearch = { searchPageOpen = true },
+                        onOpenOnline = { onlineLibraryOpen = true },
                         onRescan = { vm.rescan() },
                         onChangeRoot = { showRootPicker = true },
                         onOpenReport = { scriptReportOpen = true },
@@ -627,6 +640,7 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
                                         matched = scan?.withScriptCount ?: 0,
                                         searchOpen = searchOpen,
                                         onToggleSearch = { searchPageOpen = true },
+                        onOpenOnline = { onlineLibraryOpen = true },
                                         onRescan = { vm.rescan() },
                                         onChangeRoot = { showRootPicker = true },
                                         onOpenReport = { scriptReportOpen = true },
@@ -806,6 +820,7 @@ private fun RootHeader(
     onRescan: () -> Unit,
     onChangeRoot: () -> Unit,
     onOpenReport: () -> Unit,
+    onOpenOnline: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxWidth()) {
     // 大标题：曲库的「名字」放在内容里（参考图 4），跟着内容一起滚走；
@@ -830,6 +845,9 @@ private fun RootHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        MiuixIconButton(modifier = Modifier.size(TouchTarget.min), onClick = onOpenOnline) {
+            Icon(Icons.Default.Cloud, "在线作品")
+        }
         MiuixIconButton(modifier = Modifier.size(TouchTarget.min), onClick = onToggleSearch) {
             Icon(Icons.Default.Search, if (searchOpen) "收起搜索" else "搜索")
         }
