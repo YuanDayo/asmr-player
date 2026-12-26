@@ -38,6 +38,8 @@ data class AppSettings(
     val playerLayout: String = "new",
     val showPlaylist: Boolean = true,
     val playlistAutoScroll: Boolean = true,
+    /** 允许多应用同时播放：不申请音频焦点，与其他应用的声音同时输出、互不打断。 */
+    val multiAppPlayback: Boolean = false,
     val lastTrackPath: String? = null,
     val lastPositionMs: Long = 0L,
     /** 启动时自动检查到新版本也不弹窗（仍可在「关于」里手动检查）。 */
@@ -186,6 +188,7 @@ class SettingsStore(private val context: Context) {
         val PLAYER_LAYOUT = stringPreferencesKey("player_layout")
         val SHOW_PLAYLIST = booleanPreferencesKey("show_playlist")
         val PLAYLIST_AUTO_SCROLL = booleanPreferencesKey("playlist_auto_scroll")
+        val MULTI_APP_PLAYBACK = booleanPreferencesKey("multi_app_playback")
         val LAST_TRACK = stringPreferencesKey("last_track")
         val LAST_POS = longPreferencesKey("last_position")
         val NO_UPDATE_PROMPT = booleanPreferencesKey("no_update_prompt")
@@ -257,6 +260,7 @@ class SettingsStore(private val context: Context) {
             playerLayout = p[Keys.PLAYER_LAYOUT] ?: "new",
             showPlaylist = p[Keys.SHOW_PLAYLIST] ?: true,
             playlistAutoScroll = p[Keys.PLAYLIST_AUTO_SCROLL] ?: true,
+            multiAppPlayback = p[Keys.MULTI_APP_PLAYBACK] ?: false,
             lastTrackPath = p[Keys.LAST_TRACK],
             lastPositionMs = p[Keys.LAST_POS] ?: 0L,
             noUpdatePrompt = p[Keys.NO_UPDATE_PROMPT] ?: false,
@@ -350,6 +354,7 @@ class SettingsStore(private val context: Context) {
     suspend fun setBackgroundDim(value: Float) = context.dataStore.edit { it[Keys.BACKGROUND_DIM] = value }
     suspend fun setShowPlaylist(value: Boolean) = context.dataStore.edit { it[Keys.SHOW_PLAYLIST] = value }
     suspend fun setPlaylistAutoScroll(value: Boolean) = context.dataStore.edit { it[Keys.PLAYLIST_AUTO_SCROLL] = value }
+    suspend fun setMultiAppPlayback(value: Boolean) = context.dataStore.edit { it[Keys.MULTI_APP_PLAYBACK] = value }
 
     suspend fun setBackgroundImage(path: String?) = context.dataStore.edit { p ->
         if (path == null) p.remove(Keys.BG_IMAGE) else p[Keys.BG_IMAGE] = path
@@ -486,6 +491,7 @@ class SettingsStore(private val context: Context) {
         p[Keys.PLAYER_LAYOUT] = value.playerLayout
         p[Keys.SHOW_PLAYLIST] = value.showPlaylist
         p[Keys.PLAYLIST_AUTO_SCROLL] = value.playlistAutoScroll
+        p[Keys.MULTI_APP_PLAYBACK] = value.multiAppPlayback
         value.lastTrackPath?.let { p[Keys.LAST_TRACK] = it } ?: p.remove(Keys.LAST_TRACK)
         p[Keys.LAST_POS] = value.lastPositionMs
         p[Keys.NO_UPDATE_PROMPT] = value.noUpdatePrompt

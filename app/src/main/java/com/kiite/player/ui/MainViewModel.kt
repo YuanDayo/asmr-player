@@ -3062,6 +3062,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setShowPlaylist(v: Boolean) = viewModelScope.launch { settingsStore.setShowPlaylist(v) }
     fun setNoUpdatePrompt(v: Boolean) = viewModelScope.launch { settingsStore.setNoUpdatePrompt(v) }
     fun setPlaylistAutoScroll(v: Boolean) = viewModelScope.launch { settingsStore.setPlaylistAutoScroll(v) }
+    fun setMultiAppPlayback(v: Boolean) = viewModelScope.launch {
+        settingsStore.setMultiAppPlayback(v)
+        say(if (v) "已开启与其他应用同时播放" else "已关闭与其他应用同时播放")
+    }
     fun setVideoGestureGuideSeen(v: Boolean) = viewModelScope.launch { settingsStore.setVideoGestureGuideSeen(v) }
 
     /** 重新统计已备份的原始文件数。 */

@@ -1929,6 +1929,13 @@ private fun PlaybackPage(vm: MainViewModel, settings: AppSettings) {
         SwitchRow("播放页默认显示播放列表", settings.showPlaylist, vm::setShowPlaylist)
         SwitchRow("播放列表自动跟随当前曲目", settings.playlistAutoScroll, vm::setPlaylistAutoScroll)
     }
+    SectionCard("多应用音频") {
+        SwitchRow("允许多应用同时播放", settings.multiAppPlayback, vm::setMultiAppPlayback)
+        FieldHint(
+            "开启后不抢占音频焦点，可以和其他应用的声音同时播放、互不打断；" +
+                "关闭时与其他应用互斥（系统默认行为）。",
+        )
+    }
     SectionCard("音效（EQ 与增强）") {
         AudioFxControls(
             fx = audioFx,

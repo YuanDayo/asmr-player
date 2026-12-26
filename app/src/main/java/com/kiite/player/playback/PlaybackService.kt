@@ -27,7 +27,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -99,19 +101,34 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        val attrs = AudioAttributes.Builder()
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .setUsage(C.USAGE_MEDIA)
+            .build()
         val player = ExoPlayer.Builder(this)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .setUsage(C.USAGE_MEDIA)
-                    .build(),
-                true,
-            )
+            .setAudioAttributes(attrs, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
         exoPlayer = player
         player.addListener(playerListener)
         audioFx.attach(player.audioSessionId)
+
+        // 「允许多应用同时播放」：跟随设置实时切换是否申请音频焦点。
+        // handleAudioFocus = false 时本播放器不抢焦点，其他应用的声音不会被暂停/压低，两者可同时出声。
+        var focusAllowed = true
+        scope.launch {
+            runCatching {
+                SettingsStore(this@PlaybackService).settings
+                    .map { !it.multiAppPlayback }
+                    .distinctUntilChanged()
+                    .collect { allow ->
+                        if (allow == focusAllowed) return@collect
+                        focusAllowed = allow
+                        runCatching { player.setAudioAttributes(attrs, allow) }
+                            .onFailure { AppLog.log("切换音频焦点策略失败：" + it.message) }
+                    }
+            }.onFailure { AppLog.log("监听多应用播放设置失败：" + it.message) }
+        }
 
         // 启动时把上次保存的音效设置装回来（UI 运行中改设置会直接推过来，两路都收敛到一份持久化）
         scope.launch {
