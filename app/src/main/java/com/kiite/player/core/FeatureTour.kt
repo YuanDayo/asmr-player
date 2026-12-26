@@ -27,7 +27,7 @@ data class FeatureTourStep(
 const val FEATURE_TOUR_VERSION = 1
 
 /**
- * 2.7 阶段值得单独讲给用户的变化（对应 2.6.3-beta5 ～ beta7 及之后的更新）。
+ * 这一阶段值得单独讲给用户的变化（备份恢复、路径重定位、台本阅读等更新）。
  *
  * 改这里时同步调 [FEATURE_TOUR_VERSION]；新步骤放最前，用户先看最近的变化。
  */
