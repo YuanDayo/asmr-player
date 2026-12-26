@@ -88,8 +88,8 @@ class RemoteStreamResolver(
     }
 
     private suspend fun resolveAsmr(parsed: ParsedCloudKey.Track): ResolvedStream {
-        val workId = parsed.asmrWorkId ?: throw IOException("缺少 asmr.one 作品 id")
-        val fileId = parsed.asmrFileId ?: throw IOException("缺少 asmr.one 文件 id")
+        val workId = parsed.asmrWorkId ?: throw IOException("缺少 kikoeru 作品 id")
+        val fileId = parsed.asmrFileId ?: throw IOException("缺少 kikoeru 文件 id")
         val descriptor = registry.find(parsed.workKey.let { "remote:asmr:$workId:$fileId" })
         val useUser = descriptor?.credentialKind == CredentialKind.ASMR_USER_JWT &&
             !asmrUserTokenProvider?.invoke().isNullOrBlank()
@@ -102,7 +102,7 @@ class RemoteStreamResolver(
                 val tree = AsmrOneTree.parseRoot(raw, json)
                 val leaves = AsmrOneTree.leaves(tree)
                 val node = leaves.firstOrNull { it.fileId == fileId }
-                    ?: throw IOException("asmr.one 文件树里找不到目标音频")
+                    ?: throw IOException("kikoeru 文件树里找不到目标音频")
                 val low = lowQualityPreferred()
                 // 省流优先：优先目标节点自己的低码率流；节点没有时找同一轨的其他格式节点
                 // （例如 MP3 是原流、WAV 节点带低码率 m4a），只换流地址、不换选中的音轨文件。
@@ -123,7 +123,7 @@ class RemoteStreamResolver(
                     !node.hash.isNullOrBlank() -> base.trimEnd('/') + "/api/media/stream/" + node.hash
                     !node.downloadUrl.isNullOrBlank() -> node.downloadUrl
                     else -> null
-                } ?: throw IOException("asmr.one 节点没有可用播放地址")
+                } ?: throw IOException("kikoeru 节点没有可用播放地址")
                 val absolute = resolveAgainstBase(rawUrl, base)
                 val headers = asmrApi.authHeadersFor(absolute, base, token)
                 return ResolvedStream(absolute, headers)
@@ -136,7 +136,7 @@ class RemoteStreamResolver(
                 throw e
             }
         }
-        throw lastError ?: IOException("asmr.one 解析失败")
+        throw lastError ?: IOException("kikoeru 解析失败")
     }
 
     private fun resolveAgainstBase(rawUrl: String, base: String): String = when {

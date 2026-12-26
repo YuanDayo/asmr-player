@@ -97,7 +97,7 @@ fun CloudOnlineLibraryScreen(
             FilterChip(
                 selected = source == CloudSource.ASMR_ONE,
                 onClick = { source = CloudSource.ASMR_ONE; sort = "dl_count" },
-                label = { Text("asmr.one") },
+                label = { Text("kikoeru") },
             )
         }
         Row(

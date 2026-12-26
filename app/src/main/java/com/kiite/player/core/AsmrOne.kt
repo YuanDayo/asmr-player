@@ -23,6 +23,16 @@ data class AsmrOneVa(val name: String? = null)
 @Serializable
 data class AsmrOneTag(val id: Long? = null, val name: String? = null)
 
+/** 云端探索的分类条目：标签 / 社团（数字 id）与声优（UUID 字符串 id）。 */
+@Serializable
+data class AsmrOneTagItem(val id: Long = 0, val name: String? = null, val count: Int = 0)
+
+@Serializable
+data class AsmrOneCircleItem(val id: Long = 0, val name: String? = null, val count: Int = 0)
+
+@Serializable
+data class AsmrOneVaItem(val id: String = "", val name: String? = null, val count: Int = 0)
+
 @Serializable
 data class AsmrOneWork(
     val id: Long,

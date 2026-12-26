@@ -112,7 +112,7 @@ fun CloudFavoritesScreen(
     val tabs = listOf(
         "全部" to (localFavorites.size + state.asmrWorks.size + state.dlsiteWorks.size),
         "本机收藏" to localFavorites.size,
-        "asmr.one" to state.asmrWorks.size,
+        "kikoeru" to state.asmrWorks.size,
         "DLsite 收藏" to state.dlsiteWorks.size,
     )
 
@@ -156,7 +156,7 @@ fun CloudFavoritesScreen(
                     val merged = buildList {
                         localFavorites.forEach { add(it.work to "本机收藏") }
                         state.asmrWorks.forEach { w ->
-                            add(w to if (w.key in state.asmrLikedKeys) "asmr.one · 喜欢" else "asmr.one · 歌单")
+                            add(w to if (w.key in state.asmrLikedKeys) "kikoeru · 喜欢" else "kikoeru · 歌单")
                         }
                         state.dlsiteWorks.forEach { entry ->
                             add(entry.work to ("DLsite" + (entry.folder?.let { " · " + it } ?: "")))
@@ -196,15 +196,15 @@ fun CloudFavoritesScreen(
                             Column(Modifier.fillMaxWidth().padding(Spacing.lg)) {
                                 Text(
                                     if (state.asmrAccountName != null) {
-                                        "asmr.one 上次账号「" + state.asmrAccountName + "」登录已失效，请重新登录；本机收藏与 DLsite 收藏不受影响。"
+                                        "kikoeru 上次账号「" + state.asmrAccountName + "」登录已失效，请重新登录；本机收藏与 DLsite 收藏不受影响。"
                                     } else {
-                                        "登录 asmr.one 正式账号后可同步：喜欢、歌单、收听标记与评分。未登录时本机收藏照常可用。"
+                                        "登录 kikoeru 正式账号后可同步：喜欢、歌单、收听标记与评分。未登录时本机收藏照常可用。"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Spacer(Modifier.height(Spacing.sm))
-                                PrimaryAction(text = "登录 asmr.one", onClick = { showAsmrLogin = true })
+                                PrimaryAction(text = "登录 kikoeru", onClick = { showAsmrLogin = true })
                             }
                         }
                     } else {
@@ -212,7 +212,7 @@ fun CloudFavoritesScreen(
                             Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        "asmr.one · " + (state.asmrAccountName ?: "已登录"),
+                                        "kikoeru · " + (state.asmrAccountName ?: "已登录"),
                                         modifier = Modifier.weight(1f),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
@@ -247,7 +247,7 @@ fun CloudFavoritesScreen(
                         if (state.asmrLoading) {
                             item(key = "asmr-loading") {
                                 InlineLoading(
-                                    text = "正在同步 asmr.one 收藏…",
+                                    text = "正在同步 kikoeru 收藏…",
                                     modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.md),
                                     style = MaterialTheme.typography.labelMedium,
                                 )
@@ -396,7 +396,7 @@ private fun AsmrFavoriteRow(
     var ratingMenu by remember { mutableStateOf(false) }
     var progressMenu by remember { mutableStateOf(false) }
     Column {
-        CloudWorkCard(work = work, badge = if (liked) "asmr.one · 喜欢" else "asmr.one", onClick = onClick)
+        CloudWorkCard(work = work, badge = if (liked) "kikoeru · 喜欢" else "kikoeru", onClick = onClick)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Spacing.gap18),
             verticalAlignment = Alignment.CenterVertically,
@@ -462,7 +462,7 @@ private fun BoxWithMenus(
 }
 
 @Composable
-private fun AsmrLoginDialog(
+internal fun AsmrLoginDialog(
     busy: Boolean,
     error: String?,
     onDismiss: () -> Unit,
@@ -472,7 +472,7 @@ private fun AsmrLoginDialog(
     var password by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("登录 asmr.one") },
+        title = { Text("登录 kikoeru") },
         text = {
             Column {
                 Text(

@@ -265,7 +265,7 @@ private val DLSITE_SEARCH_SORTS = listOf(
 )
 private val ASMR_SEARCH_SORTS = listOf(
     "dl_count" to "热门", "new" to "最新", "rating" to "高分", "release" to "发售",
-    "review" to "评价多", "random" to "随机",
+    "review" to "评价多", "price" to "价格", "random" to "随机",
 )
 
 @Composable
@@ -406,7 +406,7 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
             code = w.code ?: ("W" + w.id),
             owned = true,
             startUrl = com.kiite.player.data.AsmrOneClient.workPageUrl(w),
-            heading = "asmr.one · " + (w.code ?: w.id.toString()),
+            heading = "kikoeru · " + (w.code ?: w.id.toString()),
             hint = "网页仅供浏览，请回列表点「下载」直接保存到曲库",
         ) { asmrBrowse = null }
         return
@@ -1144,6 +1144,17 @@ private fun ProjectList(
     var cloudSortDlsite by rememberSaveable { mutableStateOf("owned") }
     var cloudSortAsmr by rememberSaveable { mutableStateOf("dl_count") }
     var cloudSubtitleOnly by rememberSaveable { mutableStateOf(false) }
+    // kikoeru 云端探索：正序/倒序 + 分类（社团 / 声优 / 标签 单选）+ 账号登录
+    val exploreFacets by vm.cloudExploreFacets.collectAsStateWithLifecycle()
+    var cloudAscending by rememberSaveable { mutableStateOf(false) }
+    var cloudTagId by remember { mutableStateOf<Long?>(null) }
+    var cloudTagName by remember { mutableStateOf<String?>(null) }
+    var cloudCircleId by remember { mutableStateOf<Long?>(null) }
+    var cloudCircleName by remember { mutableStateOf<String?>(null) }
+    var cloudVaId by remember { mutableStateOf<String?>(null) }
+    var cloudVaName by remember { mutableStateOf<String?>(null) }
+    var facetPicker by remember { mutableStateOf<String?>(null) }
+    var showKikoeruLogin by remember { mutableStateOf(false) }
     // 搜索历史：只在搜索框展开、且还没输入时显示（见 SearchHistoryRow）
     val searchHistory by vm.searchHistory.collectAsStateWithLifecycle()
     // asmr.one 原生下载状态（进度显示在结果行与状态条上）
@@ -1350,7 +1361,7 @@ private fun ProjectList(
             val code = work.sourceId.trim().uppercase()
             if (code.isNotEmpty() && code in localCodes) return
             if (!seen.add(work.key)) return
-            add(CloudShelfItem(work, "asmr.one 收藏", work.toAsmrOneWork()))
+            add(CloudShelfItem(work, "kikoeru 收藏", work.toAsmrOneWork()))
         }
         cloudFav.asmrFavoriteWorks.forEach(::addAsmr)
         localFavs.forEach { addAsmr(it.work) }
@@ -1998,6 +2009,63 @@ private fun ProjectList(
             onDismiss = { onReportChange(false) },
         )
     }
+    if (showKikoeruLogin) {
+        AsmrLoginDialog(
+            busy = cloudFav.asmrBusy,
+            error = cloudFav.asmrError,
+            onDismiss = { showKikoeruLogin = false },
+            onLogin = { name, password ->
+                showKikoeruLogin = false
+                vm.loginAsmrAccount(name, password)
+            },
+        )
+    }
+    facetPicker?.let { kind ->
+        KikoeruFacetPicker(
+            kind = kind,
+            facets = exploreFacets,
+            onRetry = { vm.loadCloudExploreFacets(force = true) },
+            onPick = { id, name ->
+                when (kind) {
+                    "circles" -> {
+                        cloudTagId = null
+                        cloudTagName = null
+                        cloudVaId = null
+                        cloudVaName = null
+                        cloudCircleId = id.toLongOrNull()
+                        cloudCircleName = name
+                    }
+                    "vas" -> {
+                        cloudTagId = null
+                        cloudTagName = null
+                        cloudCircleId = null
+                        cloudCircleName = null
+                        cloudVaId = id
+                        cloudVaName = name
+                    }
+                    else -> {
+                        cloudCircleId = null
+                        cloudCircleName = null
+                        cloudVaId = null
+                        cloudVaName = null
+                        cloudTagId = id.toLongOrNull()
+                        cloudTagName = name
+                    }
+                }
+                facetPicker = null
+            },
+            onClear = {
+                cloudTagId = null
+                cloudTagName = null
+                cloudCircleId = null
+                cloudCircleName = null
+                cloudVaId = null
+                cloudVaName = null
+                facetPicker = null
+            },
+            onDismiss = { facetPicker = null },
+        )
+    }
     // 二级「年龄限制」：筛选 + 批量分类改底部弹层，和「排序」「台本」同一形态
     if (ratingSheet) {
         AppBottomSheet(onDismissRequest = { ratingSheet = false }, title = "年龄限制") {
@@ -2087,10 +2155,27 @@ private fun ProjectList(
     val cloudOnlySubtitle = cloudSubtitleOnly && activeCloudSource == com.kiite.player.core.CloudSource.ASMR_ONE
     val searchContext = searchOnly || query.isNotBlank() || trackHits.isNotEmpty()
     val showCloudExplore = cloudExpanded && (searchOnly || query.isNotBlank())
-    LaunchedEffect(cloudExpanded, activeCloudSource, query, activeCloudSort, cloudSubtitleOnly, settings.hideR18, searchOnly) {
+    LaunchedEffect(cloudExpanded, activeCloudSource, query, activeCloudSort, cloudSubtitleOnly, settings.hideR18, searchOnly, cloudAscending, cloudTagId, cloudCircleId, cloudVaId) {
         if (!showCloudExplore) return@LaunchedEffect
         if (query.isNotBlank()) kotlinx.coroutines.delay(250L)
-        vm.openCloudExplore(activeCloudSource, query.trim(), activeCloudSort, cloudOnlySubtitle)
+        vm.openCloudExplore(
+            activeCloudSource,
+            query.trim(),
+            activeCloudSort,
+            cloudOnlySubtitle,
+            ascending = cloudAscending,
+            tagId = cloudTagId,
+            circleId = cloudCircleId,
+            vaId = cloudVaId,
+            tagName = cloudTagName,
+            circleName = cloudCircleName,
+            vaName = cloudVaName,
+        )
+    }
+    LaunchedEffect(showCloudExplore, activeCloudSource) {
+        if (showCloudExplore && activeCloudSource == com.kiite.player.core.CloudSource.ASMR_ONE) {
+            vm.loadCloudExploreFacets()
+        }
     }
     // 曲库下拉刷新：重新扫描一次。搜索页里下拉不触发（那里刷的是筛选结果，不是曲库）。
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(
@@ -2498,11 +2583,11 @@ private fun ProjectList(
                         )
                         Text(
                             if (cloudExpanded) {
-                                "DLsite / asmr.one · 点击收起"
+                                "DLsite / kikoeru · 点击收起"
                             } else if (query.isBlank()) {
-                                "DLsite 已购 / asmr.one 热门与分类浏览 · 点击展开"
+                                "DLsite 已购 / kikoeru 热门与分类浏览 · 点击展开"
                             } else {
-                                "在 DLsite / asmr.one 搜索「" + query.trim() + "」· 点击展开"
+                                "在 DLsite / kikoeru 搜索「" + query.trim() + "」· 点击展开"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2535,7 +2620,7 @@ private fun ProjectList(
                         AsmrFilterChip(
                             selected = activeCloudSource == com.kiite.player.core.CloudSource.ASMR_ONE,
                             onClick = { cloudSourceKey = "asmrone" },
-                            label = { Text("asmr.one") },
+                            label = { Text("kikoeru") },
                         )
                     }
                     Spacer(Modifier.height(Spacing.xs))
@@ -2568,6 +2653,109 @@ private fun ProjectList(
                                 onClick = { cloudSubtitleOnly = !cloudSubtitleOnly },
                                 label = { Text("有字幕") },
                             )
+                            AsmrFilterChip(
+                                selected = cloudAscending,
+                                onClick = { cloudAscending = !cloudAscending },
+                                label = { Text(if (cloudAscending) "升序 ↑" else "降序 ↓") },
+                            )
+                        }
+                    }
+                    if (activeCloudSource == com.kiite.player.core.CloudSource.ASMR_ONE) {
+                        Spacer(Modifier.height(Spacing.xs))
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AsmrFilterChip(
+                                selected = cloudCircleId != null,
+                                onClick = { facetPicker = "circles" },
+                                label = {
+                                    Text(
+                                        cloudCircleName?.let { "社团：" + it } ?: "社团",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                            )
+                            AsmrFilterChip(
+                                selected = cloudVaId != null,
+                                onClick = { facetPicker = "vas" },
+                                label = {
+                                    Text(
+                                        cloudVaName?.let { "声优：" + it } ?: "声优",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                            )
+                            AsmrFilterChip(
+                                selected = cloudTagId != null,
+                                onClick = { facetPicker = "tags" },
+                                label = {
+                                    Text(
+                                        cloudTagName?.let { "标签：" + it } ?: "标签",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                            )
+                            if (cloudTagId != null || cloudCircleId != null || cloudVaId != null) {
+                                AsmrFilterChip(
+                                    selected = true,
+                                    onClick = {
+                                        cloudTagId = null
+                                        cloudTagName = null
+                                        cloudCircleId = null
+                                        cloudCircleName = null
+                                        cloudVaId = null
+                                        cloudVaName = null
+                                    },
+                                    label = { Text("不限分类") },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(Spacing.xs))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    if (cloudFav.asmrLoggedIn) {
+                                        "kikoeru · " + (cloudFav.asmrAccountName ?: "已登录")
+                                    } else {
+                                        "登录 kikoeru 账号同步收藏"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    if (cloudFav.asmrLoggedIn) {
+                                        "已同步 " + cloudFav.asmrFavoriteWorks.size + " 部收藏到曲库 · 喜欢与歌单"
+                                    } else {
+                                        "登录后同步喜欢、歌单、收听标记与评分"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (cloudFav.asmrLoggedIn) {
+                                TextAction(
+                                    text = if (cloudFav.asmrBusy) "同步中…" else "刷新",
+                                    enabled = !cloudFav.asmrBusy,
+                                    onClick = { vm.refreshAsmrFavorites() },
+                                )
+                            } else {
+                                TextAction(
+                                    text = "登录",
+                                    enabled = !cloudFav.asmrBusy,
+                                    onClick = { showKikoeruLogin = true },
+                                )
+                            }
                         }
                     }
                 }
@@ -2577,7 +2765,7 @@ private fun ProjectList(
             item(key = "cloud-status") {
                 when {
                     cloudExploreState.loading && cloudExploreState.items.isEmpty() -> InlineLoading(
-                        text = if (activeCloudSource == com.kiite.player.core.CloudSource.DLSITE) "正在加载 DLsite 作品…" else "正在加载 asmr.one 作品…",
+                        text = if (activeCloudSource == com.kiite.player.core.CloudSource.DLSITE) "正在加载 DLsite 作品…" else "正在加载 kikoeru 作品…",
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = Spacing.gap18, vertical = Spacing.sm),
@@ -2597,7 +2785,21 @@ private fun ProjectList(
                         )
                         TextAction(
                             text = "重试",
-                            onClick = { vm.openCloudExplore(activeCloudSource, query.trim(), activeCloudSort, cloudOnlySubtitle) },
+                            onClick = {
+                                vm.openCloudExplore(
+                                    activeCloudSource,
+                                    query.trim(),
+                                    activeCloudSort,
+                                    cloudOnlySubtitle,
+                                    ascending = cloudAscending,
+                                    tagId = cloudTagId,
+                                    circleId = cloudCircleId,
+                                    vaId = cloudVaId,
+                                    tagName = cloudTagName,
+                                    circleName = cloudCircleName,
+                                    vaName = cloudVaName,
+                                )
+                            },
                         )
                     }
                     settings.hideR18 -> Text(
@@ -2777,6 +2979,121 @@ private fun ProjectList(
  * 用户报的「批量时顶部被挡住」就是这一行没让位。未吸顶时这 40dp 落在顶栏
  * 本来的透明区域里，不会多出一块看不出用处的空白。
  */
+/** kikoeru 分类选择弹窗：社团 / 声优 / 标签，按作品数降序，可搜索分类名。 */
+@Composable
+private fun KikoeruFacetPicker(
+    kind: String,
+    facets: com.kiite.player.domain.CloudExploreFacetsState,
+    onRetry: () -> Unit,
+    onPick: (id: String, name: String) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val title = when (kind) {
+        "circles" -> "按社团筛选"
+        "vas" -> "按声优筛选"
+        else -> "按标签筛选"
+    }
+    val entries: List<Triple<String, String, Int>> = when (kind) {
+        "circles" -> facets.circles.map { Triple(it.id.toString(), it.name ?: it.id.toString(), it.count) }
+        "vas" -> facets.vas.map { Triple(it.id, it.name ?: it.id, it.count) }
+        else -> facets.tags.map { Triple(it.id.toString(), it.name ?: it.id.toString(), it.count) }
+    }
+    var filter by remember(kind) { mutableStateOf("") }
+    val shown = remember(entries, filter) {
+        val q = filter.trim()
+        val base = if (q.isEmpty()) entries else entries.filter { it.second.contains(q, ignoreCase = true) }
+        base.sortedByDescending { it.third }
+    }
+    AppDialog(onDismissRequest = onDismiss, title = title) {
+        Text(
+            "选择后只显示该分类下的 kikoeru 作品",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(Spacing.sm))
+        OutlinedTextField(
+            value = filter,
+            onValueChange = { filter = it },
+            label = { Text("搜索分类名") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(Spacing.sm))
+        when {
+            facets.loading && entries.isEmpty() -> InlineLoading(
+                text = "正在加载分类…",
+                style = MaterialTheme.typography.labelMedium,
+            )
+            !facets.error.isNullOrBlank() && entries.isEmpty() -> Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    facets.error!!,
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                TextAction(text = "重试", onClick = onRetry)
+            }
+            entries.isEmpty() -> Text(
+                "暂时没有可用的分类",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            shown.isEmpty() -> Text(
+                "没有匹配「" + filter.trim() + "」的分类",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            else -> Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = Containers.scrollMaxHeight)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                shown.take(300).forEach { item ->
+                    val id = item.first
+                    val name = item.second
+                    val count = item.third
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(asmrShape(Radius.sm))
+                            .clickable { onPick(id, name) }
+                            .padding(horizontal = Spacing.xs, vertical = Spacing.gap10),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            name,
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            count.toString() + " 部",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(Spacing.sm))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextAction(text = "不限分类", onClick = onClear)
+            Spacer(Modifier.width(Spacing.lg))
+            TextAction(text = "关闭", onClick = onDismiss)
+        }
+    }
+}
+
 private fun shelfDownloading(
     item: CloudShelfItem,
     asmrDl: com.kiite.player.domain.AsmrOneController.DownloadState?,

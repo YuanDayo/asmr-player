@@ -1,19 +1,24 @@
 package com.kiite.player.data
 
 import com.kiite.player.core.AsmrOneAuthResponse
+import com.kiite.player.core.AsmrOneCircleItem
 import com.kiite.player.core.AsmrOneSearchResponse
+import com.kiite.player.core.AsmrOneTagItem
 import com.kiite.player.core.AsmrOneTreeNode
 import com.kiite.player.core.AsmrOneTree
+import com.kiite.player.core.AsmrOneVaItem
 import com.kiite.player.core.AsmrOneWork
 import java.io.IOException
 import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 class AsmrOneHttpException(val status: Int, val bodySnippet: String) :
-    IOException("asmr.one HTTP $status" + if (bodySnippet.isBlank()) "" else "：$bodySnippet")
+    IOException("kikoeru HTTP $status" + if (bodySnippet.isBlank()) "" else "：$bodySnippet")
 
 /**
  * asmr.one（Kikoeru）API：镜像池测活、guest / 正式 token 显式传入、同源才附 Bearer。
@@ -77,7 +82,7 @@ class AsmrOneApi(
                 return base
             }
         }
-        throw IOException("所有 asmr.one 镜像当前都不可用")
+        throw IOException("所有 kikoeru 镜像当前都不可用")
     }
 
     private fun isCachedHealthy(base: String): Boolean =
@@ -239,6 +244,46 @@ class AsmrOneApi(
             target,
             "/api/search/$kw?order=$order&sort=$sort&page=$page&pageSize=$pageSize&subtitle=$subtitle",
         )
+        if (resp.status !in 200..299) throw AsmrOneHttpException(resp.status, resp.text().take(120))
+        return json.decodeFromString(AsmrOneSearchResponse.serializer(), resp.text())
+    }
+
+    /** 云端探索的分类候选：标签 / 社团 / 声优（公开接口，无需登录）。 */
+    suspend fun tags(): List<AsmrOneTagItem> = requestList("/api/tags/", AsmrOneTagItem.serializer())
+
+    suspend fun circles(): List<AsmrOneCircleItem> = requestList("/api/circles/", AsmrOneCircleItem.serializer())
+
+    suspend fun vas(): List<AsmrOneVaItem> = requestList("/api/vas/", AsmrOneVaItem.serializer())
+
+    private suspend fun <T> requestList(path: String, serializer: KSerializer<T>): List<T> {
+        val resp = request(resolveBase(), path)
+        if (resp.status !in 200..299) throw AsmrOneHttpException(resp.status, resp.text().take(120))
+        return json.decodeFromString(ListSerializer(serializer), resp.text())
+    }
+
+    /**
+     * 按分类（tags / circles / vas）找作品：GET /api/{kind}/{id}/works。
+     * 返回结构与 /api/works 一致（works + pagination）。
+     */
+    suspend fun facetWorks(
+        kind: String,
+        id: String,
+        page: Int = 1,
+        pageSize: Int = 20,
+        order: String = "dl_count",
+        sort: String = "desc",
+        subtitle: Int = 0,
+        keyword: String? = null,
+    ): AsmrOneSearchResponse {
+        val encId = URLEncoder.encode(id, Charsets.UTF_8.name()).replace("+", "%20")
+        val kw = keyword?.trim().orEmpty()
+        val path = buildString {
+            append("/api/$kind/$encId/works?page=$page&pageSize=$pageSize&order=$order&sort=$sort&subtitle=$subtitle")
+            if (kw.isNotEmpty()) {
+                append("&keyword=" + URLEncoder.encode(kw, Charsets.UTF_8.name()).replace("+", "%20"))
+            }
+        }
+        val resp = request(resolveBase(), path)
         if (resp.status !in 200..299) throw AsmrOneHttpException(resp.status, resp.text().take(120))
         return json.decodeFromString(AsmrOneSearchResponse.serializer(), resp.text())
     }

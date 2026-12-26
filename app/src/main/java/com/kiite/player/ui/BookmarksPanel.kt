@@ -744,7 +744,7 @@ private object BookmarkDim {
 }
 
 /** 12:34（书签与历史都用整秒，不显示十分位——这里不需要那么精确）。 */
-private fun clockOf(ms: Long): String {
+internal fun clockOf(ms: Long): String {
     val total = (ms.coerceAtLeast(0L) / 1_000L)
     val hours = total / 3_600L
     val minutes = (total % 3_600L) / 60L

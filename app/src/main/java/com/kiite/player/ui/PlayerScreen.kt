@@ -3268,7 +3268,7 @@ private fun WorkInfoSheet(
                 InfoLine(
                     "来源",
                     when (remote.source) {
-                        com.kiite.player.core.CloudSource.ASMR_ONE -> "asmr.one 在线流"
+                        com.kiite.player.core.CloudSource.ASMR_ONE -> "kikoeru 在线流"
                         com.kiite.player.core.CloudSource.DLSITE -> "DLsite Play 在线流"
                         com.kiite.player.core.CloudSource.LOCAL -> "在线流"
                     },

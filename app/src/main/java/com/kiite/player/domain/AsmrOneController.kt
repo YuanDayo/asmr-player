@@ -262,7 +262,7 @@ class AsmrOneController(
      */
     fun download(work: AsmrOneWork, files: List<AsmrOneTreeNode>? = null, rootName: String? = null) {
         if (job?.isActive == true) {
-            _events.tryEmit("已有 asmr.one 下载在进行中，请等它完成")
+            _events.tryEmit("已有 kikoeru 下载在进行中，请等它完成")
             return
         }
         cancelled = false
@@ -276,7 +276,7 @@ class AsmrOneController(
             DownloadState(
                 workId = workId,
                 title = title,
-                status = "正在登录 asmr.one…",
+                status = "正在登录 kikoeru…",
                 code = work.code,
                 sourceR18 = com.kiite.player.core.asmrOneLooksR18(work.ageCategory),
             ),
@@ -444,7 +444,7 @@ class AsmrOneController(
                         savedDir = baseDir.absolutePath,
                     ),
                 )
-                _events.tryEmit("asmr.one 下载完成：" + title + "，曲库正在刷新")
+                _events.tryEmit("kikoeru 下载完成：" + title + "，曲库正在刷新")
             } catch (e: Exception) {
                 if (cancelled) {
                     _state.value = stoppedState(_state.value, _state.value?.okCount ?: 0)
@@ -511,7 +511,7 @@ class AsmrOneController(
 
     private fun finish(status: String, failed: Boolean) {
         _state.value = _state.value?.copy(status = status, running = false, failed = failed)
-        if (failed) _events.tryEmit("asmr.one 下载失败：" + status.removePrefix("下载失败："))
+        if (failed) _events.tryEmit("kikoeru 下载失败：" + status.removePrefix("下载失败："))
     }
 
     /**

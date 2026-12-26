@@ -116,6 +116,68 @@ class AsmrOneApiTest {
     }
 
     @Test
+    fun `facet lists parse tags circles and vas`() = runBlocking {
+        val srv = TestHttpServer { req ->
+            when (req.path) {
+                "/api/health" -> TestResponse(200, "OK")
+                "/api/tags/" -> TestResponse(200, """[{"id":509,"name":"3D作品","count":37,"i18n":{}}]""")
+                "/api/circles/" -> TestResponse(200, """[{"id":37739,"name":"072LABO","count":108}]""")
+                "/api/vas/" -> TestResponse(200, """[{"id":"c75838bb-1c4d-5850-8a93-b9a56593d511","name":"야디","count":1}]""")
+                else -> TestResponse(404, "no")
+            }
+        }
+        try {
+            val api = AsmrOneApi(bases = listOf(srv.base))
+            val tag = api.tags().single()
+            assertEquals(509L, tag.id)
+            assertEquals("3D作品", tag.name)
+            assertEquals(37, tag.count)
+            val circle = api.circles().single()
+            assertEquals(37739L, circle.id)
+            assertEquals("072LABO", circle.name)
+            val va = api.vas().single()
+            assertEquals("c75838bb-1c4d-5850-8a93-b9a56593d511", va.id)
+            assertEquals("야디", va.name)
+        } finally {
+            srv.close()
+        }
+    }
+
+    @Test
+    fun `facet works builds encoded path with sort direction`() = runBlocking {
+        val srv = TestHttpServer {
+            TestResponse(
+                200,
+                """{"works":[{"id":1,"title":"t","source_id":"RJ123456"}],"pagination":{"currentPage":1,"pageSize":20,"totalCount":1}}""",
+            )
+        }
+        try {
+            val api = AsmrOneApi(bases = listOf(srv.base))
+            val resp = api.facetWorks(
+                kind = "circles",
+                id = "37739",
+                page = 2,
+                pageSize = 20,
+                order = "price",
+                sort = "asc",
+                subtitle = 1,
+                keyword = "耳 かき",
+            )
+            assertEquals(1, resp.works.size)
+            val path = srv.requests.first { it.path.startsWith("/api/circles/") }.path
+            assertEquals("/api/circles/37739/works", path.substringBefore("?"))
+            val q = path.substringAfter("?")
+            assertTrue(q.contains("page=2"))
+            assertTrue(q.contains("order=price"))
+            assertTrue(q.contains("sort=asc"))
+            assertTrue(q.contains("subtitle=1"))
+            assertTrue(q.contains("keyword=%E8%80%B3%20%E3%81%8B%E3%81%8D"))
+        } finally {
+            srv.close()
+        }
+    }
+
+    @Test
     fun `health cache expires with ttl`() = runBlocking {
         var calls = 0
         val srv = TestHttpServer {

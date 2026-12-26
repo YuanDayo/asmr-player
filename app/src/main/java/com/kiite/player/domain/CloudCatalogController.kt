@@ -1,7 +1,10 @@
 package com.kiite.player.domain
 
+import com.kiite.player.core.AsmrOneCircleItem
+import com.kiite.player.core.AsmrOneTagItem
 import com.kiite.player.core.AsmrOneTree
 import com.kiite.player.core.AsmrOneTreeNode
+import com.kiite.player.core.AsmrOneVaItem
 import com.kiite.player.core.AsmrOneWork
 import com.kiite.player.core.CloudFileCandidate
 import com.kiite.player.core.CloudKeys
@@ -61,7 +64,27 @@ data class CloudExploreState(
     val hasMore: Boolean = false,
     val error: String? = null,
     val generation: Int = 0,
+    /** 排序方向：true = 升序（asc），false = 降序（desc）。仅 kikoeru 生效。 */
+    val ascending: Boolean = false,
+    /** 分类筛选（单选）：标签 / 社团 / 声优，三选一。 */
+    val tagId: Long? = null,
+    val circleId: Long? = null,
+    val vaId: String? = null,
+    val tagName: String? = null,
+    val circleName: String? = null,
+    val vaName: String? = null,
 )
+
+/** 云端探索的分类候选（标签 / 社团 / 声优），公开接口一次性拉取后缓存。 */
+data class CloudExploreFacetsState(
+    val loading: Boolean = false,
+    val tags: List<AsmrOneTagItem> = emptyList(),
+    val circles: List<AsmrOneCircleItem> = emptyList(),
+    val vas: List<AsmrOneVaItem> = emptyList(),
+    val error: String? = null,
+) {
+    val loaded: Boolean get() = tags.isNotEmpty() || circles.isNotEmpty() || vas.isNotEmpty()
+}
 
 data class CloudDetailState(
     val source: CloudSource? = null,
@@ -112,6 +135,39 @@ class CloudCatalogController(
     private var exploreJob: Job? = null
     private var exploreGeneration = 0
 
+    private val _exploreFacets = MutableStateFlow(CloudExploreFacetsState())
+    val exploreFacets: StateFlow<CloudExploreFacetsState> = _exploreFacets.asStateFlow()
+    private var facetsJob: Job? = null
+
+    /** 拉取 kikoeru 的分类候选（标签 / 社团 / 声优）。已有数据且非 force 时不重复请求。 */
+    fun loadExploreFacets(force: Boolean = false) {
+        val cur = _exploreFacets.value
+        if (cur.loading) return
+        if (!force && cur.loaded) return
+        facetsJob?.cancel()
+        _exploreFacets.value = cur.copy(loading = true, error = null)
+        facetsJob = scope.launch {
+            try {
+                val tags = api.tags()
+                val circles = api.circles()
+                val vas = api.vas()
+                _exploreFacets.value = CloudExploreFacetsState(
+                    loading = false,
+                    tags = tags,
+                    circles = circles,
+                    vas = vas,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _exploreFacets.value = _exploreFacets.value.copy(
+                    loading = false,
+                    error = "加载分类失败：" + readable(e),
+                )
+            }
+        }
+    }
+
     fun loadHomeFeed() {
         feedJob?.cancel()
         val prev = _homeFeed.value
@@ -152,7 +208,19 @@ class CloudCatalogController(
         }
     }
 
-    fun openExplore(source: CloudSource, query: String = "", sort: String = "", subtitleOnly: Boolean = false) {
+    fun openExplore(
+        source: CloudSource,
+        query: String = "",
+        sort: String = "",
+        subtitleOnly: Boolean = false,
+        ascending: Boolean = false,
+        tagId: Long? = null,
+        circleId: Long? = null,
+        vaId: String? = null,
+        tagName: String? = null,
+        circleName: String? = null,
+        vaName: String? = null,
+    ) {
         val initialSort = sort.ifBlank { if (source == CloudSource.DLSITE) "new" else "dl_count" }
         exploreJob?.cancel()
         val gen = ++exploreGeneration
@@ -163,10 +231,20 @@ class CloudCatalogController(
             subtitleOnly = subtitleOnly,
             loading = true,
             generation = gen,
+            ascending = ascending,
+            tagId = tagId,
+            circleId = circleId,
+            vaId = vaId,
+            tagName = tagName,
+            circleName = circleName,
+            vaName = vaName,
         )
         exploreJob = scope.launch {
             try {
-                val items = fetchExplorePage(gen, source, query, initialSort, subtitleOnly, 1)
+                val items = fetchExplorePage(
+                    gen, source, query, initialSort, subtitleOnly, 1,
+                    ascending = ascending, tagId = tagId, circleId = circleId, vaId = vaId,
+                )
                 if (gen != exploreGeneration) return@launch
                 val st = _explore.value
                 val filtered = filterR18(items)
@@ -195,7 +273,10 @@ class CloudCatalogController(
         _explore.value = st.copy(loading = true, error = null)
         exploreJob = scope.launch {
             try {
-                val items = fetchExplorePage(gen, st.source, st.query, st.sort, st.subtitleOnly, st.rawPage + 1)
+                val items = fetchExplorePage(
+                    gen, st.source, st.query, st.sort, st.subtitleOnly, st.rawPage + 1,
+                    ascending = st.ascending, tagId = st.tagId, circleId = st.circleId, vaId = st.vaId,
+                )
                 if (gen != exploreGeneration) return@launch
                 val merged = (st.items + filterR18(items)).distinctBy { it.key }
                 _explore.value = _explore.value.copy(
@@ -244,6 +325,10 @@ class CloudCatalogController(
         sort: String,
         subtitleOnly: Boolean,
         page: Int,
+        ascending: Boolean = false,
+        tagId: Long? = null,
+        circleId: Long? = null,
+        vaId: String? = null,
     ): List<CloudWork> {
         return if (source == CloudSource.ASMR_ONE) {
             val order = when (sort) {
@@ -251,25 +336,53 @@ class CloudCatalogController(
                 "rating" -> "rate_average_2dp"
                 "release" -> "release"
                 "review" -> "review_count"
+                "price" -> "price"
                 "random" -> "random"
                 else -> "dl_count"
             }
-            val resp = if (query.isBlank()) {
-                api.worksPage(
+            val sortDir = when {
+                order == "random" -> "desc"
+                ascending -> "asc"
+                else -> "desc"
+            }
+            val sub = if (subtitleOnly) 1 else 0
+            val facetKind = when {
+                tagId != null -> "tags"
+                circleId != null -> "circles"
+                !vaId.isNullOrBlank() -> "vas"
+                else -> null
+            }
+            val facetId = when {
+                tagId != null -> tagId.toString()
+                circleId != null -> circleId.toString()
+                !vaId.isNullOrBlank() -> vaId
+                else -> null
+            }
+            val resp = when {
+                facetKind != null && facetId != null -> api.facetWorks(
+                    kind = facetKind,
+                    id = facetId,
                     page = page,
                     pageSize = PAGE_SIZE,
                     order = order,
-                    sort = if (order == "random") "desc" else "desc",
-                    subtitle = if (subtitleOnly) 1 else 0,
+                    sort = sortDir,
+                    subtitle = sub,
+                    keyword = query,
                 )
-            } else {
-                api.searchPaged(
+                query.isBlank() -> api.worksPage(
+                    page = page,
+                    pageSize = PAGE_SIZE,
+                    order = order,
+                    sort = sortDir,
+                    subtitle = sub,
+                )
+                else -> api.searchPaged(
                     keyword = query,
                     page = page,
                     pageSize = PAGE_SIZE,
                     order = order,
-                    sort = "desc",
-                    subtitle = if (subtitleOnly) 1 else 0,
+                    sort = sortDir,
+                    subtitle = sub,
                 )
             }
             resp.works.map { it.toCloudWork() }

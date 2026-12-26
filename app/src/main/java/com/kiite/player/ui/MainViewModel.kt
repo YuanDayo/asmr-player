@@ -217,6 +217,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val cloudDetail: StateFlow<com.kiite.player.domain.CloudDetailState> = cloudCatalog.detail
     val cloudHomeFeed: StateFlow<com.kiite.player.domain.CloudHomeFeedState> = cloudCatalog.homeFeed
     val cloudExplore: StateFlow<com.kiite.player.domain.CloudExploreState> = cloudCatalog.explore
+    val cloudExploreFacets: StateFlow<com.kiite.player.domain.CloudExploreFacetsState> = cloudCatalog.exploreFacets
 
     private val favoritesCacheStore = com.kiite.player.data.CloudFavoritesCacheStore(File(app.filesDir, "cloud-favorites-cache.json"))
     private val cloudFavorites: com.kiite.player.domain.CloudFavoritesController = com.kiite.player.domain.CloudFavoritesController(
@@ -694,7 +695,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     runCatching { com.kiite.player.download.DownloadService.start(getApplication()) }
                 } else {
                     activeAsmrTaskId = null
-                    board.fail(task.id, com.kiite.player.core.DownloadErrors.classify("asmr.one 下载器正忙，请稍后重试"))
+                    board.fail(task.id, com.kiite.player.core.DownloadErrors.classify("kikoeru 下载器正忙，请稍后重试"))
                 }
             }
             null -> board.fail(task.id, com.kiite.player.core.DownloadErrors.classify("任务缺少执行信息"))
@@ -1625,7 +1626,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val title = work.title ?: work.sourceId ?: ("#" + work.id)
         val r = downloadBoard.submit(
             kind = DownloadTaskKind.ASMRONE,
-            title = "ASMR One · " + title,
+            title = "Kikoeru · " + title,
             dedupeKey = "asmrone:" + work.id,
             spec = DownloadJobSpec.AsmrOne(work),
         )
@@ -2052,13 +2053,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val result = runCatching { com.kiite.player.playback.RemotePlaybackRuntime.buildAsmrQueue(workId) }
             result.onSuccess { descriptors ->
                 if (descriptors.isEmpty()) {
-                    say("asmr.one 作品 $workId 没有可选音频")
+                    say("kikoeru 作品 $workId 没有可选音频")
                 } else {
                     playback.playRemote(descriptors, 0)
-                    say("开始播放 asmr.one：${descriptors.first().title}（${descriptors.size} 首）")
+                    say("开始播放 kikoeru：${descriptors.first().title}（${descriptors.size} 首）")
                 }
             }.onFailure { e ->
-                say("asmr.one 播放准备失败：" + (e.message ?: e.javaClass.simpleName))
+                say("kikoeru 播放准备失败：" + (e.message ?: e.javaClass.simpleName))
             }
         }
     }
@@ -2091,9 +2092,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         query: String = "",
         sort: String = "",
         subtitleOnly: Boolean = false,
-    ) = cloudCatalog.openExplore(source, query, sort, subtitleOnly)
+        ascending: Boolean = false,
+        tagId: Long? = null,
+        circleId: Long? = null,
+        vaId: String? = null,
+        tagName: String? = null,
+        circleName: String? = null,
+        vaName: String? = null,
+    ) = cloudCatalog.openExplore(
+        source, query, sort, subtitleOnly, ascending, tagId, circleId, vaId, tagName, circleName, vaName,
+    )
 
     fun loadMoreCloudExplore() = cloudCatalog.loadMoreExplore()
+
+    fun loadCloudExploreFacets(force: Boolean = false) = cloudCatalog.loadExploreFacets(force)
 
     fun closeCloudExplore() {
         // 保持已加载列表，仅在下次打开时由 openCloudExplore 重置
@@ -2167,7 +2179,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 切换 asmr.one 播放音质：只改变播放解析时用 lowStreamUrl 还是 streamUrl，不重选音轨、不重载详情。 */
     fun setAsmrLowQuality(lowQuality: Boolean) {
-        com.kiite.player.data.AppLog.log("切换 asmr.one 音质：" + if (lowQuality) "省流优先" else "原始音质")
+        com.kiite.player.data.AppLog.log("切换 kikoeru 音质：" + if (lowQuality) "省流优先" else "原始音质")
         com.kiite.player.playback.RemotePlaybackRuntime.lowQualityPreferred = lowQuality
     }
 
@@ -2624,7 +2636,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         hits = merged,
                         total = total,
                         page = page,
-                        error = if (merged.isEmpty()) "asmr.one 没有搜到相关作品" else null,
+                        error = if (merged.isEmpty()) "kikoeru 没有搜到相关作品" else null,
                     )
                 }
                 .onFailure {
@@ -2675,7 +2687,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val title = work.title ?: work.sourceId ?: ("#" + work.id)
         val result = downloadBoard.submit(
             kind = DownloadTaskKind.ASMRONE,
-            title = "ASMR One · " + title,
+            title = "Kikoeru · " + title,
             dedupeKey = "asmrone:" + work.id,
             spec = DownloadJobSpec.AsmrOne(work = work, files = files, rootName = rootName),
         )

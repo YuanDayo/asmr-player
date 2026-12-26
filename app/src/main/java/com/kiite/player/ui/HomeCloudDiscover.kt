@@ -93,7 +93,7 @@ fun CloudDiscoverSection(
                 AsmrFilterChip(
                     selected = source == CloudSource.ASMR_ONE,
                     onClick = { source = CloudSource.ASMR_ONE },
-                    label = { Text("asmr.one", style = MaterialTheme.typography.labelMedium) },
+                    label = { Text("kikoeru", style = MaterialTheme.typography.labelMedium) },
                 )
                 AsmrFilterChip(
                     selected = source == CloudSource.DLSITE,

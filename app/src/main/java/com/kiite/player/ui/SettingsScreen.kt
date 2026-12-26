@@ -377,7 +377,7 @@ private fun SettingsHome(
             MiuixSettingsGroup {
                 MiuixSettingsRow(
                     icon = Icons.Default.Cloud,
-                    title = "播放 asmr.one 测试作品",
+                    title = "播放 kikoeru 测试作品",
                     summary = "作品 243448 · guest 流 · 后台 / 通知栏控制",
                 ) { vm.debugPlayAsmr(243448L) }
                 MiuixDivider()
@@ -998,7 +998,7 @@ private fun downloadsSummary(
     settings: AppSettings,
 ): String {
     if (dl?.running == true) return "正在下载 " + (dl.code ?: "DLsite 作品") + " · " + dl.percent + "%"
-    if (am?.running == true) return "正在下载 ASMR One 作品 · " + am.percent + "%"
+    if (am?.running == true) return "正在下载 Kikoeru 作品 · " + am.percent + "%"
     val target = downloadsTarget(settings)
     return if (target != null) "空闲 · 存到 " + target else "空闲 · 还没设下载目录"
 }
@@ -1024,7 +1024,7 @@ private fun DownloadsPage(vm: MainViewModel, settings: AppSettings) {
     val a0 = am
     val statusText = when {
         d0?.running == true -> "正在下载 DLsite 作品 · " + d0.percent + "%"
-        a0?.running == true -> "正在下载 ASMR One 作品 · " + a0.percent + "%"
+        a0?.running == true -> "正在下载 Kikoeru 作品 · " + a0.percent + "%"
         d0 != null || a0 != null -> "上一个任务已结束"
         else -> "空闲"
     }
@@ -1080,7 +1080,7 @@ private fun DownloadsPage(vm: MainViewModel, settings: AppSettings) {
         if (tasks.isEmpty()) {
             EmptyState(
                 title = "现在没有下载任务",
-                description = "在 DLsite 作品页点「下载」，或在 ASMR One 选好作品点下载，任务都会出现在这里；一次只跑一个，其余自动排队。",
+                description = "在 DLsite 作品页点「下载」，或在 Kikoeru 选好作品点下载，任务都会出现在这里；一次只跑一个，其余自动排队。",
                 icon = Icons.Default.Download,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -1355,7 +1355,7 @@ private fun BackupRestorePage(vm: MainViewModel, settings: AppSettings) {
         if (restored.isNotEmpty()) {
             Text(
                 "已恢复 " + restored.size + " 部作品清单（DLsite " +
-                    restored.count { it.source == "dlsite" } + " 部 / ASMR One " +
+                    restored.count { it.source == "dlsite" } + " 部 / Kikoeru " +
                     restored.count { it.source != "dlsite" } + " 部）。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1365,7 +1365,7 @@ private fun BackupRestorePage(vm: MainViewModel, settings: AppSettings) {
 
     if (restored.isNotEmpty()) {
         SectionCard("批量恢复下载") {
-            FieldHint("把作品清单里、当前曲库还没有的作品，从 DLsite 已购 / ASMR One 依次补下；已在库里的会跳过。")
+            FieldHint("把作品清单里、当前曲库还没有的作品，从 DLsite 已购 / Kikoeru 依次补下；已在库里的会跳过。")
             Spacer(Modifier.height(Spacing.sm))
             PrimaryAction(
                 text = "开始批量恢复下载",

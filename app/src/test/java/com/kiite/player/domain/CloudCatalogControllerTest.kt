@@ -273,6 +273,84 @@ class CloudCatalogControllerTest {
         assertFalse(unauthReq.any { it.url.contains("sales") })
     }
 
+    private suspend fun waitUntil(timeoutMs: Long = 3_000L, cond: () -> Boolean) {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (!cond() && System.currentTimeMillis() < end) kotlinx.coroutines.delay(20)
+        assertTrue(cond())
+    }
+
+    @Test
+    fun `explore facets load and circle filter passes ascending order`() = runBlocking {
+        val srv = TestHttpServer { req ->
+            when {
+                req.path == "/api/health" -> TestResponse(200, "OK")
+                req.path == "/api/tags/" -> TestResponse(200, """[{"id":1,"name":"tag","count":2}]""")
+                req.path == "/api/circles/" -> TestResponse(200, """[{"id":37739,"name":"C","count":2}]""")
+                req.path == "/api/vas/" -> TestResponse(200, """[{"id":"u1","name":"V","count":2}]""")
+                req.path.startsWith("/api/circles/37739/works") -> TestResponse(
+                    200,
+                    """{"works":[{"id":11,"title":"T","source_id":"RJ000011","age_category_string":"general","nsfw":false}],"pagination":{"currentPage":1,"pageSize":20,"totalCount":1}}""",
+                )
+                else -> TestResponse(404, "no")
+            }
+        }
+        try {
+            val api = AsmrOneApi(bases = listOf(srv.base))
+            val controller = CloudCatalogController(api, AsmrGuestTokenProvider(api), CoroutineScope(Dispatchers.Unconfined))
+            controller.loadExploreFacets()
+            waitUntil { !controller.exploreFacets.value.loading && controller.exploreFacets.value.loaded }
+            assertEquals("C", controller.exploreFacets.value.circles.single().name)
+            assertEquals("tag", controller.exploreFacets.value.tags.single().name)
+            assertEquals("u1", controller.exploreFacets.value.vas.single().id)
+
+            controller.openExplore(
+                CloudSource.ASMR_ONE,
+                sort = "rating",
+                ascending = true,
+                circleId = 37739,
+                circleName = "C",
+            )
+            waitUntil { !controller.explore.value.loading && controller.explore.value.items.size == 1 }
+            val req = srv.requests.first { it.path.startsWith("/api/circles/37739/works") }
+            assertTrue(req.path.contains("order=rate_average_2dp"))
+            assertTrue(req.path.contains("sort=asc"))
+            assertTrue(req.path.contains("page=1"))
+            val st = controller.explore.value
+            assertEquals("work:asmr:11", st.items.single().key)
+            assertTrue(st.ascending)
+            assertEquals(37739L, st.circleId)
+            assertEquals("C", st.circleName)
+        } finally {
+            srv.close()
+        }
+    }
+
+    @Test
+    fun `explore keyword search honors ascending direction`() = runBlocking {
+        val srv = TestHttpServer { req ->
+            when {
+                req.path == "/api/health" -> TestResponse(200, "OK")
+                req.path.startsWith("/api/search/") -> TestResponse(
+                    200,
+                    """{"works":[{"id":22,"title":"S","source_id":"RJ000022","age_category_string":"general","nsfw":false}],"pagination":{"currentPage":1,"pageSize":20,"totalCount":1}}""",
+                )
+                else -> TestResponse(404, "no")
+            }
+        }
+        try {
+            val api = AsmrOneApi(bases = listOf(srv.base))
+            val controller = CloudCatalogController(api, AsmrGuestTokenProvider(api), CoroutineScope(Dispatchers.Unconfined))
+            controller.openExplore(CloudSource.ASMR_ONE, query = "测试", sort = "price", ascending = true)
+            waitUntil { !controller.explore.value.loading && controller.explore.value.items.size == 1 }
+            val req = srv.requests.first { it.path.startsWith("/api/search/") }
+            assertTrue(req.path.contains("order=price"))
+            assertTrue(req.path.contains("sort=asc"))
+            assertEquals("work:asmr:22", controller.explore.value.items.single().key)
+        } finally {
+            srv.close()
+        }
+    }
+
     @Test
     fun `dlsite cloudflare challenge maps to dedicated state`() = runBlocking {
         val api = AsmrOneApi(bases = listOf("http://127.0.0.1:1"))

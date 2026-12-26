@@ -92,8 +92,8 @@ object RemotePlaybackRuntime {
      */
     suspend fun buildAsmrQueue(workId: Long, lowQuality: Boolean = false): List<RemoteTrackDescriptor> {
         ensureConfigured()
-        val asmr = api ?: throw IOException("asmr.one 客户端未初始化")
-        val guest = guestTokens ?: throw IOException("asmr.one token 未初始化")
+        val asmr = api ?: throw IOException("kikoeru 客户端未初始化")
+        val guest = guestTokens ?: throw IOException("kikoeru token 未初始化")
         val token = guest.token(false)
         val tree = asmr.tracks(workId, token)
         val leaves = AsmrOneTree.leaves(tree).filter { AsmrOneTree.isAudio(it) }

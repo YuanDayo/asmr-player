@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +77,8 @@ import coil.compose.AsyncImage
 import com.kiite.player.ui.components.AsmrFilterChip
 import com.kiite.player.ui.components.EmptyState
 import com.kiite.player.ui.components.PrimaryAction
+import com.kiite.player.ui.components.TextAction
+import com.kiite.player.core.Bookmark
 import com.kiite.player.core.HistoryMath
 import com.kiite.player.core.HistoryRecord
 import com.kiite.player.core.ScanResult
@@ -128,6 +132,8 @@ fun HomeScreen(
     val ignoredScripts by vm.ignoredScriptTracks.collectAsStateWithLifecycle()
     val scriptUi by vm.script.collectAsStateWithLifecycle()
     val currentTrack by vm.currentTrack.collectAsStateWithLifecycle()
+    val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
+    var showBookmarks by remember { mutableStateOf(false) }
     var scriptWizardOpen by remember { mutableStateOf(false) }
     var confirmExport by remember { mutableStateOf(false) }
     var exportWithCredentials by remember { mutableStateOf(false) }
@@ -163,6 +169,8 @@ fun HomeScreen(
             cloudFavoritesOpen = false
             cloudAsmrDetail = null
             cloudDlsiteDetail = null
+        } else if (showBookmarks) {
+            showBookmarks = false
         } else {
             listState.animateScrollToItem(0)
         }
@@ -271,6 +279,9 @@ fun HomeScreen(
         )
         return
     }
+    if (showBookmarks) {
+        BookmarksPanel(vm = vm, onDismiss = { showBookmarks = false })
+    }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -345,6 +356,15 @@ fun HomeScreen(
                     },
                     onContinue = { recent?.let { vm.continueFromHistory(it) } },
                     onMore = { subPage = HomeSubPage.HISTORY },
+                )
+            }
+
+            // 书签区：首页除了「继续收听」也能直接回到标过的句子 / 时间点
+            item(key = "bookmarks") {
+                HomeBookmarkSection(
+                    bookmarks = bookmarks,
+                    onOpen = { bm -> vm.openBookmark(bm) },
+                    onAll = { showBookmarks = true },
                 )
             }
 
@@ -789,8 +809,127 @@ private fun QuickPill(label: String, icon: ImageVector, modifier: Modifier, onCl
     }
 }
 
+/** 首页书签区：最近 3 条书签一键续播，全部书签进「书签与历史」面板。 */
+@Composable
+private fun HomeBookmarkSection(
+    bookmarks: List<Bookmark>,
+    onOpen: (Bookmark) -> Unit,
+    onAll: () -> Unit,
+) {
+    val recent = remember(bookmarks) { bookmarks.sortedByDescending { it.createdAtMs }.take(3) }
+    Column {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                if (bookmarks.isEmpty()) "书签" else "书签 " + bookmarks.size,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            if (bookmarks.isNotEmpty()) {
+                TextAction(text = "查看全部", onClick = onAll)
+            }
+        }
+        if (bookmarks.isEmpty()) {
+            TapCard(onClick = onAll) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.gap10),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Default.Bookmark,
+                        null,
+                        Modifier.size(IconSize.md),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.width(Spacing.sm))
+                    Column(Modifier.weight(1f)) {
+                        Text("还没有书签", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "在播放页标下喜欢的句子或时间点，之后从这里直接回到那一段",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowForward,
+                        null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            AsmrCard {
+                Column(Modifier.fillMaxWidth()) {
+                    recent.forEachIndexed { index, bm ->
+                        HomeBookmarkRow(bookmark = bm, onClick = { onOpen(bm) })
+                        if (index != recent.lastIndex) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = Spacing.lg),
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeBookmarkRow(bookmark: Bookmark, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button) { onClick() }
+            .padding(horizontal = Spacing.lg, vertical = Spacing.gap10),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .clip(asmrShape(Radius.xs))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = AccentFill.tile))
+                .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+        ) {
+            Text(
+                clockOf(bookmark.positionMs),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Spacer(Modifier.width(Spacing.md))
+        Column(Modifier.weight(1f)) {
+            Text(
+                bookmark.projectName.ifBlank { bookmark.trackName }.ifBlank { "书签" },
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val detail = bookmark.note.ifBlank { bookmark.lineText }.ifBlank {
+                if (bookmark.isLine) "第 " + (bookmark.lineIndex + 1) + " 句" else "无备注"
+            }
+            Text(
+                listOfNotNull(bookmark.tag.takeIf { it.isNotBlank() }, detail).joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            Icons.Default.PlayArrow,
+            "从书签继续播放",
+            Modifier.size(IconSize.sm),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
 /**
- * DLsite / asmr.one 两个在线来源入口。
+ * DLsite / kikoeru 两个在线来源入口。
  *
  * 落点都是曲库的独立搜索页，并把来源预选到对应站点（见 LibraryIntent.source）：
  * 这两个站没有「首页」可浏览，只能按作品名 / 编号搜，所以入口必须直接送到能搜的地方，
@@ -825,7 +964,7 @@ private fun SourcesSection(onOpenDlsite: () -> Unit, onOpenAsmrOne: () -> Unit) 
                 onClick = onOpenDlsite,
             )
             SourceRow(
-                title = "asmr.one",
+                title = "kikoeru",
                 subtitle = "免费资源站 · 在线搜索",
                 icon = Icons.Default.CloudDownload,
                 onClick = onOpenAsmrOne,

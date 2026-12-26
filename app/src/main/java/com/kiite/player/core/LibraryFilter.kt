@@ -15,7 +15,7 @@ object LibraryOrigin {
 
     fun label(origin: String): String = when (origin) {
         DLSITE_OWNED -> "DLsite 已购"
-        ASMR_FAVORITE -> "asmr.one 收藏"
+        ASMR_FAVORITE -> "kikoeru 收藏"
         else -> origin
     }
 }

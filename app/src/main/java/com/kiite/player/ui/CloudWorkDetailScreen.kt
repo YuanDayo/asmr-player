@@ -322,7 +322,7 @@ private fun CloudDetailBody(
         if (hasLocalCopy) add("本地曲库" to "已有本地版本")
         add(
             "来源" to when (work.source) {
-                CloudSource.ASMR_ONE -> "asmr.one"
+                CloudSource.ASMR_ONE -> "kikoeru"
                 CloudSource.DLSITE -> "DLsite"
                 CloudSource.LOCAL -> "本地"
             },
@@ -510,7 +510,7 @@ private fun CloudDetailBody(
             }
             item(key = "source-foot") {
                 Text(
-                    "在线流为 asmr.one 镜像提供的公开播放地址；断网或镜像异常时可重试，字幕加载失败不影响音频。",
+                    "在线流为 kikoeru 镜像提供的公开播放地址；断网或镜像异常时可重试，字幕加载失败不影响音频。",
                     modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.lg),
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.onSurfaceVariant,

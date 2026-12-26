@@ -409,7 +409,7 @@ class BookmarkTest {
 
     @Test
     fun `历史与书签的来源标签区分本地和云端`() {
-        assertEquals("asmr.one", MediaSourceTag.label("remote:asmr:123:file"))
+        assertEquals("kikoeru", MediaSourceTag.label("remote:asmr:123:file"))
         assertEquals("DLsite", MediaSourceTag.label("remote:dlsite:RJ01234567:01.mp3"))
         assertEquals("云端", MediaSourceTag.label("remote:other:1"))
         assertEquals("本地", MediaSourceTag.label("/storage/a/01.mp3"))

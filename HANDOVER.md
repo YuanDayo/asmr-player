@@ -742,6 +742,13 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 - **GitHub Bug 反馈渠道**：`SettingsScreen` 新增 `openGithubBugReport`，生成预填标题 `[Bug]` 与正文模板（问题描述 / 复现步骤 / 环境：版本+构建类型+设备+Android+语言 / 日志导出提示）的 GitHub new issue URL（`AppInfo.REPO_URL/issues/new`；已确认仓库 `has_issues=true`），在「设置 → 其他 → 反馈 Bug（GitHub）」、调试日志页「在 GitHub 提交 Issue」与关于页「反馈 Bug（GitHub Issues）」三个入口打开。
 - 真机 WLZ-AN00 验证：搜索页空白只显示提示与折叠的「云端探索」，输入关键词后先显示本地曲目/作品提示与结果，下方折叠「云端搜索」点击展开后出现 DLsite/asmr.one 与排序 chip；书签与历史面板截图状态栏区域为页面背景色无黑条；首页 asmr.one / DLsite 音声为统一胶囊样式。单测 99 suites / 810 tests / 0 fail，UI 令牌/无障碍门禁通过。
 
+### 2026-12-27 凌晨：kikoeru 云端探索分类/排序/登录 / 品牌统一 / 首页书签区
+- **kikoeru 分类探索**：`AsmrOneApi` 新增公开接口 `tags() / circles() / vas()`（`/api/tags/`、`/api/circles/`、`/api/vas/`）与 `facetWorks(kind, id, ...)`（`/api/{kind}/{id}/works`，支持 order/sort/page/pageSize/subtitle/keyword）；`AsmrOne.kt` 新增 `AsmrOneTagItem / AsmrOneCircleItem / AsmrOneVaItem`。`CloudCatalogController` 新增 `CloudExploreFacetsState` 与 `loadExploreFacets()`（一次拉三类并缓存），`CloudExploreState` 增加 `ascending / tagId / circleId / vaId` 及显示名，`openExplore` / `loadMoreExplore` 透传排序方向与分类；排序新增「价格」(`price`)，kikoeru 所有排序都按 `asc/desc` 请求，`random` 仍使用 `desc`。
+- **云端探索 UI**：`LibraryScreen.ProjectList` 的云端折叠区 kikoeru 来源下新增「升序 ↑ / 降序 ↓」chip、社团 / 声优 / 标签分类 chip 与 `KikoeruFacetPicker` 弹窗（按作品数降序、可按名称搜索、支持不限分类与重试），以及 kikoeru 账号登录行（未登录显示「登录」打开复用的 `AsmrLoginDialog`，已登录显示账号名、收藏同步数与「刷新」）；`MainViewModel` 暴露 `cloudExploreFacets` / `loadCloudExploreFacets` 并扩展 `openCloudExplore`。
+- **品牌统一**：`asmr.one` 的用户可见文案统一改为 `kikoeru`（来源 chip、首页/详情/收藏/播放页/下载通知/设置/引导、错误与提示、`LibraryOrigin` / `MediaSourceTag` 标签、隐私条款文案）；保留 API 域名 `api.asmr.one` / `www.asmr.one`、内部 key `remote:asmr:`、`CloudSource.ASMR_ONE`、`asmrone` 路由键与备份 source `"asmr.one"` 不变，保持旧数据兼容。
+- **首页书签区**：`HomeScreen` 在「继续收听」卡下方新增书签区，展示按创建时间倒序的最近 3 条书签（时间点徽标、作品/曲目名、标签与备注/台本句摘要），点击调用 `vm.openBookmark(bm)` 继续播放；「查看全部」打开 `BookmarksPanel`；无书签时显示引导卡；`BookmarksPanel.clockOf` 改为 `internal` 复用。
+- 验证：`testReleaseUnitTest` 814 tests / 0 fail（新增分类接口解析、facet 路径编码、控制器按分类+升序请求、关键词+价格升序请求用例）；`assembleDebug` 通过；`check_ui_tokens.py` 与 `check_a11y.py` 通过。真机本轮被 PIN 锁屏拦住，未做 UI 点击验证。
+
 ### 尚未完成 / 下一步优先
 1. 在线收藏区真机下载完成链路（asmr.one 直接下载 → 自动消失并变成本地作品；DLsite zip 自动解压 → 本地作品）尚未在真机点过，需在方便时用一部小体量作品复核。
 2. asmr.one 正式账号写操作未在真实账号执行（请求体/回滚/退出隔离由单测覆盖）；DLsite 收藏多页/多文件夹与带真实字幕作品待账号数据复核（当前有 fixture/开源 fixture 覆盖）。

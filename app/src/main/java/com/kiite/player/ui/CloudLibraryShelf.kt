@@ -76,7 +76,7 @@ internal fun CloudShelfHeader(count: Int) {
         MiuixText("在线收藏　" + count + " 部", style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.weight(1f))
         Text(
-            "asmr.one 收藏 / DLsite 已购",
+            "kikoeru 收藏 / DLsite 已购",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
