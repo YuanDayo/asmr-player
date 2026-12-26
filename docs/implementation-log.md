@@ -18,6 +18,20 @@
 | 8 | F/G 工程、测试、无障碍 | `6902e33`、`7959c58`、`8b65ed1`、`3908134` | 纯函数抽取（`TimeFormat`/`ProjectTexts`）；`check_a11y.py` + CI；组件预览；性能基线；设备验收 `acceptance`/`perf_probe`；`TESTING/regression-checklist/performance-report` | 81 类 / 703 例；门禁全过（§19） |
 | 9 | 发布候选验证 | 见本批提交（文档） | `docs/release-readiness.md`、本文件 | 本地签名 release 构建/指纹/版本/门禁/单测全过；发布动作 NO-GO 待版本 bump 与设备验收（§20） |
 
+## 2026-12-26 整体审查计划（阶段 1–4 + 收尾）
+
+按《Kiite 整体审查与改进计划书》推荐默认（Q1–Q8）实施，主提交 `a48452a`，收尾提交见本轮同步记录。
+
+| 阶段 | 范围 | 关键产物 | 验证 |
+| --- | --- | --- | --- |
+| 1 WP-A | 备份合并语义、统一资产清单、下载目录口径 | 恢复设置/头像独立勾选与快照回滚；`UserDataAssets`（JSON 备份 v3 含自定义封面/背景/导入台本，换机含云端收藏与队列）；`UserDataPaths` 路径重写；`DownloadPaths` 与下载管理双来源保存位置 | 单测（`BackupRestoreTest`、`UserDataAssetsTest`、`DownloadPathsTest`） |
+| 2 WP-B/C | 云端导航统一、下载任务看板统一 | `CloudNavHost`/`CloudRouteStack` 显式栈 + `SaveableStateHolder`；详情动作一致与缓存去重；`DownloadTaskUi` 映射；下载页/文件选择/已购/曲库改读 `downloadTasks`；通知栏暂停/取消同时更新看板 | 单测（`CloudNavTest`、`DownloadTaskUiTest`）+ 真机抽查 |
+| 3 WP-D | 旧版详情移除、教程合并、术语与入口收敛、主题三态、权限降级、弹窗/子页头收口 | 统一来源名 asmr.one；「云端待下载」与来源标签；首页/设置入口去重；`ThemeCycle`；受限模式与去授权入口；全部页面 `AlertDialog` 改 `AppDialog`；`SubPageTopBar` | 单测（`ThemeCycleTest`）+ 真机抽查 |
+| 4 WP-E | 死代码/未用依赖/文档清理，巨型文件拆分 | 删 `SearchSourceSegment`/`FilterMenu`/`DownloadTaskBlock`/`searchOpen` 链路与 navigation-compose/cupertino；Player/Library/Settings/Home 拆分；`MainViewModelAsmrDownloads` 扩展 | 编译 + 单测 + 门禁 |
+| 收尾 | 残留旧状态收口、剩余弹窗、受限入口补全、真机验证 | 见上；`docs/ARCHITECTURE.md` / `docs/TESTING.md` / `docs/regression-checklist.md` §14 | 851 用例；签名 release 构建与 `apk_cert.py` 通过；真机 WLZ-AN00 非破坏性验证见 §14 |
+
+未验证/遗留：真实下载的连续排队与通知栏暂停/取消未在真机触发（会写真实曲库）；备份导入/覆盖恢复未在真实数据上执行（JVM 单测覆盖）；未做 TalkBack 与全皮肤全屏适配；`MainViewModel`（约 4000 行）仍可按领域继续拆分；asmr.one 自定义下载目录、首页模块合并按 Q4/Q7 默认仍然延后。
+
 ## 交付物位置
 
 | 文件 | 用途 |

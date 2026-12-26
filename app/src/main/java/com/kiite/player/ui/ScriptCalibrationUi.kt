@@ -308,62 +308,58 @@ fun ScriptLineCalibrationDialog(
     val lines = ui.parsed?.timedLines.orEmpty()
     val line = lines.getOrNull(index) ?: return
     val shift = ui.calibration.lines[index]
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("第 " + (index + 1) + " 句")
-                    Text(
-                        if (shift == null || shift.isZero) {
-                            "未单独微调"
-                        } else {
-                            "起点 " + CalibrationMath.formatSignedSeconds(shift.startDelta) +
-                                "，终点 " + CalibrationMath.formatSignedSeconds(shift.endDelta)
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary,
-                    )
-                }
-                IconButton(onClick = onTogglePlay) {
-                    Icon(
-                        if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        if (playing) "暂停" else "继续播放",
-                    )
-                }
-            }
-        },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+    AppDialog(onDismissRequest = onDismiss) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("第 " + (index + 1) + " 句")
                 Text(
-                    line.text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(Spacing.md))
-                LineSection(
-                    title = "起点 " + clock(line.startMs),
-                    onAlign = { vm.alignScriptLineStart(index) },
-                    onNudge = { vm.nudgeScriptLineStart(index, it) },
-                )
-                Spacer(Modifier.height(Spacing.gap10))
-                LineSection(
-                    title = "终点 " + (line.endMs?.let { clock(it) } ?: "未标注"),
-                    onAlign = { vm.alignScriptLineEnd(index) },
-                    onNudge = { vm.nudgeScriptLineEnd(index, it) },
-                )
-                Spacer(Modifier.height(Spacing.md))
-                Text(
-                    "到这一句时先暂停，再点「设到当前位置」——位置取的是播放器实时进度，比界面上的进度更准。" +
-                        "手动调整会被夹在相邻两句之间，不会把顺序弄乱。",
+                    if (shift == null || shift.isZero) {
+                        "未单独微调"
+                    } else {
+                        "起点 " + CalibrationMath.formatSignedSeconds(shift.startDelta) +
+                            "，终点 " + CalibrationMath.formatSignedSeconds(shift.endDelta)
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.secondary,
                 )
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
-        dismissButton = {
+            IconButton(onClick = onTogglePlay) {
+                Icon(
+                    if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    if (playing) "暂停" else "继续播放",
+                )
+            }
+        }
+        Spacer(Modifier.height(Spacing.sm))
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text(
+                line.text,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(Spacing.md))
+            LineSection(
+                title = "起点 " + clock(line.startMs),
+                onAlign = { vm.alignScriptLineStart(index) },
+                onNudge = { vm.nudgeScriptLineStart(index, it) },
+            )
+            Spacer(Modifier.height(Spacing.gap10))
+            LineSection(
+                title = "终点 " + (line.endMs?.let { clock(it) } ?: "未标注"),
+                onAlign = { vm.alignScriptLineEnd(index) },
+                onNudge = { vm.nudgeScriptLineEnd(index, it) },
+            )
+            Spacer(Modifier.height(Spacing.md))
+            Text(
+                "到这一句时先暂停，再点「设到当前位置」——位置取的是播放器实时进度，比界面上的进度更准。" +
+                    "手动调整会被夹在相邻两句之间，不会把顺序弄乱。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(Spacing.sm))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(
                 onClick = {
                     vm.resetScriptLine(index)
@@ -371,8 +367,9 @@ fun ScriptLineCalibrationDialog(
                 },
                 enabled = shift != null && !shift.isZero,
             ) { Text("重置本句") }
-        },
-    )
+            TextButton(onClick = onDismiss) { Text("完成") }
+        }
+    }
 }
 
 @Composable
@@ -457,100 +454,97 @@ fun ScriptBatchCalibrationDialog(
     val cal = ui.calibration
     val adjusted = CalibrationMath.adjustedInRange(cal, range)
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text("批量校准")
+    AppDialog(onDismissRequest = onDismiss) {
+        Column {
+            Text("批量校准")
+            Text(
+                "整段一起平移，句与句之间的间隔保持不变",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(Spacing.sm))
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.itemGap)) {
+                AsmrFilterChip(selected = mode == 0, onClick = { mode = 0 }, label = { Text("全部") })
+                AsmrFilterChip(
+                    selected = mode == 1,
+                    onClick = { mode = 1; anchor = lineIndexAt(lines, player.positionMs) },
+                    label = { Text("当前句之后") },
+                )
+                AsmrFilterChip(selected = mode == 2, onClick = { mode = 2 }, label = { Text("自定义") })
+            }
+            Spacer(Modifier.height(Spacing.sm))
+
+            if (mode == 2) {
+                RangePicker(
+                    value = from,
+                    max = last,
+                    onChange = { from = it },
+                    label = "起",
+                )
+                RangePicker(
+                    value = to,
+                    max = last,
+                    onChange = { to = it },
+                    label = "止",
+                )
+                TextButton(
+                    onClick = {
+                        val now = lineIndexAt(lines, player.positionMs)
+                        from = now
+                        to = last
+                    },
+                    contentPadding = PaddingValues(horizontal = Spacing.xs),
+                ) { Text("从当前句开始", style = MaterialTheme.typography.labelSmall) }
+                Spacer(Modifier.height(Spacing.xs))
+            }
+            if (mode == 1) {
                 Text(
-                    "整段一起平移，句与句之间的间隔保持不变",
+                    "起点锁定为打开面板时播到的那句（第 ${anchor + 1} 句）",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.height(Spacing.xs))
             }
-        },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.itemGap)) {
-                    AsmrFilterChip(selected = mode == 0, onClick = { mode = 0 }, label = { Text("全部") })
-                    AsmrFilterChip(
-                        selected = mode == 1,
-                        onClick = { mode = 1; anchor = lineIndexAt(lines, player.positionMs) },
-                        label = { Text("当前句之后") },
-                    )
-                    AsmrFilterChip(selected = mode == 2, onClick = { mode = 2 }, label = { Text("自定义") })
-                }
-                Spacer(Modifier.height(Spacing.sm))
 
-                if (mode == 2) {
-                    RangePicker(
-                        value = from,
-                        max = last,
-                        onChange = { from = it },
-                        label = "起",
-                    )
-                    RangePicker(
-                        value = to,
-                        max = last,
-                        onChange = { to = it },
-                        label = "止",
-                    )
-                    TextButton(
-                        onClick = {
-                            val now = lineIndexAt(lines, player.positionMs)
-                            from = now
-                            to = last
-                        },
-                        contentPadding = PaddingValues(horizontal = Spacing.xs),
-                    ) { Text("从当前句开始", style = MaterialTheme.typography.labelSmall) }
-                    Spacer(Modifier.height(Spacing.xs))
-                }
-                if (mode == 1) {
-                    Text(
-                        "起点锁定为打开面板时播到的那句（第 ${anchor + 1} 句）",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(Spacing.xs))
-                }
+            Text(
+                "第 " + (range.first + 1) + "–" + (range.last + 1) + " 句 · 共 " +
+                    range.count() + " 句" +
+                    if (adjusted > 0) " · 其中 " + adjusted + " 句已单独微调" else "",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+            Spacer(Modifier.height(Spacing.itemGap))
 
-                Text(
-                    "第 " + (range.first + 1) + "–" + (range.last + 1) + " 句 · 共 " +
-                        range.count() + " 句" +
-                        if (adjusted > 0) " · 其中 " + adjusted + " 句已单独微调" else "",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.secondary,
-                )
-                Spacer(Modifier.height(Spacing.itemGap))
-
-                FlowRow(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.xxs),
-                ) {
-                    CalibrationMath.RANGE_STEPS.forEach { step ->
-                        CalibrationChip(stepLabel(step)) {
-                            vm.shiftScriptLines(range.first, range.last, step)
-                        }
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xxs),
+            ) {
+                CalibrationMath.RANGE_STEPS.forEach { step ->
+                    CalibrationChip(stepLabel(step)) {
+                        vm.shiftScriptLines(range.first, range.last, step)
                     }
                 }
-                HorizontalDivider(Modifier.padding(vertical = Spacing.sm), thickness = 1.dp)
-                Text(
-                    "· 点一下整段就移动，句内长短不变，所以「对得上的那半段」不会散开；\n" +
-                        "· 移动到相邻句的边界会停住，不会把这段挤进上一句或下一句；\n" +
-                        "· 只想修一句时，长按台本那一句逐句校准更合适。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
-        dismissButton = {
+            HorizontalDivider(Modifier.padding(vertical = Spacing.sm), thickness = 1.dp)
+            Text(
+                "· 点一下整段就移动，句内长短不变，所以「对得上的那半段」不会散开；\n" +
+                    "· 移动到相邻句的边界会停住，不会把这段挤进上一句或下一句；\n" +
+                    "· 只想修一句时，长按台本那一句逐句校准更合适。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(Spacing.sm))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(
                 onClick = { vm.resetScriptLinesRange(range.first, range.last) },
                 enabled = adjusted > 0,
             ) { Text("清除本区间微调") }
-        },
-    )
+            TextButton(onClick = onDismiss) { Text("完成") }
+        }
+    }
 }
 
 /** 起止行号选择：只给 ± 两个按钮，不做滑块——几百行的台本上滑块根本点不准。 */

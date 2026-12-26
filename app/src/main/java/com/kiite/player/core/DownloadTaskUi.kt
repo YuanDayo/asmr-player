@@ -22,6 +22,10 @@ object DownloadTaskUi {
     fun findAsmrTask(tasks: List<DownloadTask>, workId: Long): DownloadTask? =
         tasks.firstOrNull { it.kind == DownloadTaskKind.ASMRONE && it.dedupeKey == "asmrone:" + workId }
 
+    /** 当前正在运行的那条任务（通知栏暂停/取消时按类型定位看板任务）。 */
+    fun findRunning(tasks: List<DownloadTask>, kind: DownloadTaskKind): DownloadTask? =
+        tasks.firstOrNull { it.kind == kind && it.status == DownloadTaskStatus.RUNNING }
+
     fun percent(task: DownloadTask): Int =
         if (task.totalBytes > 0L) {
             ((task.doneBytes.toFloat() / task.totalBytes.toFloat()) * 100f).toInt().coerceIn(0, 100)

@@ -2238,10 +2238,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun closeCloudDetail() {
-        cloudCatalog.clear()
-    }
-
     /** 重新加载当前远端曲目的字幕。 */
     fun retryRemoteSubtitle() = cloudSubtitles.retry()
 

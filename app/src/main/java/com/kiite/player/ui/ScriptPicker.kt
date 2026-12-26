@@ -3,6 +3,7 @@ package com.kiite.player.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kiite.player.ui.components.AppDialog
 import com.kiite.player.core.LibraryScanner
 import com.kiite.player.ui.theme.Containers
 import com.kiite.player.ui.theme.IconSize
@@ -97,76 +99,75 @@ fun ScriptPickerDialog(
         loading = false
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("选择台本文件") },
-        text = {
-            Column {
-                Text(
-                    current.absolutePath,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(Spacing.sm))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(
-                        onClick = { current.parentFile?.let { current = it } },
-                        enabled = current.parentFile != null,
-                    ) {
-                        Icon(Icons.Default.Upload, null, Modifier.width(IconSize.sm))
-                        Spacer(Modifier.width(Spacing.xs))
-                        Text("上一级")
-                    }
-                    if (onClear != null && hasManual) {
-                        TextButton(onClick = onClear) {
-                            Icon(Icons.Default.Delete, null, Modifier.width(IconSize.sm))
-                            Spacer(Modifier.width(Spacing.xs))
-                            Text("清除手动指定")
-                        }
-                    }
-                }
-                TextButton(onClick = { systemPicker.launch(arrayOf("*/*")) }) {
-                    Icon(Icons.Default.OpenInNew, null, Modifier.width(IconSize.sm))
+    AppDialog(onDismissRequest = onDismiss, title = "选择台本文件") {
+        Column {
+            Text(
+                current.absolutePath,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(Spacing.sm))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = { current.parentFile?.let { current = it } },
+                    enabled = current.parentFile != null,
+                ) {
+                    Icon(Icons.Default.Upload, null, Modifier.width(IconSize.sm))
                     Spacer(Modifier.width(Spacing.xs))
-                    Text("用其他应用打开")
+                    Text("上一级")
                 }
-                val pickHint = hint
-                if (pickHint != null) {
-                    Text(pickHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                }
-                HorizontalDivider()
-                if (loading) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-                LazyColumn(Modifier.heightIn(max = Containers.scrollMaxHeight)) {
-                    items(dirs, key = { "d:" + it.absolutePath }) { dir ->
-                        ListItem(
-                            headlineContent = { Text(dir.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            leadingContent = { Icon(Icons.Default.Folder, null) },
-                            modifier = Modifier.clickable { current = dir },
-                        )
-                    }
-                    items(scripts, key = { "f:" + it.absolutePath }) { file ->
-                        ListItem(
-                            headlineContent = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            supportingContent = { Text("台本文件") },
-                            leadingContent = { Icon(Icons.Default.Description, null) },
-                            modifier = Modifier.clickable { onPick(file) },
-                        )
-                    }
-                    if (dirs.isEmpty() && scripts.isEmpty() && !loading) {
-                        item {
-                            Text(
-                                "（这里没有台本文件）",
-                                Modifier.padding(Spacing.lg),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
+                if (onClear != null && hasManual) {
+                    TextButton(onClick = onClear) {
+                        Icon(Icons.Default.Delete, null, Modifier.width(IconSize.sm))
+                        Spacer(Modifier.width(Spacing.xs))
+                        Text("清除手动指定")
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
+            TextButton(onClick = { systemPicker.launch(arrayOf("*/*")) }) {
+                Icon(Icons.Default.OpenInNew, null, Modifier.width(IconSize.sm))
+                Spacer(Modifier.width(Spacing.xs))
+                Text("用其他应用打开")
+            }
+            val pickHint = hint
+            if (pickHint != null) {
+                Text(pickHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            HorizontalDivider()
+            if (loading) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            LazyColumn(Modifier.heightIn(max = Containers.scrollMaxHeight)) {
+                items(dirs, key = { "d:" + it.absolutePath }) { dir ->
+                    ListItem(
+                        headlineContent = { Text(dir.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingContent = { Icon(Icons.Default.Folder, null) },
+                        modifier = Modifier.clickable { current = dir },
+                    )
+                }
+                items(scripts, key = { "f:" + it.absolutePath }) { file ->
+                    ListItem(
+                        headlineContent = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = { Text("台本文件") },
+                        leadingContent = { Icon(Icons.Default.Description, null) },
+                        modifier = Modifier.clickable { onPick(file) },
+                    )
+                }
+                if (dirs.isEmpty() && scripts.isEmpty() && !loading) {
+                    item {
+                        Text(
+                            "（这里没有台本文件）",
+                            Modifier.padding(Spacing.lg),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(Spacing.sm))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+TextButton(onClick = onDismiss) { Text("取消") } 
+        }
+    }
 }

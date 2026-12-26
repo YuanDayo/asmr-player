@@ -65,12 +65,3 @@ fun DownloadProgressBar(
     }
 }
 
-/** 下载状态的一行小字：状态 + 百分比 + 速度 + 预计剩余。 */
-fun downloadDetailText(s: AsmrOneController.DownloadState): String = buildString {
-    append(s.status)
-    if (s.running) {
-        if (s.total > 0) append(" · ").append(s.percent).append("%")
-        s.speedText.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
-        s.etaText.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
-    }
-}

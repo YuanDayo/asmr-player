@@ -1,5 +1,6 @@
 package com.kiite.player.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.kiite.player.AppInfo
 import com.kiite.player.ui.theme.Containers
 import com.kiite.player.ui.theme.Spacing
+import com.kiite.player.ui.components.AppDialog
 
 /** 读取打包进 assets 的 CHANGELOG.md。 */
 fun readChangelog(context: android.content.Context): String = runCatching {
@@ -51,28 +53,24 @@ fun ChangelogDialog(onDismiss: () -> Unit, onShowTour: (() -> Unit)? = null) {
     var text by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { text = readChangelog(context) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        tonalElevation = 0.dp,
-        confirmButton = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (onShowTour != null) {
-                    TextButton(onClick = onShowTour) { Text("新功能教程") }
-                }
-                TextButton(onClick = onDismiss) { Text("知道了") }
-            }
-        },
-        title = { Text("更新日志 · v" + AppInfo.VERSION_NAME) },
-        text = {
-            Box(
-                Modifier
-                    .heightIn(max = Containers.scrollMaxHeight)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                MarkdownLite(text)
-            }
-        },
-    )
+    AppDialog(onDismissRequest = onDismiss, title = "更新日志 · v" + AppInfo.VERSION_NAME) {
+        Box(
+            Modifier
+                .heightIn(max = Containers.scrollMaxHeight)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            MarkdownLite(text)
+        }
+        Spacer(Modifier.height(Spacing.sm))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (onShowTour != null) {
+            TextButton(onClick = onShowTour) { Text("新功能教程") }
+        }
+        TextButton(onClick = onDismiss) { Text("知道了") }
+    }
+        }
+    }
 }
 
 // ── 轻量 Markdown 渲染 ───────────────────────────────────────────────────────

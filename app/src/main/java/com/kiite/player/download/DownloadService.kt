@@ -91,12 +91,12 @@ class DownloadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_CANCEL) {
-            when (intent.getStringExtra(EXTRA_KIND)) {
-                KIND_DLSITE -> dlsite.cancel()
-                KIND_UPDATE -> update.cancel()
-                else -> asmr.cancel()
-            }
+        if (intent?.action == ACTION_CANCEL || intent?.action == ACTION_PAUSE) {
+            DownloadNotificationActions.perform(
+                application,
+                intent.getStringExtra(EXTRA_KIND),
+                pause = intent.action == ACTION_PAUSE,
+            )
         }
         return START_NOT_STICKY
     }
@@ -285,8 +285,17 @@ class DownloadService : Service() {
             .setSubText(primary.subText)
 
         if (running.isNotEmpty()) {
-            // 两个同时跑时按钮要能区分，否则两个「取消」不知道该停哪个
+            // 两个同时跑时按钮要能区分，否则两个「取消」不知道该停哪个。
+            // 应用内下载（DLsite / asmr.one）同时给「暂停」与「取消」；更新不提供暂停。
             running.forEach { m ->
+                if (m.kind != KIND_UPDATE) {
+                    val pauseLabel = if (running.size > 1) {
+                        if (m.kind == KIND_DLSITE) "暂停 DLsite" else "暂停 asmr.one"
+                    } else {
+                        "暂停"
+                    }
+                    b.addAction(0, pauseLabel, actionIntent(m.kind, pause = true))
+                }
                 val label = if (running.size > 1) {
                     when (m.kind) {
                         KIND_DLSITE -> "取消 DLsite"
@@ -296,7 +305,7 @@ class DownloadService : Service() {
                 } else {
                     "取消"
                 }
-                b.addAction(0, label, cancelIntent(m.kind))
+                b.addAction(0, label, actionIntent(m.kind, pause = false))
             }
             if (primary.percent != null) {
                 b.setProgress(100, primary.percent!!, false)
@@ -309,18 +318,18 @@ class DownloadService : Service() {
         return b.build()
     }
 
-    private fun cancelIntent(kind: String): PendingIntent = PendingIntent.getBroadcast(
+    private fun actionIntent(kind: String, pause: Boolean): PendingIntent = PendingIntent.getBroadcast(
         this,
-        // requestCode 必须按类型区分：PendingIntent 匹配不看 extras，
-        // 复用同一个 requestCode 时后一个「取消」会把先前按钮的 kind 覆盖掉
-        when (kind) {
+        // requestCode 必须按类型 + 动作区分：PendingIntent 匹配不看 extras，
+        // 复用同一个 requestCode 时后一个按钮会把先前按钮的 kind / 动作覆盖掉
+        (when (kind) {
             KIND_DLSITE -> 2
             KIND_UPDATE -> 3
             else -> 1
-        },
+        }) + if (pause) 10 else 0,
         // 显式指定接收器：Android 8+ 对清单注册的隐式广播有拦截，显式最稳
         Intent(this, DownloadCancelReceiver::class.java)
-            .setAction(ACTION_CANCEL)
+            .setAction(if (pause) ACTION_PAUSE else ACTION_CANCEL)
             .putExtra(EXTRA_KIND, kind),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
@@ -329,6 +338,7 @@ class DownloadService : Service() {
         private const val CHANNEL_ID = "download_progress"
         private const val NOTIF_ID = 4101
         const val ACTION_CANCEL = "com.kiite.player.download.CANCEL"
+        const val ACTION_PAUSE = "com.kiite.player.download.PAUSE"
         const val EXTRA_KIND = "com.kiite.player.download.KIND"
         const val KIND_ASMR = "asmr"
         const val KIND_DLSITE = "dlsite"
@@ -346,15 +356,60 @@ class DownloadService : Service() {
     }
 }
 
-/** 通知栏「取消」按钮：直接叫停对应的应用级下载控制器，不需要起界面。 */
+/**
+ * 通知栏「暂停 / 取消」的统一入口（C1）：先更新任务看板状态，再叫停应用级下载器。
+ * 这样即使界面/ViewModel 已经销毁，通知栏操作也会让看板与真实下载状态保持一致；
+ * ViewModel 存活时它的状态收集器再次写回同一状态是幂等的。
+ */
+internal object DownloadNotificationActions {
+    fun perform(app: android.app.Application, kind: String?, pause: Boolean) {
+        val board = com.kiite.player.domain.DownloadTasks.getOrNull()
+        when (kind) {
+            DownloadService.KIND_UPDATE -> UpdateDownloads.get(app).cancel()
+            DownloadService.KIND_DLSITE -> {
+                val task = board?.let {
+                    com.kiite.player.core.DownloadTaskUi.findRunning(
+                        it.tasks.value,
+                        com.kiite.player.core.DownloadTaskKind.DLSITE,
+                    )
+                }
+                if (pause) {
+                    task?.let { board?.pause(it.id) }
+                    DlsiteDownloads.get(app).pause()
+                } else {
+                    task?.let { board?.cancel(it.id) }
+                    DlsiteDownloads.get(app).cancel()
+                }
+            }
+            else -> {
+                val task = board?.let {
+                    com.kiite.player.core.DownloadTaskUi.findRunning(
+                        it.tasks.value,
+                        com.kiite.player.core.DownloadTaskKind.ASMRONE,
+                    )
+                }
+                if (pause) {
+                    task?.let { board?.pause(it.id) }
+                    AsmrOneDownloads.get(app).pause()
+                } else {
+                    task?.let { board?.cancel(it.id) }
+                    AsmrOneDownloads.get(app).cancel()
+                }
+            }
+        }
+    }
+}
+
+/** 通知栏「暂停 / 取消」按钮：直接作用于任务看板与应用级下载控制器，不需要起界面。 */
 class DownloadCancelReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != DownloadService.ACTION_CANCEL) return
+        val action = intent.action
+        if (action != DownloadService.ACTION_CANCEL && action != DownloadService.ACTION_PAUSE) return
         val app = context.applicationContext as android.app.Application
-        when (intent.getStringExtra(DownloadService.EXTRA_KIND)) {
-            DownloadService.KIND_DLSITE -> DlsiteDownloads.get(app).cancel()
-            DownloadService.KIND_UPDATE -> UpdateDownloads.get(app).cancel()
-            else -> AsmrOneDownloads.get(app).cancel()
-        }
+        DownloadNotificationActions.perform(
+            app,
+            intent.getStringExtra(DownloadService.EXTRA_KIND),
+            pause = action == DownloadService.ACTION_PAUSE,
+        )
     }
 }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kiite.player.ui.components.AppDialog
 import com.kiite.player.core.AsmrOneTreeNode
 import com.kiite.player.core.DownloadTaskStatus
 import com.kiite.player.core.DownloadTaskUi
@@ -173,22 +175,19 @@ fun AsmrOnePickerScreen(
             var showRaw by remember { mutableStateOf(false) }
             if (showRaw) {
                 val raw = com.kiite.player.data.AsmrOneClient.lastTreeRaw
-                androidx.compose.material3.AlertDialog(
-                    onDismissRequest = { showRaw = false },
-                    confirmButton = {
-                        TextButton(onClick = { showRaw = false }) { Text("关闭") }
-                    },
-                    title = { Text("原始文件树（" + raw.length + " 字符）") },
-                    text = {
-                        Text(
-                            raw.take(8000).ifEmpty { "（空）" },
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier
-                                .heightIn(max = Containers.scrollMaxHeight)
-                                .verticalScroll(androidx.compose.foundation.rememberScrollState()),
-                        )
-                    },
-                )
+                AppDialog(onDismissRequest = { showRaw = false }, title = "原始文件树（" + raw.length + " 字符）") {
+                    Text(
+                        raw.take(8000).ifEmpty { "（空）" },
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier
+                            .heightIn(max = Containers.scrollMaxHeight)
+                            .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                    )
+                    Spacer(Modifier.height(Spacing.sm))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { showRaw = false }) { Text("关闭") }
+                    }
+                }
             }
 
             // 真机防双触发（beta3~beta7 真机全失败、模拟器全通过；beta8 的提示证明

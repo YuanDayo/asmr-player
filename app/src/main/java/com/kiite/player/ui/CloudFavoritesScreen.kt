@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kiite.player.ui.components.AppDialog
 import com.kiite.player.core.AsmrPlaylist
 import com.kiite.player.core.AsmrProgress
 import com.kiite.player.core.CloudSource
@@ -465,42 +466,39 @@ internal fun AsmrLoginDialog(
 ) {
     var name by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("登录 asmr.one") },
-        text = {
-            Column {
-                Text(
-                    "密码仅用于本次登录请求，不保存到本机；登录凭据加密存储。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(Spacing.sm))
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("账号") }, singleLine = true)
+    AppDialog(onDismissRequest = { if (!busy) onDismiss() }, title = "登录 asmr.one") {
+        Column {
+            Text(
+                "密码仅用于本次登录请求，不保存到本机；登录凭据加密存储。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(Spacing.sm))
+            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("账号") }, singleLine = true)
+            Spacer(Modifier.height(Spacing.xs))
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("密码") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+            )
+            if (!error.isNullOrBlank()) {
                 Spacer(Modifier.height(Spacing.xs))
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("密码") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                )
-                if (!error.isNullOrBlank()) {
-                    Spacer(Modifier.height(Spacing.xs))
-                    Text(error!!, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                }
+                Text(error!!, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
             }
-        },
-        confirmButton = {
-            TextAction(text = if (busy) "登录中…" else "登录", enabled = !busy, onClick = {
-                val n = name
-                val p = password
-                password = ""
-                onLogin(n, p)
-            })
-        },
-        dismissButton = { TextAction(text = "取消", onClick = onDismiss) },
-    )
+        }
+        Spacer(Modifier.height(Spacing.sm))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+TextAction(text = "取消", onClick = onDismiss) 
+    TextAction(text = if (busy) "登录中…" else "登录", enabled = !busy, onClick = {
+        val n = name
+        val p = password
+        password = ""
+        onLogin(n, p)
+    })
+        }
+    }
 }
 
 @Composable
@@ -515,45 +513,42 @@ private fun AsmrPlaylistDialog(vm: MainViewModel, work: CloudWork, onDismiss: ()
         checked = state.asmrPlaylists.associate { it.id to (it.id in ids) }
         loading = false
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("管理歌单") },
-        text = {
-            Column {
-                Text(
-                    work.title,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(Spacing.xs))
-                if (loading) {
-                    InlineLoading(text = "正在读取歌单状态…", style = MaterialTheme.typography.labelMedium)
-                } else {
-                    state.asmrPlaylists.forEach { p ->
-                        val isChecked = checked[p.id] ?: (p.id in containing)
-                        Row(
-                            Modifier.fillMaxWidth().clickable { checked = checked + (p.id to !isChecked) },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = isChecked, onCheckedChange = { checked = checked + (p.id to it) })
-                            Text(p.displayName, style = MaterialTheme.typography.bodyMedium)
-                        }
+    AppDialog(onDismissRequest = onDismiss, title = "管理歌单") {
+        Column {
+            Text(
+                work.title,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(Spacing.xs))
+            if (loading) {
+                InlineLoading(text = "正在读取歌单状态…", style = MaterialTheme.typography.labelMedium)
+            } else {
+                state.asmrPlaylists.forEach { p ->
+                    val isChecked = checked[p.id] ?: (p.id in containing)
+                    Row(
+                        Modifier.fillMaxWidth().clickable { checked = checked + (p.id to !isChecked) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = isChecked, onCheckedChange = { checked = checked + (p.id to it) })
+                        Text(p.displayName, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextAction(text = "保存", enabled = !loading, onClick = {
-                state.asmrPlaylists.forEach { p ->
-                    val was = p.id in containing
-                    val now = checked[p.id] ?: was
-                    if (now && !was) vm.addAsmrToPlaylist(p.id, work)
-                    if (!now && was) vm.removeAsmrFromPlaylist(p.id, work)
-                }
-                onDismiss()
-            })
-        },
-        dismissButton = { TextAction(text = "取消", onClick = onDismiss) },
-    )
+        }
+        Spacer(Modifier.height(Spacing.sm))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+TextAction(text = "取消", onClick = onDismiss) 
+    TextAction(text = "保存", enabled = !loading, onClick = {
+        state.asmrPlaylists.forEach { p ->
+            val was = p.id in containing
+            val now = checked[p.id] ?: was
+            if (now && !was) vm.addAsmrToPlaylist(p.id, work)
+            if (!now && was) vm.removeAsmrFromPlaylist(p.id, work)
+        }
+        onDismiss()
+    })
+        }
+    }
 }

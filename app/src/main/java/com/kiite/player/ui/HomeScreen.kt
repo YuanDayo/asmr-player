@@ -125,6 +125,8 @@ fun HomeScreen(
     onOverlayChange: (Boolean) -> Unit = {},
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val restrictedMode by vm.restrictedMode.collectAsStateWithLifecycle()
+    val restrictedCtx = androidx.compose.ui.platform.LocalContext.current
     val scan by vm.scan.collectAsStateWithLifecycle()
     val history by vm.history.collectAsStateWithLifecycle()
     val purchases by vm.purchases.collectAsStateWithLifecycle()
@@ -240,6 +242,35 @@ fun HomeScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(Spacing.itemGap),
         ) {
+            if (restrictedMode) {
+                item(key = "restricted_banner") {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.md)
+                            .clip(asmrShape(Radius.md))
+                            .background(asmrRowColor())
+                            .then(asmrBorder(asmrShape(Radius.md)))
+                            .padding(horizontal = Spacing.gap14, vertical = Spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("受限模式", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "未授予「所有文件访问」，本地曲库与扫描暂不可用；在线浏览、收藏与设置可用。",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(Spacing.sm))
+                        TextAction(
+                            text = "去授权",
+                            onClick = { com.kiite.player.util.Permissions.requestAllFilesAccess(restrictedCtx) },
+                        )
+                    }
+                }
+            }
+
             item(key = "header") {
                 HomeHeader(
                     settings = settings,

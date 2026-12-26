@@ -58,6 +58,22 @@ class DownloadTaskUiTest {
     }
 
     @Test
+    fun `按类型查找正在运行的任务用于通知栏操作`() {
+        val running = task(id = "r1", status = DownloadTaskStatus.RUNNING)
+        val queued = task(id = "q1", status = DownloadTaskStatus.QUEUED)
+        val asmrRunning = task(
+            id = "a1",
+            kind = DownloadTaskKind.ASMRONE,
+            dedupeKey = "asmrone:9",
+            status = DownloadTaskStatus.RUNNING,
+        )
+        val tasks = listOf(queued, running, asmrRunning)
+        assertEquals(running, DownloadTaskUi.findRunning(tasks, DownloadTaskKind.DLSITE))
+        assertEquals(asmrRunning, DownloadTaskUi.findRunning(tasks, DownloadTaskKind.ASMRONE))
+        assertNull(DownloadTaskUi.findRunning(listOf(queued), DownloadTaskKind.DLSITE))
+    }
+
+    @Test
     fun `排队任务明确写出等待原因`() {
         val t = task(status = DownloadTaskStatus.QUEUED)
         assertEquals("排队中 · 等待前一个任务完成", DownloadTaskUi.headline(t))

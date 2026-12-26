@@ -1080,25 +1080,20 @@ internal fun ProjectList(
     var showKikoeruLogin by remember { mutableStateOf(false) }
     // 搜索历史：只在搜索框展开、且还没输入时显示（见 SearchHistoryRow）
     val searchHistory by vm.searchHistory.collectAsStateWithLifecycle()
-    // asmr.one 原生下载状态（进度显示在结果行与状态条上）
-    val asmrDl by vm.asmrDownload.collectAsStateWithLifecycle()
     // 曲库在线收藏区：asmr.one 喜欢（含缓存）+ 本机收藏（云端）+ DLsite 已购未下载
     val cloudFav by vm.cloudFavoritesState.collectAsStateWithLifecycle()
     val localFavs by vm.localFavorites.collectAsStateWithLifecycle()
-    val dlsiteDl by vm.dlsiteDownload.collectAsStateWithLifecycle()
+    // 统一读任务看板：进度、下载中判断、自动解压都从同一份任务列表派生
     val downloadTasks by vm.downloadTasks.collectAsStateWithLifecycle()
-    // DLsite 已购 zip 下载完成后自动解压入库（只导入一次）；用户不用再进下载管理点一次
-    LaunchedEffect(dlsiteDl?.completed, dlsiteDl?.savedPath, dlsiteDl?.savedPaths) {
-        val st = dlsiteDl ?: return@LaunchedEffect
-        if (!st.completed) return@LaunchedEffect
-        val paths = st.savedPaths.ifEmpty { listOfNotNull(st.savedPath) }
-        if (paths.none { it.endsWith(".zip", ignoreCase = true) }) return@LaunchedEffect
-        if (downloadTasks.any { t -> t.imported && t.savedPaths.any { p -> p in paths } }) return@LaunchedEffect
-        val task = downloadTasks.firstOrNull { t ->
-            t.status == com.kiite.player.core.DownloadTaskStatus.COMPLETED && !t.imported &&
-                t.savedPaths.any { p -> p in paths }
-        }
-        vm.extractDownloaded(task?.id)
+    // DLsite 已购 zip 下载完成后自动解压入库（只导入一次）；按任务 id 触发，避免状态抖动重复解压
+    val autoExtractTask = downloadTasks.firstOrNull { t ->
+        t.kind == com.kiite.player.core.DownloadTaskKind.DLSITE &&
+            t.status == com.kiite.player.core.DownloadTaskStatus.COMPLETED &&
+            !t.imported &&
+            t.savedPaths.any { it.endsWith(".zip", ignoreCase = true) }
+    }
+    LaunchedEffect(autoExtractTask?.id) {
+        if (autoExtractTask != null) vm.extractDownloaded(autoExtractTask.id)
     }
     var smartSaveSheet by remember { mutableStateOf(false) }
     var smartManageSheet by remember { mutableStateOf(false) }
@@ -1284,7 +1279,7 @@ internal fun ProjectList(
     }
     val localCodes: Set<String> = localProjectByCode.keys
     // DLsite 已下载：本地曲库命中编号，或下载台账里仍有文件在磁盘（压缩包已下未解压也算）
-    val downloadedDlsiteCodes: Set<String> = remember(localProjectByCode, purchases, downloadTasks, dlsiteDl?.completed, dlsiteMeta) {
+    val downloadedDlsiteCodes: Set<String> = remember(localProjectByCode, purchases, downloadTasks, dlsiteMeta) {
         buildSet {
             addAll(localCodes)
             purchases.forEach { p ->
@@ -2300,8 +2295,11 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
                 }
             }
         }
-        // 全局下载条：asmr.one 下载在后台跑，切回曲库也能看到进度、随手取消
-        asmrDl?.takeIf { it.running }?.let { d ->
+        // 全局下载条：有任务在跑时切回曲库也能看到进度、随手取消（统一读任务看板）
+        val runningDownload = downloadTasks.firstOrNull {
+            it.status == com.kiite.player.core.DownloadTaskStatus.RUNNING
+        }
+        runningDownload?.let { t ->
             item(key = "dl-banner") {
                 Row(
                     Modifier
@@ -2315,18 +2313,21 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "下载中 · " + d.title,
+                            "下载中 · " + t.title,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleSmall,
                         )
                         DownloadProgressBar(
-                            progress = d.progress,
+                            progress = com.kiite.player.core.DownloadTaskUi.progress(t) ?: 0f,
                             modifier = Modifier.padding(top = Spacing.sm),
                             height = Stroke.thick,
                         )
                         Text(
-                            downloadDetailText(d),
+                            listOfNotNull(
+                                com.kiite.player.core.DownloadTaskUi.headline(t),
+                                com.kiite.player.core.DownloadTaskUi.detail(t),
+                            ).joinToString(" · "),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelSmall,
@@ -2338,7 +2339,11 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    TextButton(onClick = { vm.cancelAsmrDownload() }) { Text("取消", color = MaterialTheme.colorScheme.error) }
+                    TextAction(
+                        text = "取消",
+                        color = MaterialTheme.colorScheme.error,
+                        onClick = { vm.cancelDownloadTask(t.id) },
+                    )
                 }
             }
         }
@@ -2352,7 +2357,7 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
                 itemsIndexed(cloudShelfItems, key = { _, item -> "cloud:" + item.work.key }) { _, item ->
                     CloudShelfRow(
                         item = item,
-                        downloading = shelfDownloading(item, asmrDl, dlsiteDl),
+                        downloading = shelfDownloading(item, downloadTasks),
                         onOpen = { openShelfItem(item) },
                         onDownload = { startShelfDownload(item) },
                     )
@@ -2368,7 +2373,7 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
                         rowItems.forEach { item ->
                             CloudShelfCard(
                                 item = item,
-                                downloading = shelfDownloading(item, asmrDl, dlsiteDl),
+                                downloading = shelfDownloading(item, downloadTasks),
                                 large = settings.projectLayout == "large",
                                 modifier = Modifier.weight(1f),
                                 onOpen = { openShelfItem(item) },
@@ -2805,7 +2810,9 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
             itemsIndexed(cloudExploreState.items, key = { _, w -> "cloudhit:" + w.key }) { _, w ->
                 if (w.source == com.kiite.player.core.CloudSource.ASMR_ONE) {
                     val view = remember(w.key) { w.toAsmrOneWork() }
-                    val thisDl = asmrDl?.takeIf { view != null && it.workId == view.id }
+                    val thisTask = view?.let {
+                        com.kiite.player.core.DownloadTaskUi.findAsmrTask(downloadTasks, it.id)
+                    }
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -2839,21 +2846,43 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            thisDl?.let { dl ->
-                                if (dl.running || dl.completed || dl.okCount > 0) {
+                            thisTask?.let { task ->
+                                val status = task.status
+                                if (status == com.kiite.player.core.DownloadTaskStatus.RUNNING ||
+                                    status == com.kiite.player.core.DownloadTaskStatus.QUEUED ||
+                                    status == com.kiite.player.core.DownloadTaskStatus.PAUSED ||
+                                    status == com.kiite.player.core.DownloadTaskStatus.COMPLETED
+                                ) {
                                     DownloadProgressBar(
-                                        progress = if (dl.running) dl.progress else if (dl.completed) 1f else 0f,
+                                        progress = if (status == com.kiite.player.core.DownloadTaskStatus.COMPLETED) {
+                                            1f
+                                        } else {
+                                            com.kiite.player.core.DownloadTaskUi.progress(task) ?: 0f
+                                        },
                                         modifier = Modifier.padding(top = Spacing.itemGap),
                                         height = Stroke.medium,
-                                        bar = if (dl.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                        bar = if (status == com.kiite.player.core.DownloadTaskStatus.FAILED) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.primary
+                                        },
                                     )
                                 }
                                 Text(
-                                    downloadDetailText(dl),
+                                    listOfNotNull(
+                                        com.kiite.player.core.DownloadTaskUi.headline(task),
+                                        com.kiite.player.core.DownloadTaskUi.detail(task),
+                                    ).joinToString(" · "),
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (dl.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                    color = if (status == com.kiite.player.core.DownloadTaskStatus.FAILED ||
+                                        status == com.kiite.player.core.DownloadTaskStatus.CANCELLED
+                                    ) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
                                 )
                             }
                         }
@@ -2862,16 +2891,19 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
                                 Icon(Icons.Default.Language, "打开作品页")
                             }
                             when {
-                                thisDl?.running == true -> TextAction(
+                                thisTask?.status == com.kiite.player.core.DownloadTaskStatus.RUNNING -> TextAction(
                                     text = "取消",
                                     color = MaterialTheme.colorScheme.error,
-                                    onClick = { vm.cancelAsmrDownload() },
+                                    onClick = { vm.cancelDownloadTask(thisTask.id) },
                                 )
-                                else -> TextAction(
-                                    text = if (asmrDl?.running == true) "下载中…" else "下载",
-                                    enabled = asmrDl?.running != true,
-                                    onClick = { onAsmrPick(v) },
-                                )
+                                else -> {
+                                    val submit = com.kiite.player.core.DownloadTaskUi.submitButton(thisTask, "下载")
+                                    TextAction(
+                                        text = submit.label,
+                                        enabled = submit.enabled,
+                                        onClick = { onAsmrPick(v) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -3157,14 +3189,15 @@ internal fun CloudExploreFilterSheet(
 
 internal fun shelfDownloading(
     item: CloudShelfItem,
-    asmrDl: com.kiite.player.domain.AsmrOneController.DownloadState?,
-    dlsiteDl: com.kiite.player.domain.DlsiteDownloader.State?,
+    tasks: List<com.kiite.player.core.DownloadTask>,
 ): Boolean = when (item.work.source) {
     com.kiite.player.core.CloudSource.ASMR_ONE ->
-        asmrDl != null && asmrDl.running && asmrDl.workId == item.work.numericId
+        item.work.numericId?.let {
+            com.kiite.player.core.DownloadTaskUi.findAsmrTask(tasks, it)
+        }?.status == com.kiite.player.core.DownloadTaskStatus.RUNNING
     com.kiite.player.core.CloudSource.DLSITE ->
-        dlsiteDl != null && dlsiteDl.running &&
-            dlsiteDl.code?.equals(item.work.sourceId, ignoreCase = true) == true
+        com.kiite.player.core.DownloadTaskUi.findDlsiteTask(tasks, item.work.sourceId)
+            ?.status == com.kiite.player.core.DownloadTaskStatus.RUNNING
     else -> false
 }
 

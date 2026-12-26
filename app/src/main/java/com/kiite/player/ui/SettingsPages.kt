@@ -357,6 +357,8 @@ internal fun AppearancePage(
 @Composable
 internal fun LibraryPage(vm: MainViewModel, settings: AppSettings, onPickFolder: () -> Unit) {
     var r18Help by remember { mutableStateOf(false) }
+    val restricted by vm.restrictedMode.collectAsStateWithLifecycle()
+    val restrictedCtx = androidx.compose.ui.platform.LocalContext.current
     SectionCard("根目录") {
         Text(
             settings.rootPath ?: "未设置",
@@ -372,13 +374,22 @@ internal fun LibraryPage(vm: MainViewModel, settings: AppSettings, onPickFolder:
             PrimaryAction(
                 text = "选择目录",
                 onClick = onPickFolder,
+                enabled = !restricted,
                 icon = Icons.Default.Folder,
             )
-            SecondaryAction(text = "重新扫描", onClick = { vm.rescan() })
+            SecondaryAction(text = "重新扫描", onClick = { vm.rescan() }, enabled = !restricted)
             TextAction(
                 text = "清除",
                 onClick = { vm.setRoot(null) },
+                enabled = !restricted,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (restricted) {
+            FieldHint("受限模式：未授予「所有文件访问」，本地曲库扫描与目录选择暂不可用。")
+            TextAction(
+                text = "去授权",
+                onClick = { com.kiite.player.util.Permissions.requestAllFilesAccess(restrictedCtx) },
             )
         }
         SwitchRow("启动时自动扫描", settings.scanOnStart, vm::setScanOnStart)
