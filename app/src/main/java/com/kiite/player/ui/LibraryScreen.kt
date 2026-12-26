@@ -3135,8 +3135,10 @@ private fun ProjectDetail(
         }
     }
     // 松手后按阈值吸合：过阈值去全屏，没过弹回列表。
+    var settleJob by remember(project?.path) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     fun settleCover(target: Float) {
-        detailScope.launch {
+        settleJob?.cancel()
+        settleJob = detailScope.launch {
             animate(
                 initialValue = coverPull,
                 targetValue = target,
@@ -3145,10 +3147,16 @@ private fun ProjectDetail(
             if (target <= 0f) coverOpen = false
         }
     }
-    val revealConnection = remember(project?.path) {
+    // 全屏封面覆盖层建在 Column 之外（要盖住整页），拿不到列表分支里算好的 heroCoverPath，
+    // 这里按同一套「编号 or 标题映射」口径再取一次，免得只有标题识别的作品又空着头图。
+    val revealProject = project
+    val revealCoverPath = revealProject?.let { vm.dlsiteCoverOf(it.path) ?: it.coverPath }
+    // 有没有可展开的封面：整套下拉手势、覆盖层、按钮淡出的总开关
+    val hasRevealCover = revealCoverPath != null
+    val revealConnection = remember(project?.path, hasRevealCover) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (coverOpen || available.y <= 0f || !detailAtTop.value) return Offset.Zero
+                if (!hasRevealCover || coverOpen || available.y <= 0f || !detailAtTop.value) return Offset.Zero
                 coverPull = (coverPull + available.y / revealMaxPullPx).coerceIn(0f, 1f)
                 if (coverPull >= 1f) coverOpen = true
                 // 吃掉这段下拉：既不让列表越界回弹，也不触发系统的 overscroll 光晕
@@ -3156,7 +3164,7 @@ private fun ProjectDetail(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (coverPull <= 0f) return Velocity.Zero
+                if (!hasRevealCover || coverPull <= 0f) return Velocity.Zero
                 val open = coverOpen || coverPull >= DetailRevealDim.threshold
                 coverOpen = open
                 settleCover(if (open) 1f else 0f)
@@ -3165,14 +3173,19 @@ private fun ProjectDetail(
             }
         }
     }
+    // 封面消失（清除自选图 / 重抓失败）或切换作品时复位，避免残留遮罩或外层底栏继续隐藏
+    LaunchedEffect(revealProject?.path, hasRevealCover) {
+        if (!hasRevealCover) {
+            settleJob?.cancel()
+            settleJob = null
+            coverPull = 0f
+            coverOpen = false
+        }
+    }
     // 覆盖层打开时通知外层：悬浮底栏 / 迷你条让位，否则它们会压在封面上（用户说的「遮挡」）
     LaunchedEffect(coverOpen) { onOverlayChange(coverOpen) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onOverlayChange(false) } }
     Box(Modifier.fillMaxSize()) {
-    // 全屏封面覆盖层建在 Column 之外（要盖住整页），拿不到列表分支里算好的 heroCoverPath，
-    // 这里按同一套「编号 or 标题映射」口径再取一次，免得只有标题识别的作品又空着头图。
-    val revealProject = project
-    val revealCoverPath = revealProject?.let { vm.dlsiteCoverOf(it.path) ?: it.coverPath }
     // 窄屏二级页顶栏没有大标题垫着：直接进入磨砂态，小标题常驻
     if (frostTopBar) com.kiite.player.ui.theme.TopBarAlwaysFrosted()
     // 系统返回键：详情页也归它管。之前只有左上角那个箭头能退，按返回键会直接退出应用
@@ -3541,7 +3554,8 @@ private fun ProjectDetail(
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                // 没有封面时不要留一块空白：用标题首字做占位，铺满整块头图区
+                // 没有封面时不要留一块空白：用标题首字做占位，铺满整块头图区；
+                // 同时整块可点，直接打开「换头图」菜单（补封面入口）
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -3549,14 +3563,23 @@ private fun ProjectDetail(
                             androidx.compose.ui.graphics.Brush.linearGradient(
                                 listOf(scheme.primaryContainer, scheme.secondaryContainer),
                             ),
-                        ),
+                        )
+                        .clickable(onClickLabel = "添加封面") { coverMenu = true },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        titleText.trim().take(1).ifBlank { "♪" },
-                        style = MaterialTheme.typography.displaySmall,
-                        color = scheme.onPrimaryContainer,
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            titleText.trim().take(1).ifBlank { "♪" },
+                            style = MaterialTheme.typography.displaySmall,
+                            color = scheme.onPrimaryContainer,
+                        )
+                        Spacer(Modifier.height(Spacing.xs))
+                        Text(
+                            "点击添加封面",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = scheme.onPrimaryContainer.copy(alpha = 0.8f),
+                        )
+                    }
                 }
             }
             // 底部渐变：透明 → 页面背景色。目标色取令牌（不写死黑），深浅皮肤各自适配；
@@ -3567,7 +3590,8 @@ private fun ProjectDetail(
             // 多出这一档落在背景色上，肉眼不可见。
             // 下拉时封面上的这些「贴片」（渐变 / 标题 / 胶囊 / 按钮）要比封面更早退场：
             // 到 0.62 进度就全透明，全屏那一帧看到的是干净的一张图，没有任何遮挡。
-            val heroOverlayAlpha = (1f - coverPull * 1.6f).coerceIn(0f, 1f)
+            // 没有封面时不消费下拉，这些贴片始终保持原样（不能无端淡出）。
+            val heroOverlayAlpha = if (hasRevealCover) (1f - coverPull * 1.6f).coerceIn(0f, 1f) else 1f
             Box(
                 Modifier
                     .align(Alignment.TopCenter)

@@ -32,4 +32,13 @@ class R18GateTest {
     fun `主动筛成人时不受开关限制`() {
         assertFalse(hidesR18(hideR18 = true, rating = WorkRating.R18, forceShowR18 = true))
     }
+
+    @Test
+    fun `asmr来源成人标记只认明确字样`() {
+        assertTrue(asmrOneLooksR18("R18"))
+        assertTrue(asmrOneLooksR18("adult"))
+        assertTrue(asmrOneLooksR18("成人向"))
+        assertFalse(asmrOneLooksR18("general"))
+        assertFalse(asmrOneLooksR18(null))
+    }
 }

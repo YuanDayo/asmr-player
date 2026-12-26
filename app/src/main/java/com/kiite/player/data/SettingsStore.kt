@@ -70,8 +70,8 @@ data class AppSettings(
     val themeFromCover: Boolean = true,
     /** 桌面歌词的「只显示歌词」模式：隐去曲名、时间、控制条和底板。 */
     val lyricLyricsOnly: Boolean = true,
-    /** 隐藏 R18（成人向）作品：从曲库列表过滤；明确筛选「成人」时仍显示。 */
-    val hideR18: Boolean = true,
+    /** 隐藏 R18（成人向）作品：从曲库列表过滤；明确筛选「成人」时仍显示。默认关闭。 */
+    val hideR18: Boolean = false,
     /** 台本悬浮窗（桌面歌词）：播放时在桌面悬浮显示当前台本行。 */
     val lyricOverlay: Boolean = false,
     /** 台本悬浮窗字号倍率（0.7–1.8），供桌面控制条 A− / A+ 调节并持久化。 */
@@ -272,7 +272,7 @@ class SettingsStore(private val context: Context) {
             simplifiedMotion = p[Keys.SIMPLIFIED_MOTION] ?: false,
         themeFromCover = p[Keys.THEME_FROM_COVER] ?: true,
         lyricLyricsOnly = p[Keys.LYRIC_LYRICS_ONLY] ?: true,
-            hideR18 = p[Keys.HIDE_R18] ?: true,
+            hideR18 = p[Keys.HIDE_R18] ?: false,
             lyricOverlay = p[Keys.LYRIC_OVERLAY] ?: false,
             lyricScale = p[Keys.LYRIC_SCALE] ?: 1.0f,
             lyricWidth = p[Keys.LYRIC_WIDTH] ?: 240f,

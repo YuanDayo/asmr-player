@@ -388,13 +388,16 @@ class DlsiteController(
                         // 识别成成人作品、且用户开着「隐藏 R18」：这条必须是**能操作**的提示。
                         // 以前只是把这句话拼在「已识别」末尾，几秒就消失；用户返回列表后只看到
                         // 那部作品「凭空不见了」，于是报「消失却没有提示」。
-                        emitUndo(
-                            com.kiite.player.domain.UndoRequest(
-                                text = "已识别为成人作品「" + name + "」，按「隐藏 R18」设置不再显示",
-                                actionLabel = "暂时显示",
-                                action = { revealR18(withCover.code) },
-                            ),
-                        )
+                        // 与下载完成后的屏蔽提示共用幂等键，不重复弹。
+                        if (R18PromptGuard.tryClaim(withCover.code)) {
+                            emitUndo(
+                                com.kiite.player.domain.UndoRequest(
+                                    text = "已识别为成人作品「" + name + "」，按「隐藏 R18」设置不再显示",
+                                    actionLabel = "暂时显示",
+                                    action = { revealR18(withCover.code) },
+                                ),
+                            )
+                        }
                     } else {
                         notify("已识别：" + name + (if (withCover.owned) "（已购买）" else ""))
                     }

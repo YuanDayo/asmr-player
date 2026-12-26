@@ -73,6 +73,10 @@ class AsmrOneController(
         val skipCount: Int = 0,
         /** 完成后的落盘目录（整部作品的文件夹），任务记录用它标记产物位置。 */
         val savedDir: String? = null,
+        /** 作品来源编号（RJ…），下载完成后用于关联曲库作品。 */
+        val code: String? = null,
+        /** 来源侧（asmr.one）标记的成人分级，下载完成后判定是否被「隐藏 R18」屏蔽。 */
+        val sourceR18: Boolean = false,
     ) {
         /** 0..1 总进度：已完成文件数 + 当前文件内部进度。 */
         val progress: Float
@@ -267,7 +271,15 @@ class AsmrOneController(
         val title = work.title ?: work.sourceId ?: ("#" + workId)
         // 先同步置为「进行中」再起协程：DownloadService 启动时读到的第一帧就是 running，
         // 否则它可能先看到上一轮残留的结束态，立刻 stopSelf 把通知栏关掉。
-        publish(DownloadState(workId, title, "正在登录 asmr.one…"))
+        publish(
+            DownloadState(
+                workId = workId,
+                title = title,
+                status = "正在登录 asmr.one…",
+                code = work.code,
+                sourceR18 = com.kiite.player.core.asmrOneLooksR18(work.ageCategory),
+            ),
+        )
         job = scope.launch {
             try {
                 val root = rootPath() ?: run {

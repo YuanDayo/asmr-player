@@ -2,12 +2,18 @@ package com.kiite.player.playback
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
 import android.graphics.drawable.GradientDrawable
 import androidx.compose.ui.graphics.toArgb
 import android.os.Build
 import android.provider.Settings
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
@@ -69,6 +75,11 @@ class LyricOverlayController(context: Context) {
         private const val PROGRESS_DP = 2
         /** 松手时离左右边缘多近就吸过去（dp）。 */
         private const val SNAP_DP = 10
+        /** 长句字号自适应：每次收缩 5%，下限为基础字号的 72%。 */
+        private const val FIT_STEP = 0.05f
+        private const val FIT_MIN = 0.72f
+        /** 与 TextView.setLineSpacing(0f, 1.2f) 保持一致。 */
+        private const val LINE_SPACING_MULT = 1.2f
     }
 
     private val appContext = context.applicationContext
@@ -105,11 +116,8 @@ class LyricOverlayController(context: Context) {
     /** 底色/描边需要跟着主题改，得留着引用（视图是复用的，不重建）。 */
     private var frameBg: GradientDrawable? = null
     private var ballBg: GradientDrawable? = null
-    /** 跟随主题着色的文字：主句 / 次句 / 控制条 / 手柄。 */
-    private val tintPrimary = ArrayList<TextView>()
-    private val tintSecondary = ArrayList<TextView>()
+    /** 跟随主题着色的文字：控制条 / 手柄（三行歌词由 applyLyricStyle 单独着色）。 */
     private val tintControl = ArrayList<TextView>()
-    private val tintFaint = ArrayList<TextView>()
     /** 控制条上的图标按钮：ImageView 不能改文字色，只能刷 colorFilter。 */
     private val tintIcons = ArrayList<ImageView>()
     /** 用主色（不是控制色）的图标：悬浮球上的音符。 */
@@ -138,6 +146,10 @@ class LyricOverlayController(context: Context) {
     /** 正文区宽高（不含展开后的控制条）。 */
     private var widthPx: Int = 0
     private var heightPx: Int = 0
+    /** applyTextMetrics 算出的当前句可用宽高与行数上限，字号自适应按它判定。 */
+    private var curAvailW: Float = 0f
+    private var curAvailH: Float = 0f
+    private var curMaxLines: Int = 1
     private var collapsed: Boolean = false
     /** 窗口位置：收起/展开切换时窗口要重新 addView，位置得自己记住。 */
     private var posX: Int = Int.MIN_VALUE
@@ -287,8 +299,8 @@ class LyricOverlayController(context: Context) {
     /**
      * 纯歌词模式：只留文字，底板、曲名行、控制条、进度条、缩放手柄全部藏掉。
      *
-     * 文字在浅色壁纸上会糊，所以配一层文字阴影而不是再加一层底板 ——
-     * 加底板就回到「一块卡片」的样子了，和「只显示歌词」的诉求相反。
+     * 文字固定为「白字 + 深色描边 + 轻阴影」，不跟随深浅主题变黑 ——
+     * 桌面上没有底板托底时，黑字在深色壁纸上根本读不出来。
      */
     private fun applyChrome() {
         val on = lyricsOnly
@@ -297,16 +309,40 @@ class LyricOverlayController(context: Context) {
         resizeHandle?.visibility = if (on) View.GONE else View.VISIBLE
         progressTrack?.visibility = if (on) View.GONE else View.VISIBLE
         if (on) metaRow?.visibility = View.GONE else refreshMetaVisibility()
-        val shadowRadius = if (on) dp(6).toFloat() else 0f
-        val shadowColor = if (darkTheme) 0xCC000000.toInt() else 0x66000000.toInt()
-        listOfNotNull(textCurrent, textNext, textPrev).forEach {
-            it.setShadowLayer(shadowRadius, 0f, dp(1).toFloat(), shadowColor)
-            it.invalidate()
-        }
+        applyLyricStyle()
         applyTextMetrics()
+        fitCurrentLine()
         // 纯歌词模式为腾高度把上一句/下一句藏过，切回来要按当前句子重算一遍
         lastShownLine = -2
         update(lastScript, lastPos, lastTitle, lastDuration)
+    }
+
+    /** 三行歌词的配色：纯歌词模式固定白字系，卡片模式跟随主题。 */
+    private fun lyricCurrentColor(): Int = if (lyricsOnly) 0xFFFFFFFF.toInt() else textPrimaryColor()
+    private fun lyricNextColor(): Int = if (lyricsOnly) 0xD9FFFFFF.toInt() else textSecondaryColor()
+    private fun lyricPrevColor(): Int = if (lyricsOnly) 0x8CFFFFFF.toInt() else textFaintColor()
+
+    /** 按当前模式给三行歌词刷颜色、描边与阴影。 */
+    private fun applyLyricStyle() {
+        val on = lyricsOnly
+        val outline = 0xE6000000.toInt()
+        val shadowRadius = if (on) 3.5f * density else 0f
+        val shadowColor = if (on) 0x99000000.toInt() else 0
+        listOfNotNull(textCurrent, textNext, textPrev).forEach { v ->
+            v.setTextColor(
+                when (v) {
+                    textCurrent -> lyricCurrentColor()
+                    textNext -> lyricNextColor()
+                    else -> lyricPrevColor()
+                },
+            )
+            if (v is OutlinedTextView) {
+                v.outlineColor = outline
+                v.outlineWidth = if (on) max(1.5f * density, v.textSize * 0.08f) else 0f
+            }
+            v.setShadowLayer(shadowRadius, 0f, if (on) density else 0f, shadowColor)
+            v.invalidate()
+        }
     }
 
     /**
@@ -344,6 +380,54 @@ class LyricOverlayController(context: Context) {
         // 控制条上的百分比显示的是「手动倍率」（A± 的值），尺寸带来的缩放不混进来，免得看不懂
         labelScale?.text = (scale * 100).roundToInt().toString() + "%"
         applyTextMetrics()
+        applyLyricStyle()
+        fitCurrentLine()
+    }
+
+    /**
+     * 长句自动收缩：以当前倍率算出的字号为上限，放不下时按 5% 步长向下收缩，
+     * 下限 0.72 × 基础字号；仍放不下才交给 maxLines + 省略号截断。
+     * 只缩当前句，短句恢复原字号，不自动放大。
+     */
+    private fun fitCurrentLine() {
+        val cur = textCurrent ?: return
+        val eff = effectiveScale()
+        val basePx = BASE_CURRENT_SP * eff * appContext.resources.displayMetrics.scaledDensity
+        val text = cur.text?.toString().orEmpty()
+        var factor = 1f
+        if (text.isNotEmpty() && curAvailW > 1f && curAvailH > 1f && curMaxLines > 0) {
+            while (factor > FIT_MIN + 1e-4f && !fitsCurrentLine(text, basePx * factor)) {
+                factor = (factor - FIT_STEP).coerceAtLeast(FIT_MIN)
+            }
+        }
+        cur.setTextSize(TypedValue.COMPLEX_UNIT_PX, (basePx * factor).coerceAtLeast(1f))
+        if (cur is OutlinedTextView) {
+            cur.outlineWidth = if (lyricsOnly) max(1.5f * density, cur.textSize * 0.08f) else 0f
+        }
+        // 竖条跟当前句的实际字号对齐
+        accentBar?.let { v ->
+            (v.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                val h = if (lyricsOnly) (cur.textSize * 1.55f).roundToInt()
+                else (BASE_CURRENT_SP * eff * density * 1.55f).roundToInt()
+                if (lp.height != h) {
+                    lp.height = h
+                    v.layoutParams = lp
+                }
+            }
+        }
+    }
+
+    private fun fitsCurrentLine(text: String, sizePx: Float): Boolean {
+        val cur = textCurrent ?: return true
+        val tp = TextPaint(cur.paint).apply { textSize = sizePx }
+        val layout = StaticLayout.Builder
+            .obtain(text, 0, text.length, tp, (curAvailW * 0.985f).roundToInt().coerceAtLeast(1))
+            .setIncludePad(false)
+            .setLineSpacing(0f, LINE_SPACING_MULT)
+            .build()
+        if (layout.lineCount > curMaxLines) return false
+        if (layout.height > curAvailH + 1f) return false
+        return true
     }
 
     /**
@@ -369,22 +453,30 @@ class LyricOverlayController(context: Context) {
             val perLine = ((widthPx - dp(26)) / charW).toInt().coerceAtLeast(1)
             ((nextText.length + perLine - 1) / perLine).coerceIn(1, 2)
         }
-        val nextH = nextLines * BASE_NEXT_SP * eff * density * 1.4f
+        var nextH = nextLines * BASE_NEXT_SP * eff * density * 1.4f
         val prevText = textPrev
-        val prevOn = prevText?.visibility == View.VISIBLE
-        val prevH = if (prevOn) BASE_NEXT_SP * eff * density * 1.4f else 0f
+        var prevOn = prevText?.visibility == View.VISIBLE
+        var prevH = if (prevOn) BASE_NEXT_SP * eff * density * 1.4f else 0f
         // 高度不够时按「先丢上一句、再丢下一句」让位：
         // 之前只算 maxLines 不管溢出，字号调大或窗口拖小，下一句就会被卡片下沿切掉半行。
         var lines = ((avail - nextH - prevH) / lineH).toInt()
         if (lines < 1 && prevOn) {
-            prevText.visibility = View.GONE
+            prevText?.visibility = View.GONE
+            prevOn = false
+            prevH = 0f
             lines = ((avail - nextH) / lineH).toInt()
         }
         if (lines < 1 && nextLines > 0) {
             next.visibility = View.GONE
+            nextH = 0f
             lines = (avail / lineH).toInt()
         }
-        cur.maxLines = lines.coerceIn(1, 12)
+        val finalLines = lines.coerceIn(1, 12)
+        cur.maxLines = finalLines
+        // 供 fitCurrentLine 判定：当前句可用宽度（扣掉左右内边距与主色竖条）、可用高度、行数上限
+        curAvailW = (widthPx - dp(16 + 13 + 3 + 10)).toFloat().coerceAtLeast(1f)
+        curAvailH = (avail - nextH - prevH).coerceAtLeast(1f)
+        curMaxLines = finalLines
     }
 
     private fun controlsVisible(): Boolean = controlsBox?.visibility == View.VISIBLE
@@ -577,12 +669,10 @@ class LyricOverlayController(context: Context) {
     private fun applyAppearance() {
         frameBg?.let { it.colors = frameColors() }
         ballBg?.let { it.colors = ballColors() }
-        tintPrimary.forEach { it.setTextColor(textPrimaryColor()) }
-        tintSecondary.forEach { it.setTextColor(textSecondaryColor()) }
+        applyLyricStyle()
         tintControl.forEach { it.setTextColor(textControlColor()) }
         tintIcons.forEach { it.setColorFilter(textControlColor(), PorterDuff.Mode.SRC_IN) }
         tintPrimaryIcons.forEach { it.setColorFilter(textPrimaryColor(), PorterDuff.Mode.SRC_IN) }
-        tintFaint.forEach { it.setTextColor(textFaintColor()) }
         // 强调条跟着主题色走；换强调色时不需要重建视图
         accentBar?.background = GradientDrawable().apply {
             cornerRadius = dp(2).toFloat()
@@ -626,6 +716,9 @@ class LyricOverlayController(context: Context) {
                     if (next.visibility != View.GONE) {
                         next.visibility = View.GONE
                         applyTextMetrics()
+                        fitCurrentLine()
+                    } else {
+                        fitCurrentLine()
                     }
                 } else {
                     cur.text = title
@@ -633,6 +726,9 @@ class LyricOverlayController(context: Context) {
                     if (next.visibility != View.VISIBLE) {
                         next.visibility = View.VISIBLE
                         applyTextMetrics()
+                        fitCurrentLine()
+                    } else {
+                        fitCurrentLine()
                     }
                 }
                 prev?.visibility = View.GONE
@@ -671,6 +767,7 @@ class LyricOverlayController(context: Context) {
             }
             showMeta(script?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle)
             applyTextMetrics()
+            fitCurrentLine()
         }
         setTime(positionMs, durationMs, endMs)
         setProgress(OverlayGeometry.lineProgress(positionMs, line.startMs, endMs))
@@ -753,6 +850,7 @@ class LyricOverlayController(context: Context) {
         if (row.visibility != want) {
             row.visibility = want
             applyTextMetrics()
+            fitCurrentLine()
         }
     }
 
@@ -848,45 +946,42 @@ class LyricOverlayController(context: Context) {
         }
         frameBg = bg
         val eff = effectiveScale()
-        val current = TextView(ctx).apply {
+        val current = OutlinedTextView(ctx).apply {
             textSize = BASE_CURRENT_SP * eff
-            setTextColor(textPrimaryColor())
+            setTextColor(lyricCurrentColor())
             // 主句用中等字重：桌面上字少，靠字重而不是加大字号来分层
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             letterSpacing = 0.01f
             // 不锁单行：宽度窄了就自动折行，行数上限由 applyTextMetrics 按高度算
             isSingleLine = false
             maxLines = 4
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setLineSpacing(0f, 1.2f)
+            ellipsize = TextUtils.TruncateAt.END
+            setLineSpacing(0f, LINE_SPACING_MULT)
         }
-        val next = TextView(ctx).apply {
+        val next = OutlinedTextView(ctx).apply {
             textSize = BASE_NEXT_SP * eff
-            setTextColor(textSecondaryColor())
+            setTextColor(lyricNextColor())
             letterSpacing = 0.01f
             isSingleLine = false
             // 下一句也允许折到两行：长句子不会被一刀切在一行里
             maxLines = 2
-            ellipsize = android.text.TextUtils.TruncateAt.END
+            ellipsize = TextUtils.TruncateAt.END
             visibility = View.GONE
         }
         // 关键赋值：show() 之后 update() 靠这两个引用写文字
         textCurrent = current
         textNext = next
-        tintPrimary.add(current)
-        tintSecondary.add(next)
 
         // 上一句：比下一句还淡一档，只做「上文」提示，不抢当前句
-        val prev = TextView(ctx).apply {
+        val prev = OutlinedTextView(ctx).apply {
             textSize = BASE_NEXT_SP * eff
-            setTextColor(textFaintColor())
+            setTextColor(lyricPrevColor())
             letterSpacing = 0.01f
             isSingleLine = true
-            ellipsize = android.text.TextUtils.TruncateAt.END
+            ellipsize = TextUtils.TruncateAt.END
             visibility = View.GONE
         }
         textPrev = prev
-        tintFaint.add(prev)
 
         // 当前句左侧的主色竖条：高度跟着一行字走，字号变了由 applyTextScale 重算
         val bar = View(ctx).apply {
@@ -1366,4 +1461,35 @@ class LyricOverlayController(context: Context) {
     private fun getString(resId: Int): String = appContext.getString(resId)
 
     private fun dp(v: Int): Int = (v * density).toInt()
+}
+
+/**
+ * 带描边的歌词文本：先按 STROKE 画一圈深色轮廓，再按 FILL 画正常文字。
+ *
+ * 纯歌词模式下没有底板托底，白字压在浅色壁纸上同样会糊，描边负责把它从背景里抠出来。
+ * [outlineWidth] 为 0 时与普通 TextView 完全一致（卡片模式）。
+ */
+private class OutlinedTextView(context: Context) : TextView(context) {
+    var outlineWidth: Float = 0f
+    var outlineColor: Int = 0xE6000000.toInt()
+
+    override fun onDraw(canvas: Canvas) {
+        if (outlineWidth > 0f) {
+            val tp = paint
+            val savedColor = tp.color
+            val savedStyle = tp.style
+            val savedJoin = tp.strokeJoin
+            val savedWidth = tp.strokeWidth
+            tp.style = Paint.Style.STROKE
+            tp.strokeJoin = Paint.Join.ROUND
+            tp.strokeWidth = outlineWidth
+            tp.color = outlineColor
+            super.onDraw(canvas)
+            tp.style = savedStyle
+            tp.strokeJoin = savedJoin
+            tp.strokeWidth = savedWidth
+            tp.color = savedColor
+        }
+        super.onDraw(canvas)
+    }
 }

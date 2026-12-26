@@ -23,6 +23,17 @@ enum class WorkRating(val id: String, val label: String) {
 fun hidesR18(hideR18: Boolean, rating: WorkRating, forceShowR18: Boolean = false): Boolean =
     hideR18 && !forceShowR18 && rating == WorkRating.R18
 
+/**
+ * asmr.one 来源侧的成人标记：与 DLsite 识别同一口径，只认明确字样，不猜数字型字段。
+ */
+fun asmrOneLooksR18(ageCategory: String?): Boolean {
+    val age = ageCategory.orEmpty()
+    return age.contains("r18", ignoreCase = true) ||
+        age.contains("adult", ignoreCase = true) ||
+        age.contains("成人") ||
+        age.contains("18禁")
+}
+
 object RatingParse {
     // 实测：DLsite 作品页里 R18 出现百余次，而「成人向」一次都不出现
     private val MARKERS = listOf("R18", "r18", "18禁", "adult", "成人向")

@@ -277,6 +277,10 @@ private object PlayerDim {
     val splitGripWidth = 44.dp
     val splitGrip = 4.dp
     val imageSwipeThreshold = 56.dp
+    /** 全屏退出图标视觉尺寸（触控热区仍走 TouchTarget.min）。 */
+    val fullscreenExit = 36.dp
+    /** 播放器控制条自动隐藏时间（毫秒），退出图标跟随显隐。 */
+    const val controllerTimeoutMs = 3000
     val imageOverlayChip = 36.dp
     /**
      * 走带的最小高度：只用来破测量死锁用的**预留**，取值要比真实高度略大一点。
@@ -725,38 +729,82 @@ fun PlayerScreen(
                     ?: android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
         }
-        androidx.compose.foundation.layout.Column(
+        // 控制器显隐同步到退出图标：点击画面唤出控制器时图标也在，控制条自动隐藏后图标一起淡出
+        var controllerVisible by remember { mutableStateOf(true) }
+        androidx.compose.foundation.layout.Box(
             Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        androidx.media3.ui.PlayerView(ctx).apply {
-                            // 之前是 useController=false，全屏里根本没法暂停/拖进度
-                            useController = true
-                            showController()
-                            keepScreenOn = true
-                            player = vm.playerForView
-                            // 全屏：侧滑返回 = 退出全屏
-                            installVideoGestures(this, osd) { vm.setVideoFullscreen(false) }
-                        }
-                    },
-                    update = { it.player = vm.playerForView },
-                )
-                // 手势 OSD：手势发生在 PlayerView 的触摸层，反馈状态经 VideoOsdState
-                // 回传后由 Compose 画在画面中央（同窗口内 SurfaceView 之上的绘制可见）
-                VideoOsdOverlay(osd)
-            }
-            // 退出按钮必须放在视频「外面」：
-            // PlayerView 用的是 SurfaceView，处于独立图层，会盖住叠在它上面的 Compose 控件
-            Row(
-                Modifier.fillMaxWidth().padding(Spacing.gap10),
-                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    val playerView = androidx.media3.ui.PlayerView(ctx).apply {
+                        // 之前是 useController=false，全屏里根本没法暂停/拖进度
+                        useController = true
+                        controllerShowTimeoutMs = PlayerDim.controllerTimeoutMs
+                        showController()
+                        keepScreenOn = true
+                        player = vm.playerForView
+                        installVideoGestures(this, osd)
+                        setControllerVisibilityListener(
+                            androidx.media3.ui.PlayerView.ControllerVisibilityListener { visibility ->
+                                controllerVisible = visibility == android.view.View.VISIBLE
+                            },
+                        )
+                    }
+                    VideoGestureContainer(ctx).apply {
+                        onEdgeBack = { vm.setVideoFullscreen(false) }
+                        addView(
+                            playerView,
+                            android.widget.FrameLayout.LayoutParams(
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            ),
+                        )
+                    }
+                },
+                update = { container ->
+                    (container.getChildAt(0) as? androidx.media3.ui.PlayerView)?.player = vm.playerForView
+                },
+            )
+            // 手势 OSD：手势发生在 PlayerView 的触摸层，反馈状态经 VideoOsdState
+            // 回传后由 Compose 画在画面中央（同窗口内 SurfaceView 之上的绘制可见）
+            VideoOsdOverlay(osd)
+            // 紧凑退出入口：左上角半透明圆底小图标，随播放器控制条一起显隐（不再常驻占画面）
+            AnimatedVisibility(
+                visible = controllerVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .windowInsetsPadding(
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
+                    )
+                    .padding(Spacing.md),
             ) {
-                TextButton(onClick = { vm.setVideoFullscreen(false) }) {
-                    Text("退出全屏", color = androidx.compose.ui.graphics.Color.White)
+                Box(
+                    Modifier
+                        .size(TouchTarget.min)
+                        .clip(CircleShape)
+                        .clickable(onClickLabel = "退出全屏") { vm.setVideoFullscreen(false) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .size(PlayerDim.fullscreenExit)
+                            .background(
+                                androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f),
+                                CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.FullscreenExit,
+                            contentDescription = "退出全屏",
+                            tint = androidx.compose.ui.graphics.Color.White,
+                            modifier = Modifier.size(IconSize.md),
+                        )
+                    }
                 }
             }
         }
@@ -3868,42 +3916,86 @@ private fun VideoGestureGuideDialog(onDismiss: () -> Unit) {
     )
 }
 
+/**
+ * 视频容器：在事件分发给子视图之前统一拦「边缘侧滑返回」。
+ *
+ * 挂在 PlayerView 自带的 OnTouchListener 上时，PlayerControlView 会先吃掉触摸，
+ * 手势经常收不到完整序列 → 侧滑失效。移到容器层后先判断边缘起手的横向拖动，
+ * 命中就消费整段事件并回调 [onEdgeBack]；其余触摸原样放行给 PlayerView 的
+ * 单击显隐控制条、双击快进快退、长按倍速、拖进度条、音量/亮度手势。
+ */
+private class VideoGestureContainer @JvmOverloads constructor(
+    context: android.content.Context,
+    attrs: android.util.AttributeSet? = null,
+) : android.widget.FrameLayout(context, attrs) {
+
+    var onEdgeBack: (() -> Unit)? = null
+
+    private val density = resources.displayMetrics.density
+    private var downX = 0f
+    private var downY = 0f
+    private var downTime = 0L
+    /** +1 = 左边缘向右滑；-1 = 右边缘向左滑；0 = 不在边缘起手或已结束。 */
+    private var edgeDir = 0
+    private var fired = false
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                fired = false
+                downX = ev.x
+                downY = ev.y
+                downTime = ev.eventTime
+                val edge = maxOf(24f * density, width * 0.08f)
+                edgeDir = when {
+                    width <= 0 -> 0
+                    ev.x <= edge -> 1
+                    ev.x >= width - edge -> -1
+                    else -> 0
+                }
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                if (fired) return true
+                if (edgeDir != 0) {
+                    val dx = ev.x - downX
+                    val dy = ev.y - downY
+                    val adx = kotlin.math.abs(dx)
+                    val ady = kotlin.math.abs(dy)
+                    val rightDirection = if (edgeDir > 0) dx > 0f else dx < 0f
+                    if (rightDirection && adx > ady * 1.5f) {
+                        val distance = maxOf(width * 0.08f, 64f * density)
+                        val flingDistance = maxOf(24f * density, width * 0.03f)
+                        val elapsed = (ev.eventTime - downTime).coerceAtLeast(1L)
+                        val speed = adx * 1000f / elapsed
+                        val farEnough = adx >= distance
+                        val fastEnough = adx >= flingDistance && speed >= 800f * density
+                        if (farEnough || fastEnough) {
+                            fired = true
+                            edgeDir = 0
+                            onEdgeBack?.invoke()
+                            return true
+                        }
+                    }
+                }
+            }
+            android.view.MotionEvent.ACTION_UP,
+            android.view.MotionEvent.ACTION_CANCEL -> edgeDir = 0
+        }
+        return if (fired) true else super.dispatchTouchEvent(ev)
+    }
+}
+
 private fun installVideoGestures(
     view: androidx.media3.ui.PlayerView,
     osd: VideoOsdState? = null,
-    onEdgeBack: () -> Unit = {},
 ) {
     val ctx = view.context
     var boostFrom = 0f
-    var edgeBackFired = false
     val gd = android.view.GestureDetector(
         ctx,
         object : android.view.GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(e: android.view.MotionEvent): Boolean {
-                edgeBackFired = false
-                return false
-            }
+            override fun onDown(e: android.view.MotionEvent): Boolean = false
 
-            /**
-             * 侧滑返回：从屏幕左右边缘起手、横向位移够大且明显大于纵向。
-             * 必须在视频画面的触摸层做——SurfaceView 会盖住 Compose 叠层。
-             */
-            private fun maybeEdgeBack(
-                e1: android.view.MotionEvent,
-                e2: android.view.MotionEvent,
-            ): Boolean {
-                if (edgeBackFired || view.width <= 0) return false
-                val edge = view.width * 0.08f
-                val fromEdge = e1.x < edge || e1.x > view.width - edge
-                val totalDx = e2.x - e1.x
-                val totalDy = e2.y - e1.y
-                if (!fromEdge) return false
-                if (kotlin.math.abs(totalDx) < view.width * 0.15f) return false
-                if (kotlin.math.abs(totalDx) < kotlin.math.abs(totalDy) * 1.6f) return false
-                edgeBackFired = true
-                onEdgeBack()
-                return true
-            }
             override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
                 val p = view.player ?: return false
                 val delta = if (e.x < view.width / 2f) -10_000L else 10_000L
@@ -3929,7 +4021,6 @@ private fun installVideoGestures(
                 dy: Float,
             ): Boolean {
                 if (e1 == null || view.height <= 0) return false
-                if (maybeEdgeBack(e1, e2)) return true
                 val delta = (e1.y - e2.y) / view.height // 上滑为正
                 if (e1.x < view.width / 2f) {
                     val am = ctx.getSystemService(android.content.Context.AUDIO_SERVICE)
@@ -4023,19 +4114,32 @@ private fun VideoPlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
         AndroidView(
             modifier = mod,
             factory = { ctx ->
-                androidx.media3.ui.PlayerView(ctx).apply {
+                val playerView = androidx.media3.ui.PlayerView(ctx).apply {
                     useController = true
+                    controllerShowTimeoutMs = PlayerDim.controllerTimeoutMs
                     showController()
                     keepScreenOn = true
                     setShowBuffering(androidx.media3.ui.PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     player = vm.playerForView
+                    installVideoGestures(this, osd)
+                }
+                VideoGestureContainer(ctx).apply {
                     // 视频播放页：侧滑返回 = 回曲库页
-                    installVideoGestures(this, osd) { onExit() }
+                    onEdgeBack = { onExit() }
+                    addView(
+                        playerView,
+                        android.widget.FrameLayout.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        ),
+                    )
                 }
             },
-            update = {
-                it.player = vm.playerForView
-                it.resizeMode = rm
+            update = { container ->
+                (container.getChildAt(0) as? androidx.media3.ui.PlayerView)?.let {
+                    it.player = vm.playerForView
+                    it.resizeMode = rm
+                }
             },
         )
     }

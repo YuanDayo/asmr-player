@@ -32,6 +32,7 @@ import com.kiite.player.core.TagWriteResult
 import com.kiite.player.core.TextUtils
 import com.kiite.player.core.TrackEntry
 import com.kiite.player.domain.UndoRequest
+import com.kiite.player.domain.R18PromptGuard
 import com.kiite.player.domain.PlayerUi
 import com.kiite.player.domain.ScriptUi
 import com.kiite.player.domain.BookmarkController
@@ -670,6 +671,125 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 启动时是否有被上次退出打断/排队的任务（界面提示用）。 */
     fun interruptedDownloadCount(): Int = downloadBoard.tasks.value.count { it.interrupted }
 
+    // ---------- 下载完成后被「隐藏 R18」屏蔽的作品提示 ----------
+
+    private data class DownloadedWorkCheck(
+        /** 去重键：DLsite 编号（大写）；没有编号时用落盘/项目路径。 */
+        val key: String,
+        val projectPath: String?,
+        val code: String?,
+        val title: String,
+        val sourceR18: Boolean,
+    )
+
+    /**
+     * 刚下载完成、等待「曲库扫描 + DLsite 元数据」确认是否被隐藏 R18 过滤的作品。
+     * StateFlow 是为了让扫描结果或元数据一变化就重新判定。
+     */
+    private val pendingR18Checks = MutableStateFlow<List<DownloadedWorkCheck>>(emptyList())
+
+    /** 记录一次下载完成；真正是否提示要等扫描入库并拿到分级后再判定。 */
+    private fun noteDownloadedWork(
+        projectPath: String?,
+        code: String?,
+        title: String,
+        sourceR18: Boolean,
+    ) {
+        if (!_settings.value.hideR18) return
+        val normCode = code?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+        val key = normCode ?: projectPath?.trimEnd('/', '\\')?.takeIf { it.isNotEmpty() } ?: return
+        val check = DownloadedWorkCheck(
+            key = key,
+            projectPath = projectPath,
+            code = normCode,
+            title = title,
+            sourceR18 = sourceR18,
+        )
+        pendingR18Checks.value = (pendingR18Checks.value.filterNot { it.key == key } + check).takeLast(20)
+    }
+
+    /**
+     * 判定待确认的下载作品：找到对应曲库项目后，确实被「隐藏 R18」过滤就发一条可操作提示
+     * （「暂时显示」= 复用现有 [revealHiddenR18]，只对本次运行生效）。
+     *
+     * - 作品还没入库 / 分级未知：继续等下一次扫描或元数据更新；
+     * - 分级为全年龄、开关已关、用户已点过「暂时显示」：静默丢弃；
+     * - 分级为 R18 且被隐藏：通过 [R18PromptGuard] 与 DLsite 识别提示共用幂等键，只弹一次。
+     */
+    private suspend fun evaluatePendingR18(
+        scan: com.kiite.player.core.ScanResult?,
+        settings: com.kiite.player.data.AppSettings,
+        pending: List<DownloadedWorkCheck>,
+    ) {
+        if (pending.isEmpty()) return
+        val projects = scan?.projects.orEmpty()
+        var changed = false
+        val remaining = ArrayList<DownloadedWorkCheck>()
+        for (check in pending) {
+            val project = findDownloadedProject(check, projects)
+            if (project == null) {
+                remaining.add(check)
+                continue
+            }
+            if (!settings.hideR18) {
+                changed = true
+                continue
+            }
+            val rating = effectiveRatingOf(project)
+            when (rating) {
+                com.kiite.player.core.WorkRating.UNKNOWN -> {
+                    // 分级可能等 DLsite 元数据补抓后才出来，继续挂起
+                    remaining.add(check)
+                }
+                com.kiite.player.core.WorkRating.ALL -> {
+                    changed = true
+                }
+                com.kiite.player.core.WorkRating.R18 -> {
+                    changed = true
+                    if (shouldHideR18(project)) {
+                        val guardKey = check.code ?: project.path
+                        if (R18PromptGuard.tryClaim(guardKey)) {
+                            val name = workTitleOf(project)?.takeIf { it.isNotBlank() }
+                                ?: dlsiteOf(project.path)?.title?.takeIf { it.isNotBlank() }
+                                ?: project.name
+                            _undo.emit(
+                                UndoRequest(
+                                    text = "已屏蔽 R18 作品「" + name + "」",
+                                    actionLabel = "暂时显示",
+                                    action = { revealHiddenR18(project) },
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (changed) pendingR18Checks.value = remaining
+    }
+
+    /** 下载结果 → 曲库项目：先按落盘目录匹配，再按编号匹配（DLsite 解压后的文件夹名带编号）。 */
+    private fun findDownloadedProject(
+        check: DownloadedWorkCheck,
+        projects: List<ProjectEntry>,
+    ): ProjectEntry? {
+        val dir = check.projectPath?.trimEnd('/', '\\')?.takeIf { it.isNotEmpty() }
+        if (dir != null) {
+            projects.firstOrNull {
+                it.path.trimEnd('/', '\\').equals(dir, ignoreCase = true)
+            }?.let { return it }
+            projects.firstOrNull { p ->
+                val pp = p.path.trimEnd('/', '\\')
+                dir.startsWith(pp + java.io.File.separator, ignoreCase = true) ||
+                    pp.startsWith(dir + java.io.File.separator, ignoreCase = true)
+            }?.let { return it }
+        }
+        val code = check.code ?: return null
+        return projects.firstOrNull { p ->
+            dlsiteCodeOf(p)?.equals(code, ignoreCase = true) == true ||
+                p.name.trim().uppercase().startsWith(code)
+        }
+    }
+
 
     // ---------- 社团 / 标签 / 声优 ----------
 
@@ -688,9 +808,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         revealKeyOf(project) !in _revealedR18.value &&
             com.kiite.player.core.hidesR18(
                 hideR18 = _settings.value.hideR18,
-                rating = ratingOf(project),
+                rating = effectiveRatingOf(project),
                 forceShowR18 = forceShowR18,
             )
+
+    /**
+     * 参与「隐藏 R18」判定的实际分级：手动分级 / DLsite 元数据优先；
+     * 两者都没有（UNKNOWN）时，回查完成过的 asmr.one 下载任务里的来源成人标记。
+     */
+    private fun effectiveRatingOf(project: ProjectEntry): com.kiite.player.core.WorkRating {
+        val rating = ratingOf(project)
+        if (rating == com.kiite.player.core.WorkRating.UNKNOWN && asmrOneSourceR18(project)) {
+            return com.kiite.player.core.WorkRating.R18
+        }
+        return rating
+    }
+
+    /** 曲库作品是否来自已完成的 asmr.one 下载任务，且该任务来源侧标记为成人作品。 */
+    private fun asmrOneSourceR18(project: ProjectEntry): Boolean {
+        val tasks = runCatching { downloadBoard.tasks.value }.getOrNull().orEmpty()
+        if (tasks.isEmpty()) return false
+        val projectPath = project.path.trimEnd('/', '\\')
+        return tasks.any { t ->
+            t.kind == com.kiite.player.core.DownloadTaskKind.ASMRONE &&
+                t.status == com.kiite.player.core.DownloadTaskStatus.COMPLETED &&
+                com.kiite.player.core.asmrOneLooksR18(
+                    (t.spec as? com.kiite.player.core.DownloadJobSpec.AsmrOne)?.work?.ageCategory,
+                ) &&
+                t.savedPaths.any { p ->
+                    val saved = p.trimEnd('/', '\\')
+                    saved.equals(projectPath, ignoreCase = true) ||
+                        saved.startsWith(projectPath + java.io.File.separator, ignoreCase = true) ||
+                        projectPath.startsWith(saved + java.io.File.separator, ignoreCase = true)
+                }
+        }
+    }
 
     /**
      * 用户点过「暂时显示」的 R18 作品。
@@ -3277,6 +3429,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 prevRunning = st?.running == true
                 // 下载刚结束（完成/失败/取消都算）→ 落盘的文件需要重新扫进曲库
                 if (wasRunning && st?.running == false) {
+                    if (st.completed) {
+                        noteDownloadedWork(
+                            projectPath = st.savedDir,
+                            code = st.code,
+                            title = st.title,
+                            sourceR18 = st.sourceR18,
+                        )
+                    }
                     if (st.completed || st.okCount > 0) library.rescan()
                 }
                 // 把下载器状态回写到任务看板（D1）
@@ -3322,7 +3482,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             dlsiteBox.downloadState.collect { st ->
                 val wasRunning = prevRunning
                 prevRunning = st?.running == true
-                if (wasRunning && st?.completed == true) library.rescan()
+                if (wasRunning && st?.completed == true) {
+                    val dlsiteCode = st.code?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+                    noteDownloadedWork(
+                        projectPath = null,
+                        code = dlsiteCode,
+                        title = dlsiteCode?.let { dlsiteBox.works.value[it]?.title }.orEmpty(),
+                        sourceR18 = dlsiteCode?.let { dlsiteBox.works.value[it]?.r18 } == true,
+                    )
+                    library.rescan()
+                }
                 val board = com.kiite.player.domain.DownloadTasks.getOrNull()
                 val taskId = activeDlsiteTaskId
                 if (board != null && taskId != null && st != null) {
@@ -3361,6 +3530,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         // 任务队列调度：一次只跑一个任务，按提交顺序自动接着跑下一个
         startDownloadScheduler()
+        // 下载完成后是否被「隐藏 R18」屏蔽：扫描结果、DLsite 元数据、设置变化时重新判定
+        viewModelScope.launch {
+            combine(
+                library.scan,
+                dlsiteBox.works,
+                _settings,
+                pendingR18Checks,
+            ) { scan, _works, settings, pending -> Triple(scan, settings, pending) }
+                .collect { (scan, settings, pending) ->
+                    evaluatePendingR18(scan, settings, pending)
+                }
+        }
         // 更新包下载完成并通过 SHA-256 校验：若弹窗此前被「稍后」关掉，重新弹出来给安装入口
         viewModelScope.launch {
             var prev = updateDownloader.state.value
