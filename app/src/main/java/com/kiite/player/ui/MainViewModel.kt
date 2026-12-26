@@ -209,9 +209,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             },
             dlsitePlay = com.kiite.player.playback.RemotePlaybackRuntime.dlsitePlay,
+            dlsiteStore = com.kiite.player.data.DlsiteStoreClient(),
+            hideR18 = { _settings.value.hideR18 },
         )
     }
     val cloudDetail: StateFlow<com.kiite.player.domain.CloudDetailState> = cloudCatalog.detail
+    val cloudHomeFeed: StateFlow<com.kiite.player.domain.CloudHomeFeedState> = cloudCatalog.homeFeed
+    val cloudExplore: StateFlow<com.kiite.player.domain.CloudExploreState> = cloudCatalog.explore
+
+    private val favoritesCacheStore = com.kiite.player.data.CloudFavoritesCacheStore(File(app.filesDir, "cloud-favorites-cache.json"))
+    private val cloudFavorites: com.kiite.player.domain.CloudFavoritesController = com.kiite.player.domain.CloudFavoritesController(
+        api = com.kiite.player.playback.RemotePlaybackRuntime.api!!,
+        accountStore = com.kiite.player.data.AsmrOneAccountStore(
+            File(app.filesDir, com.kiite.player.data.AsmrOneAccountStore.FILE_NAME),
+            com.kiite.player.data.KeystoreSecretCipher(com.kiite.player.data.AsmrOneAccountStore.KEY_ALIAS),
+        ),
+        cacheStore = favoritesCacheStore,
+        dlsiteWishlist = com.kiite.player.data.DlsiteWishlistClient(
+            cookieProvider = { runCatching { com.kiite.player.data.dlsiteCookieHeader() }.getOrNull() },
+        ),
+        scope = viewModelScope,
+        hideR18 = { _settings.value.hideR18 },
+        notify = { say(it) },
+    )
+    val cloudFavoritesState: StateFlow<com.kiite.player.domain.CloudFavoritesUiState> = cloudFavorites.state
 
     private val cloudSubtitles: com.kiite.player.domain.CloudSubtitleController = run {
         val runtime = com.kiite.player.playback.RemotePlaybackRuntime
@@ -2054,6 +2075,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- 阶段 2：云端详情 / 本机收藏 / 在线播放 ----------
 
+    // ---------- 阶段 4：云端发现 / 探索 / 统一收藏 ----------
+
+    fun loadCloudHomeFeed() = cloudCatalog.loadHomeFeed()
+
+    fun openCloudExplore(
+        source: com.kiite.player.core.CloudSource,
+        query: String = "",
+        sort: String = "",
+        subtitleOnly: Boolean = false,
+    ) = cloudCatalog.openExplore(source, query, sort, subtitleOnly)
+
+    fun loadMoreCloudExplore() = cloudCatalog.loadMoreExplore()
+
+    fun closeCloudExplore() {
+        // 保持已加载列表，仅在下次打开时由 openCloudExplore 重置
+    }
+
+    fun refreshAsmrFavorites() = cloudFavorites.refreshAsmr()
+
+    fun loginAsmrAccount(name: String, password: String) = cloudFavorites.loginAsmr(name, password)
+
+    fun logoutAsmrAccount() = cloudFavorites.logoutAsmr()
+
+    fun selectAsmrPlaylist(playlistId: String) = cloudFavorites.selectAsmrPlaylist(playlistId)
+
+    fun toggleAsmrLiked(work: com.kiite.player.core.CloudWork) = cloudFavorites.toggleLiked(work)
+
+    fun setAsmrRating(work: com.kiite.player.core.CloudWork, rating: Int?) = cloudFavorites.setRating(work, rating)
+
+    fun setAsmrProgress(work: com.kiite.player.core.CloudWork, progress: com.kiite.player.core.AsmrProgress?) =
+        cloudFavorites.setProgress(work, progress)
+
+    suspend fun asmrPlaylistsContaining(work: com.kiite.player.core.CloudWork): Set<String> =
+        cloudFavorites.playlistsContaining(work)
+
+    fun addAsmrToPlaylist(playlistId: String, work: com.kiite.player.core.CloudWork) =
+        cloudFavorites.addToPlaylist(playlistId, work)
+
+    fun removeAsmrFromPlaylist(playlistId: String, work: com.kiite.player.core.CloudWork) =
+        cloudFavorites.removeFromPlaylist(playlistId, work)
+
+    fun refreshDlsiteWishlist() = cloudFavorites.refreshDlsite()
+
+    fun applyCloudR18Filter() {
+        cloudFavorites.applyR18FilterToCached()
+        cloudCatalog.loadHomeFeed()
+    }
+
     fun openCloudDetail(source: com.kiite.player.core.CloudSource, id: String) {
         when (source) {
             com.kiite.player.core.CloudSource.ASMR_ONE -> id.toLongOrNull()?.let { cloudCatalog.loadAsmr(it) }
@@ -3240,7 +3309,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setLyricLyricsOnly(v: Boolean) = viewModelScope.launch {
         settingsStore.setLyricLyricsOnly(v)
     }
-    fun setHideR18(v: Boolean) = viewModelScope.launch { settingsStore.setHideR18(v) }
+    fun setHideR18(v: Boolean) = viewModelScope.launch {
+        settingsStore.setHideR18(v)
+        applyCloudR18Filter()
+    }
     fun setLyricOverlay(v: Boolean) = viewModelScope.launch { settingsStore.setLyricOverlay(v) }
 
     fun setLyricScale(v: Float) = viewModelScope.launch { settingsStore.setLyricScale(v) }

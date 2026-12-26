@@ -87,6 +87,12 @@ data class AsmrOneSearchResponse(
     val pagination: AsmrOnePagination? = null,
 )
 
+@Serializable
+data class AsmrPlaylistListResponse(
+    val playlists: List<AsmrPlaylist> = emptyList(),
+    val pagination: AsmrOnePagination? = null,
+)
+
 // ---------- 文件树 / 登录（2026-11 实测） ----------
 //
 //   登录  POST https://api.asmr.one/api/auth/me  body {"name":"guest","password":"guest"}

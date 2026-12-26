@@ -182,6 +182,188 @@ class AsmrOneApi(
         return json.decodeFromString(AsmrOneWork.serializer(), resp.text())
     }
 
+    /** 正式账号登录（密码只在本次请求内存中使用，调用方不得落盘）。 */
+    suspend fun loginUser(name: String, password: String, base: String? = null): Pair<String, AsmrOneAuthResponse> = withContext(Dispatchers.IO) {
+        val target = base ?: resolveBase()
+        val body = json.encodeToString(
+            kotlinx.serialization.json.JsonObject.serializer(),
+            kotlinx.serialization.json.buildJsonObject {
+                put("name", kotlinx.serialization.json.JsonPrimitive(name))
+                put("password", kotlinx.serialization.json.JsonPrimitive(password))
+            },
+        ).toByteArray(Charsets.UTF_8)
+        val resp = transport.execute(
+            HttpRequest(
+                method = "POST",
+                url = target.trimEnd('/') + "/api/auth/me",
+                headers = mapOf("Content-Type" to "application/json", "Accept" to "application/json"),
+                body = body,
+            ),
+        )
+        if (resp.status !in 200..299) throw AsmrOneHttpException(resp.status, resp.text().take(120))
+        val parsed = json.decodeFromString(AsmrOneAuthResponse.serializer(), resp.text())
+        val token = parsed.token?.takeIf { it.isNotBlank() } ?: throw IOException("登录响应里没有 token")
+        activeBase = target
+        token to parsed
+    }
+
+    suspend fun worksPage(
+        page: Int = 1,
+        pageSize: Int = 20,
+        order: String = "dl_count",
+        sort: String = "desc",
+        subtitle: Int = 0,
+        base: String? = null,
+    ): AsmrOneSearchResponse {
+        val target = base ?: resolveBase()
+        val resp = request(
+            target,
+            "/api/works?page=$page&pageSize=$pageSize&order=$order&sort=$sort&subtitle=$subtitle",
+        )
+        if (resp.status !in 200..299) throw AsmrOneHttpException(resp.status, resp.text().take(120))
+        return json.decodeFromString(AsmrOneSearchResponse.serializer(), resp.text())
+    }
+
+    suspend fun searchPaged(
+        keyword: String,
+        page: Int = 1,
+        pageSize: Int = 20,
+        order: String = "dl_count",
+        sort: String = "desc",
+        subtitle: Int = 0,
+        base: String? = null,
+    ): AsmrOneSearchResponse {
+        val target = base ?: resolveBase()
+        val kw = URLEncoder.encode(keyword.trim(), Charsets.UTF_8.name()).replace("+", "%20")
+        val resp = request(
+            target,
+            "/api/search/$kw?order=$order&sort=$sort&page=$page&pageSize=$pageSize&subtitle=$subtitle",
+        )
+        if (resp.status !in 200..299) throw AsmrOneHttpException(resp.status, resp.text().take(120))
+        return json.decodeFromString(AsmrOneSearchResponse.serializer(), resp.text())
+    }
+
+    suspend fun playlists(token: String): List<com.kiite.player.core.AsmrPlaylist> {
+        val resp = request(resolveBase(), "/api/playlist/get-playlists?page=1&pageSize=96&filterBy=all", token = token)
+        if (resp.status !in 200..299) throw AsmrOneHttpException(resp.status, resp.text().take(120))
+        return json.decodeFromString(com.kiite.player.core.AsmrPlaylistListResponse.serializer(), resp.text()).playlists
+    }
+
+    suspend fun playlistWorks(token: String, playlistId: String, page: Int = 1, pageSize: Int = 50): AsmrOneSearchResponse {
+        val pid = URLEncoder.encode(playlistId, Charsets.UTF_8.name())
+        val resp = request(resolveBase(), "/api/playlist/get-playlist-works?id=$pid&page=$page&pageSize=$pageSize", token = token)
+        if (resp.status !in 200..299) throw AsmrOneHttpException(resp.status, resp.text().take(120))
+        return json.decodeFromString(AsmrOneSearchResponse.serializer(), resp.text())
+    }
+
+    suspend fun workExistStatus(token: String, workId: Long): List<com.kiite.player.core.AsmrPlaylist> {
+        val resp = request(resolveBase(), "/api/playlist/get-work-exist-status-in-my-playlists?workID=$workId", token = token)
+        if (resp.status !in 200..299) throw AsmrOneHttpException(resp.status, resp.text().take(120))
+        return json.decodeFromString(
+            kotlinx.serialization.builtins.ListSerializer(com.kiite.player.core.AsmrPlaylist.serializer()),
+            resp.text(),
+        )
+    }
+
+    suspend fun reviews(token: String, filter: String? = null, page: Int = 1, pageSize: Int = 20): AsmrOneSearchResponse {
+        val f = if (filter.isNullOrBlank()) "" else "&filter=$filter"
+        val resp = request(resolveBase(), "/api/review?page=$page&pageSize=$pageSize&order=updated_at&sort=desc$f", token = token)
+        if (resp.status !in 200..299) throw AsmrOneHttpException(resp.status, resp.text().take(120))
+        return json.decodeFromString(AsmrOneSearchResponse.serializer(), resp.text())
+    }
+
+    /** 打星：只提交 rating 单字段（不触碰 review_text）；null 表示清除评分。 */
+    suspend fun putReviewRating(token: String, workId: Long, rating: Int?) {
+        val body = json.encodeToString(
+            kotlinx.serialization.json.JsonObject.serializer(),
+            kotlinx.serialization.json.buildJsonObject {
+                put("work_id", kotlinx.serialization.json.JsonPrimitive(workId))
+                put(
+                    "rating",
+                    rating?.let { kotlinx.serialization.json.JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull,
+                )
+            },
+        ).toByteArray(Charsets.UTF_8)
+        val resp = request(
+            resolveBase(),
+            "/api/review?starOnly=true&progressOnly=false",
+            method = "PUT",
+            token = token,
+            headers = mapOf("Content-Type" to "application/json"),
+            body = body,
+        )
+        if (resp.status !in 200..299) throw AsmrOneHttpException(resp.status, resp.text().take(120))
+    }
+
+    /** 收听标记：只提交 progress 单字段；null 表示清除标记。 */
+    suspend fun putReviewProgress(token: String, workId: Long, progress: com.kiite.player.core.AsmrProgress?) {
+        val body = json.encodeToString(
+            kotlinx.serialization.json.JsonObject.serializer(),
+            kotlinx.serialization.json.buildJsonObject {
+                put("work_id", kotlinx.serialization.json.JsonPrimitive(workId))
+                put(
+                    "progress",
+                    progress?.let { kotlinx.serialization.json.JsonPrimitive(it.apiValue) } ?: kotlinx.serialization.json.JsonNull,
+                )
+            },
+        ).toByteArray(Charsets.UTF_8)
+        val resp = request(
+            resolveBase(),
+            "/api/review?starOnly=false&progressOnly=true",
+            method = "PUT",
+            token = token,
+            headers = mapOf("Content-Type" to "application/json"),
+            body = body,
+        )
+        if (resp.status !in 200..299) throw AsmrOneHttpException(resp.status, resp.text().take(120))
+    }
+
+    /** 加入歌单：works 必须是 RJ 字符串数组。 */
+    suspend fun addToPlaylist(token: String, playlistId: String, workCodes: List<String>) {
+        val body = json.encodeToString(
+            kotlinx.serialization.json.JsonObject.serializer(),
+            kotlinx.serialization.json.buildJsonObject {
+                put("id", kotlinx.serialization.json.JsonPrimitive(playlistId))
+                put(
+                    "works",
+                    kotlinx.serialization.json.JsonArray(workCodes.map { kotlinx.serialization.json.JsonPrimitive(it) }),
+                )
+            },
+        ).toByteArray(Charsets.UTF_8)
+        val resp = request(
+            resolveBase(),
+            "/api/playlist/add-works-to-playlist",
+            method = "POST",
+            token = token,
+            headers = mapOf("Content-Type" to "application/json"),
+            body = body,
+        )
+        if (resp.status !in 200..299) throw AsmrOneHttpException(resp.status, resp.text().take(120))
+    }
+
+    /** 从歌单移除：works 必须是数字 workId 数组（与加入接口类型不同）。 */
+    suspend fun removeFromPlaylist(token: String, playlistId: String, workIds: List<Long>) {
+        val body = json.encodeToString(
+            kotlinx.serialization.json.JsonObject.serializer(),
+            kotlinx.serialization.json.buildJsonObject {
+                put("id", kotlinx.serialization.json.JsonPrimitive(playlistId))
+                put(
+                    "works",
+                    kotlinx.serialization.json.JsonArray(workIds.map { kotlinx.serialization.json.JsonPrimitive(it) }),
+                )
+            },
+        ).toByteArray(Charsets.UTF_8)
+        val resp = request(
+            resolveBase(),
+            "/api/playlist/remove-works-from-playlist",
+            method = "POST",
+            token = token,
+            headers = mapOf("Content-Type" to "application/json"),
+            body = body,
+        )
+        if (resp.status !in 200..299) throw AsmrOneHttpException(resp.status, resp.text().take(120))
+    }
+
     companion object {
         val DEFAULT_BASES = listOf(
             "https://api.asmr.one",

@@ -209,3 +209,77 @@ class AsmrOneAccountStoreTest {
         assertNull(store.load())
     }
 }
+
+class AsmrOneAccountApiTest {
+
+    @Test
+    fun `playlist add uses string codes and remove uses numeric ids`() = runBlocking {
+        val srv = TestHttpServer { req ->
+            if (req.path.startsWith("/api/playlist/get-work-exist-status-in-my-playlists")) TestResponse(200, "[]")
+            else TestResponse(200, "{}")
+        }
+        try {
+            val api = AsmrOneApi(bases = listOf(srv.base))
+            api.addToPlaylist("tok", "pl1", listOf("RJ123456"))
+            api.removeFromPlaylist("tok", "pl1", listOf(123456L))
+            api.workExistStatus("tok", 123L)
+            val add = srv.requests.first { it.path == "/api/playlist/add-works-to-playlist" }
+            assertTrue(add.body.contains("\"works\":[\"RJ123456\"]"))
+            assertTrue(add.headers["authorization"] == "Bearer tok")
+            val remove = srv.requests.first { it.path == "/api/playlist/remove-works-from-playlist" }
+            assertTrue(remove.body.contains("\"works\":[123456]"))
+            val exist = srv.requests.first { it.path.startsWith("/api/playlist/get-work-exist-status-in-my-playlists") }
+            assertTrue(exist.path.contains("workID=123"))
+            assertFalse(exist.path.contains("workId="))
+        } finally {
+            srv.close()
+        }
+    }
+
+    @Test
+    fun `review single field put sends only field and supports null`() = runBlocking {
+        val srv = TestHttpServer { TestResponse(200, "{}") }
+        try {
+            val api = AsmrOneApi(bases = listOf(srv.base))
+            api.putReviewRating("tok", 321L, 4)
+            api.putReviewRating("tok", 321L, null)
+            api.putReviewProgress("tok", 321L, com.kiite.player.core.AsmrProgress.MARKED)
+            api.putReviewProgress("tok", 321L, null)
+            val ratings = srv.requests.filter { it.path.startsWith("/api/review?starOnly=true") }
+            assertEquals(2, ratings.size)
+            assertTrue(ratings[0].method == "PUT")
+            assertTrue(ratings[0].body.contains("\"work_id\":321"))
+            assertTrue(ratings[0].body.contains("\"rating\":4"))
+            assertFalse(ratings[0].body.contains("review_text"))
+            assertTrue(ratings[1].body.contains("\"rating\":null"))
+            val progresses = srv.requests.filter { it.path.startsWith("/api/review?starOnly=false") }
+            assertEquals(2, progresses.size)
+            assertTrue(progresses[0].path.contains("progressOnly=true"))
+            assertTrue(progresses[0].body.contains("\"progress\":\"marked\""))
+            assertTrue(progresses[1].body.contains("\"progress\":null"))
+            assertFalse(progresses[0].body.contains("rating"))
+        } finally {
+            srv.close()
+        }
+    }
+
+    @Test
+    fun `loginUser posts credentials and returns token user`() = runBlocking {
+        val srv = TestHttpServer { req ->
+            if (req.path == "/api/health") TestResponse(200, "OK")
+            else TestResponse(200, """{"token":"user-token","user":{"id":7,"name":"alice","loggedIn":true}}""")
+        }
+        try {
+            val api = AsmrOneApi(bases = listOf(srv.base))
+            val (token, auth) = api.loginUser("alice", "secret", srv.base)
+            assertEquals("user-token", token)
+            assertEquals("alice", auth.user?.name)
+            assertEquals(7, auth.user?.id)
+            val login = srv.requests.first { it.path == "/api/auth/me" }
+            assertTrue(login.body.contains("\"name\":\"alice\""))
+            assertFalse(login.body.contains("Authorization"))
+        } finally {
+            srv.close()
+        }
+    }
+}

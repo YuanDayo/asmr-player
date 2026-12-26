@@ -110,6 +110,7 @@ object AppDataAssets {
         Spec("dlsite-title-links.json", "DLsite 标题识别映射"),
         Spec("downloaded-codes.txt", "已下载编号"),
         Spec("download_tasks.json", "下载任务"),
+        Spec("cloud-local-favorites.json", "本机云端收藏"),
     )
 
     private val labels = FILES.associate { it.name to it.label }

@@ -2,12 +2,15 @@ package com.kiite.player.core
 
 import java.net.URLDecoder
 import java.net.URLEncoder
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /** 云端作品来源；LOCAL 仅用于统一 UI 模型，不参与远端 key 编解码。 */
+@Serializable
 enum class CloudSource { LOCAL, ASMR_ONE, DLSITE }
 
 /** asmr.one / Kikoeru 收听标记的 API 取值。 */
+@Serializable
 enum class AsmrProgress(val apiValue: String) {
     MARKED("marked"),
     LISTENING("listening"),
@@ -17,7 +20,31 @@ enum class AsmrProgress(val apiValue: String) {
 }
 
 /** 远端曲目在播放时需要的凭证类型；URL / token 本身不进入 MediaItem 或持久化队列。 */
+@Serializable
 enum class CredentialKind { ANONYMOUS, ASMR_GUEST_JWT, ASMR_USER_JWT, DLSITE_SIGNED_URL }
+
+@Serializable
+data class AsmrPlaylist(
+    val id: String = "",
+    val name: String = "",
+    @SerialName("works_count") val worksCount: Int = 0,
+    val description: String? = null,
+    val privacy: Int? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+) {
+    /** 系统歌单内部枚举映射给用户看的名称。 */
+    val displayName: String
+        get() = when (name) {
+            "__SYS_PLAYLIST_LIKED" -> "喜欢"
+            "__SYS_PLAYLIST_MARKED" -> "想听"
+            "__SYS_PLAYLIST_LISTENING" -> "在听"
+            "__SYS_PLAYLIST_LISTENED" -> "听过"
+            "__SYS_PLAYLIST_REPLAY" -> "重听"
+            "__SYS_PLAYLIST_POSTPONED" -> "搁置"
+            else -> name
+        }
+}
 
 @Serializable
 data class RemoteSubtitleRef(

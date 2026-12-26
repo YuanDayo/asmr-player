@@ -21,17 +21,45 @@ import com.kiite.player.core.RemoteSubtitleRef
 import com.kiite.player.core.asmrOneLooksR18
 import com.kiite.player.data.AsmrGuestTokenProvider
 import com.kiite.player.data.AsmrOneApi
+import com.kiite.player.data.DlsiteClient
+import com.kiite.player.data.DlsiteListKind
 import com.kiite.player.data.DlsitePlayClient
+import com.kiite.player.data.DlsiteStoreClient
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
+private const val PAGE_SIZE = 20
 private const val DLSITE_SUBTITLE_TAG = "dlsite:"
+
+data class CloudHomeFeedState(
+    val loading: Boolean = false,
+    val asmr: List<CloudWork> = emptyList(),
+    val dlsite: List<CloudWork> = emptyList(),
+    val error: String? = null,
+    /** 刷新失败但保留了上次数据（界面标「缓存数据」）。 */
+    val stale: Boolean = false,
+)
+
+data class CloudExploreState(
+    val source: CloudSource = CloudSource.ASMR_ONE,
+    val query: String = "",
+    val sort: String = "dl_count",
+    val subtitleOnly: Boolean = false,
+    val loading: Boolean = false,
+    val items: List<CloudWork> = emptyList(),
+    val rawPage: Int = 0,
+    val hasMore: Boolean = false,
+    val error: String? = null,
+    val generation: Int = 0,
+)
 
 data class CloudDetailState(
     val source: CloudSource? = null,
@@ -66,10 +94,197 @@ class CloudCatalogController(
     private val scope: CoroutineScope,
     private val dlsiteFetcher: suspend (String) -> DlsiteWork? = { null },
     private val dlsitePlay: DlsitePlayClient? = null,
+    private val dlsiteStore: DlsiteStoreClient? = null,
+    private val hideR18: () -> Boolean = { false },
 ) {
     private val _detail = MutableStateFlow(CloudDetailState())
     val detail: StateFlow<CloudDetailState> = _detail.asStateFlow()
     private var job: Job? = null
+
+    private val _homeFeed = MutableStateFlow(CloudHomeFeedState())
+    val homeFeed: StateFlow<CloudHomeFeedState> = _homeFeed.asStateFlow()
+    private var feedJob: Job? = null
+
+    private val _explore = MutableStateFlow(CloudExploreState())
+    val explore: StateFlow<CloudExploreState> = _explore.asStateFlow()
+    private var exploreJob: Job? = null
+    private var exploreGeneration = 0
+
+    fun loadHomeFeed() {
+        feedJob?.cancel()
+        val prev = _homeFeed.value
+        _homeFeed.value = prev.copy(loading = true, error = null)
+        feedJob = scope.launch {
+            var asmr = prev.asmr
+            var dlsite = prev.dlsite
+            var asmrErr: String? = null
+            var dlsiteErr: String? = null
+            try {
+                val list = fetchAsmrFiltered(keyword = null, order = "dl_count", startPage = 1, target = 12)
+                asmr = list
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                asmrErr = readable(e)
+            }
+            try {
+                val store = dlsiteStore ?: throw IOException("商店客户端未初始化")
+                dlsite = store.fetchList(DlsiteListKind.RANKING, 12)
+                if (hideR18()) dlsite = dlsite.filter { !it.isR18 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                dlsiteErr = readable(e)
+            }
+            val bothFailed = asmrErr != null && dlsiteErr != null
+            _homeFeed.value = CloudHomeFeedState(
+                loading = false,
+                asmr = asmr,
+                dlsite = dlsite,
+                error = if (bothFailed) "云端内容加载失败：" + (asmrErr ?: dlsiteErr) else null,
+                stale = (asmrErr != null && prev.asmr.isNotEmpty()) || (dlsiteErr != null && prev.dlsite.isNotEmpty()),
+            )
+        }
+    }
+
+    fun openExplore(source: CloudSource, query: String = "", sort: String = "", subtitleOnly: Boolean = false) {
+        val initialSort = sort.ifBlank { if (source == CloudSource.DLSITE) "new" else "dl_count" }
+        exploreJob?.cancel()
+        val gen = ++exploreGeneration
+        _explore.value = CloudExploreState(
+            source = source,
+            query = query,
+            sort = initialSort,
+            subtitleOnly = subtitleOnly,
+            loading = true,
+            generation = gen,
+        )
+        exploreJob = scope.launch {
+            try {
+                val items = fetchExplorePage(gen, source, query, initialSort, subtitleOnly, 1)
+                if (gen != exploreGeneration) return@launch
+                val st = _explore.value
+                val filtered = filterR18(items)
+                val exhausted = source == CloudSource.DLSITE || items.isEmpty() || items.size < PAGE_SIZE
+                _explore.value = st.copy(
+                    loading = false,
+                    items = filtered,
+                    rawPage = 1,
+                    hasMore = !exhausted,
+                    error = if (filtered.isEmpty()) "没有找到云端作品" else null,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (gen == exploreGeneration) {
+                    _explore.value = _explore.value.copy(loading = false, error = "加载失败：" + readable(e), hasMore = false)
+                }
+            }
+        }
+    }
+
+    fun loadMoreExplore() {
+        val st = _explore.value
+        if (st.loading || !st.hasMore) return
+        val gen = exploreGeneration
+        _explore.value = st.copy(loading = true, error = null)
+        exploreJob = scope.launch {
+            try {
+                val items = fetchExplorePage(gen, st.source, st.query, st.sort, st.subtitleOnly, st.rawPage + 1)
+                if (gen != exploreGeneration) return@launch
+                val merged = (st.items + filterR18(items)).distinctBy { it.key }
+                _explore.value = _explore.value.copy(
+                    loading = false,
+                    items = merged,
+                    rawPage = st.rawPage + 1,
+                    hasMore = items.isNotEmpty() && items.size >= PAGE_SIZE && st.source != CloudSource.DLSITE,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (gen == exploreGeneration) {
+                    _explore.value = _explore.value.copy(loading = false, error = "加载更多失败：" + readable(e))
+                }
+            }
+        }
+    }
+
+    private fun filterR18(list: List<CloudWork>): List<CloudWork> =
+        if (hideR18()) list.filter { !it.isR18 && !asmrOneLooksR18(it.ageCategory) } else list
+
+    private suspend fun fetchAsmrFiltered(keyword: String?, order: String, startPage: Int, target: Int): List<CloudWork> {
+        val out = ArrayList<CloudWork>()
+        var page = startPage
+        var tries = 0
+        while (out.size < target && tries < 3) {
+            tries++
+            val resp = if (keyword.isNullOrBlank()) {
+                api.worksPage(page = page, pageSize = PAGE_SIZE, order = order, sort = "desc", subtitle = 0)
+            } else {
+                api.searchPaged(keyword = keyword, page = page, pageSize = PAGE_SIZE, order = order, sort = "desc")
+            }
+            val mapped = filterR18(resp.works.map { it.toCloudWork() })
+            out.addAll(mapped.filter { w -> out.none { it.key == w.key } })
+            val total = resp.pagination?.totalCount ?: 0
+            if (resp.works.isEmpty() || (total > 0 && page * PAGE_SIZE >= total)) break
+            page++
+        }
+        return out
+    }
+
+    private suspend fun fetchExplorePage(
+        gen: Int,
+        source: CloudSource,
+        query: String,
+        sort: String,
+        subtitleOnly: Boolean,
+        page: Int,
+    ): List<CloudWork> {
+        return if (source == CloudSource.ASMR_ONE) {
+            val order = when (sort) {
+                "new" -> "create_date"
+                "rating" -> "rate_average_2dp"
+                "release" -> "release"
+                "review" -> "review_count"
+                "random" -> "random"
+                else -> "dl_count"
+            }
+            val resp = if (query.isBlank()) {
+                api.worksPage(
+                    page = page,
+                    pageSize = PAGE_SIZE,
+                    order = order,
+                    sort = if (order == "random") "desc" else "desc",
+                    subtitle = if (subtitleOnly) 1 else 0,
+                )
+            } else {
+                api.searchPaged(
+                    keyword = query,
+                    page = page,
+                    pageSize = PAGE_SIZE,
+                    order = order,
+                    sort = "desc",
+                    subtitle = if (subtitleOnly) 1 else 0,
+                )
+            }
+            resp.works.map { it.toCloudWork() }
+        } else {
+            if (page > 1) return emptyList()
+            val store = dlsiteStore ?: throw IOException("商店客户端未初始化")
+            if (query.isNotBlank()) {
+                val hits = withContext(Dispatchers.IO) { DlsiteClient.search(query).getOrThrow() }
+                val codes = hits.map { it.code }
+                withContext(Dispatchers.IO) { store.fetchByCodes(codes) }
+            } else {
+                val kind = when (sort) {
+                    "ranking" -> DlsiteListKind.RANKING
+                    "discount" -> DlsiteListKind.DISCOUNT
+                    else -> DlsiteListKind.NEW
+                }
+                withContext(Dispatchers.IO) { store.fetchList(kind, PAGE_SIZE) }
+            }
+        }
+    }
 
     fun loadAsmr(workId: Long, lowQuality: Boolean = false) {
         job?.cancel()

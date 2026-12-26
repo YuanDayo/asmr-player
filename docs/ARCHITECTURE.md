@@ -110,3 +110,12 @@ DLsite 菜单的「在线播放」统一路由到云端详情页。
 - 跑：`./gradlew :app:testDebugUnitTest`。测试分层、性能基线与设备验收脚本见 `docs/TESTING.md`、`docs/performance-report.md`、`docs/regression-checklist.md`。
 - **没有** instrumentation 测试；UI 行为靠 `scripts/ui_verify.sh`（含 `acceptance` 主链路模式）在真机/模拟器验证。
 - `MainViewModel`（约 3300 行）仍是唯一 ViewModel；批次 8 评估后只抽出了页面内的纯格式化/展示函数（`core/TimeFormat`、`core/ProjectTexts`），未做风险高的大拆分，后续功能建议继续把纯规则下沉到 `core/` 并用单测钉住。
+
+**云端发现与统一收藏（阶段 4）**：首页新增「云端发现」楼层（`CloudDiscoverSection`，asmr.one 热门 +
+DLsite 排行，断网只影响本楼层并保留缓存提示），「更多」进入全屏 `CloudExploreScreen`（双来源、搜索、排序、
+分页、hideR18 过滤与补拉）；「收藏」进入 `CloudFavoritesScreen`（全部 / 本机收藏 / asmr.one / DLsite 只读）。
+`CloudFavoritesController` 管理 asmr.one 正式账号（`AsmrOneAccountStore` 加密 token；喜欢 / 歌单 / 标记 /
+评分单字段 PUT，歌单加入传 RJ 字符串数组、移除传数字数组，乐观更新失败回滚；退出登录清空本账号视图）与
+DLsite 收藏夹只读缓存（`DlsiteWishlistClient`，解析失败保留旧缓存；`cloud-favorites-cache.json` 不进备份）。
+`DlsiteStoreClient` 负责新作 / 排行 / 折扣页解析与 `product/info/ajax` 每批 ≤50 的元数据补全。
+备份白名单仅新增 `cloud-local-favorites.json`。
