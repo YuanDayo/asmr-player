@@ -126,6 +126,7 @@ data class DlsitePlayFile(
     val size: String? = null,
     val audio: DlsiteAudioWrap? = null,
     val text: DlsiteTextWrap? = null,
+    val vtt: DlsiteVttWrap? = null,
 )
 
 @Serializable
@@ -149,6 +150,15 @@ data class DlsiteOptimizedText(
     val encoding: String? = null,
     val length: Long? = null,
     val size: String? = null,
+)
+
+@Serializable
+data class DlsiteVttWrap(val optimized: DlsiteOptimizedVtt? = null)
+
+@Serializable
+data class DlsiteOptimizedVtt(
+    val name: String = "",
+    val length: Long? = null,
 )
 
 /** DLsite Play 文件树里的一个可播放音频（tree 路径 ↔ playfile.optimized）。 */
@@ -205,17 +215,32 @@ object DlsitePlayTree {
                     "folder" -> walk(node.children, path)
                     "file" -> {
                         val hashname = node.hashname ?: continue
-                        val optimized = zip.playfile[hashname]?.text?.optimized ?: continue
-                        if (optimized.name.isBlank()) continue
-                        out.add(
-                            DlsitePlayTextEntry(
-                                relativePath = path,
-                                hashname = hashname,
-                                optimizedName = optimized.name,
-                                encoding = optimized.encoding,
-                                length = optimized.length,
-                            ),
-                        )
+                        val record = zip.playfile[hashname] ?: continue
+                        val textOptimized = record.text?.optimized
+                        val vttOptimized = record.vtt?.optimized
+                        if (textOptimized != null && textOptimized.name.isNotBlank()) {
+                            out.add(
+                                DlsitePlayTextEntry(
+                                    relativePath = path,
+                                    hashname = hashname,
+                                    optimizedName = textOptimized.name,
+                                    encoding = textOptimized.encoding,
+                                    length = textOptimized.length,
+                                    isWebvttJson = false,
+                                ),
+                            )
+                        } else if (vttOptimized != null && vttOptimized.name.isNotBlank()) {
+                            out.add(
+                                DlsitePlayTextEntry(
+                                    relativePath = path,
+                                    hashname = hashname,
+                                    optimizedName = vttOptimized.name,
+                                    encoding = "UTF-8",
+                                    length = vttOptimized.length,
+                                    isWebvttJson = vttOptimized.name.endsWith(".json", ignoreCase = true),
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -252,59 +277,73 @@ data class DlsitePlayTextEntry(
     val optimizedName: String,
     val encoding: String?,
     val length: Long?,
+    /** `.vtt` 文件在 Play 清单里以 `vtt.optimized` 提供、内容是 `.json` 包装的 WebVTT。 */
+    val isWebvttJson: Boolean = false,
 )
 
 /**
  * DLsite Play 字幕 `.json` → 标准 WebVTT。
  *
- * 阶段 0 实测的两个已购音声都不含字幕文件，这里按常见的 `body/cues` 数组与
- * `startTime/endTime`（毫秒）字段做了容错实现；拿到真实字幕样本后需补充 fixture 再收敛。
+ * 真实结构（`playfile.<hash>.type=vtt` → `optimized/<hash>.json`）：
+ * `{"webvtt":[{"start_time":"00:00:01.200","end_time":"00:00:03.400","subtitles":["一行目"]}]}`。
+ * 标签（如 `<v 青葉>`）在转成 VTT 文本时去掉；无效/缺开始时间的 cue 跳过；按开始时间排序。
  */
 object DlsiteSubtitleVtt {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val CLOCK = Regex("(?:(\\d{1,3}):)?(\\d{1,2}):(\\d{1,2})[.,](\\d{1,3})")
+    private val TAG = Regex("<[^>]{0,200}>")
 
     fun fromJson(raw: String): String {
         val root = json.parseToJsonElement(raw)
         val cuesElement: JsonElement? = when (root) {
             is JsonArray -> root
-            is JsonObject -> listOf("body", "cues", "subtitles", "captions", "lines")
+            is JsonObject -> listOf("webvtt", "body", "cues", "subtitles", "captions", "lines")
                 .firstNotNullOfOrNull { root[it] as? JsonArray }
             else -> null
         }
         val cues: JsonArray = (cuesElement as? JsonArray)
             ?: throw DlsitePlayException("字幕 JSON 格式无法识别")
-        val sb = StringBuilder("WEBVTT\n\n")
-        var index = 0
+        data class Cue(val start: Long, val end: Long, val text: String)
+        val parsed = ArrayList<Cue>()
         for (cue in cues) {
             if (cue !is JsonObject) continue
-            val text = textOf(cue["text"] ?: cue["content"] ?: cue["caption"]) ?: continue
-            val start = timeOf(cue["startTime"] ?: cue["start"] ?: cue["from"])
-            val end = timeOf(cue["endTime"] ?: cue["end"] ?: cue["to"])
-            if (start == null || end == null || end <= start) continue
-            index++
-            sb.append(index).append('\n')
-            sb.append(vttTime(start)).append(" --> ").append(vttTime(end)).append('\n')
-            sb.append(text.replace("\r", "").trim()).append("\n\n")
+            val start = timeOf(cue["start_time"] ?: cue["startTime"] ?: cue["start"] ?: cue["from"]) ?: continue
+            val rawEnd = timeOf(cue["end_time"] ?: cue["endTime"] ?: cue["end"] ?: cue["to"])
+            val end = if (rawEnd == null || rawEnd <= start) start + 5_000L else rawEnd
+            val text = subtitleText(cue["subtitles"] ?: cue["text"] ?: cue["content"] ?: cue["caption"])
+                ?.replace(TAG, "")
+                ?.replace(Regex("\\s+"), " ")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: continue
+            parsed.add(Cue(start, end, text))
+        }
+        parsed.sortBy { it.start }
+        val sb = StringBuilder("WEBVTT\n\n")
+        parsed.forEachIndexed { index, cue ->
+            sb.append(index + 1).append('\n')
+            sb.append(vttTime(cue.start)).append(" --> ").append(vttTime(cue.end)).append('\n')
+            sb.append(cue.text).append("\n\n")
         }
         return sb.toString()
     }
 
-    private fun textOf(element: JsonElement?): String? = when (element) {
+    private fun subtitleText(element: JsonElement?): String? = when (element) {
         is JsonPrimitive -> element.contentOrNull
-        is JsonArray -> element.mapNotNull { textOf(it) }.joinToString("\n").takeIf { it.isNotBlank() }
+        is JsonArray -> element.mapNotNull { subtitleText(it) }.joinToString(" ").takeIf { it.isNotBlank() }
         else -> null
     }
 
     private fun timeOf(element: JsonElement?): Long? {
         val primitive = element as? JsonPrimitive ?: return null
-        if (primitive.isString && primitive.contentOrNull?.contains(':') == true) {
-            val parts = primitive.contentOrNull.orEmpty().split(':')
-            if (parts.size == 3) {
-                val h = parts[0].toLongOrNull() ?: return null
-                val m = parts[1].toLongOrNull() ?: return null
-                val s = parts[2].replace(',', '.').toDoubleOrNull() ?: return null
-                return ((h * 3600 + m * 60) * 1000 + (s * 1000).toLong())
-            }
+        val content = primitive.contentOrNull?.trim() ?: return null
+        if (primitive.isString) {
+            val match = CLOCK.matchEntire(content) ?: return null
+            val hours = match.groupValues[1].toLongOrNull() ?: 0L
+            val minutes = match.groupValues[2].toLongOrNull() ?: return null
+            val seconds = match.groupValues[3].toLongOrNull() ?: return null
+            val fraction = match.groupValues[4].padEnd(3, '0').take(3).toLongOrNull() ?: 0L
+            return ((hours * 60 + minutes) * 60 + seconds) * 1000 + fraction
         }
         return primitive.longOrNull
     }

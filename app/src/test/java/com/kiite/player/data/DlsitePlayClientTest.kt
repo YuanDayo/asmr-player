@@ -285,11 +285,26 @@ class DlsitePlayParserTest {
 
     @Test
     fun `webvtt conversion produces parseable cues`() {
-        val raw = """{"body":[{"startTime":0,"endTime":1500,"text":"こんにちは"},{"startTime":2000,"endTime":3500,"text":["一行目","二行目"]}]}"""
+        val raw = """{"webvtt":[{"start_time":"00:00:04.500","end_time":"00:00:06.000","subtitles":["<v 青葉>二行目","つづき"]},{"start_time":"00:00:01.200","end_time":"00:00:03.400","subtitles":["一行目"]},{"start_time":"bad","subtitles":["lost"]},"junk"]}"""
         val vtt = DlsiteSubtitleVtt.fromJson(raw)
         assertTrue(vtt.startsWith("WEBVTT"))
-        assertTrue(vtt.contains("00:00:00.000 --> 00:00:01.500"))
-        assertTrue(vtt.contains("00:00:02.000 --> 00:00:03.500"))
-        assertTrue(vtt.contains("一行目\n二行目"))
+        assertTrue(vtt.contains("00:00:01.200 --> 00:00:03.400\n一行目"))
+        assertTrue(vtt.contains("00:00:04.500 --> 00:00:06.000\n二行目 つづき"))
+        assertFalse(vtt.contains("<v"))
+        assertFalse(vtt.contains("lost"))
+        assertTrue(vtt.indexOf("00:00:01.200") < vtt.indexOf("00:00:04.500"))
+    }
+
+    @Test
+    fun `tree includes vtt entries as subtitle json`() {
+        val zip = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; isLenient = true }.decodeFromString(
+            com.kiite.player.core.DlsiteZipTree.serializer(),
+            """{"workno":"RJ01000001","revision":"r2","tree":[{"type":"folder","name":"RJ01000001","children":[{"type":"folder","name":"本編","children":[{"type":"file","name":"01_雨.wav","hashname":"aaa.wav"},{"type":"file","name":"01_雨.wav.vtt","hashname":"bbb.vtt"}]}]}],"playfile":{"aaa.wav":{"type":"audio","length":10,"audio":{"optimized":{"name":"aaa.mp3","duration":1.0,"length":10}}},"bbb.vtt":{"type":"vtt","length":20,"vtt":{"optimized":{"name":"bbb.json","length":20}}}}}""",
+        )
+        val texts = com.kiite.player.core.DlsitePlayTree.textEntries(zip)
+        assertEquals(1, texts.size)
+        assertEquals("RJ01000001/本編/01_雨.wav.vtt", texts.single().relativePath)
+        assertEquals("bbb.json", texts.single().optimizedName)
+        assertTrue(texts.single().isWebvttJson)
     }
 }

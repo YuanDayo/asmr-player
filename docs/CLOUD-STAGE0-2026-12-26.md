@@ -130,7 +130,7 @@
 
 - 音频播放实测：从签名接口拿到的 `url` + `optimized/{name}?v={revision}&params`，在**不带任何 Cookie** 的情况下 `Range: bytes=0-1023` 返回 **206**，`content-range: bytes 0-1023/2168968`，`content-type: audio/mpeg`；不带签名的同一路径返回 403。
 - 这证实「媒体请求零 Cookie、只带签名」可行，签名可在服务端/客户端直接拼在 URL 上。
-- **字幕样本缺口**：两个已购音声的 playfile 中只有普通文本（readme、说明、设定 txt），没有 `.lrc/.vtt/.srt/.json` 等字幕文件（`LRC字幕文件/` 目录里只有 `LRC文件使用说明.txt`）；`.json` WebVTT 结构和 `type` 字段名未能实测，需后续有字幕作品再补 fixture。
+- **字幕样本缺口与阶段 1 补充**：两个已购音声的 playfile 中只有普通文本（readme、说明、设定 txt），没有 `.lrc/.vtt/.srt/.json` 等字幕文件（`LRC字幕文件/` 目录里只有 `LRC文件使用说明.txt`）。阶段 1 通过第三方开源客户端（IwaraTool 测试 fixture）确认字幕结构：`playfile.<hash>.type="vtt"` → `vtt.optimized.name = "<hash>.json"`；`.json` 内容为 `{"webvtt":[{"start_time":"00:00:01.200","end_time":"00:00:03.400","subtitles":["一行目"]}]}`，`subtitles` 可为字符串或行数组、允许 `<v 青葉>` 标签。已固化 `fixtures/stage0/dlsite/play_subtitles_webvtt.json` 并用 `DlsiteSubtitleVtt.fromJson` 单测覆盖；待有字幕作品时再用真实响应复核。
 - `expires` 是带 `+09:00` 的 ISO 时间；实现时应按 `OffsetDateTime` 解析并做「至少提前 120 秒视为过期」。
 
 ---
@@ -189,7 +189,7 @@
 - asmr.one 写操作：喜欢（`__SYS_PLAYLIST_LIKED`）、歌单加入（RJ 字符串数组）与移除（数字数组）、收听标记、评分、`PUT` 单字段置 `null` 是否保留 `review_text`、整行 `DELETE /api/review` 的边界 —— 需测试账号或用户明确授权，本轮未对真实账号写入。
 - asmr.one `/api/recommender/item-neighbors` 为何返回空，待换接口参数/作品再确认。
 - DLsite 收藏页多文件夹、>100 条分页、多账号的收藏写入/取消接口与 CSRF；本轮账号只有 1 条收藏，未触发分页。
-- DLsite Play `sales` 的游标语义（>100 条账号）、代售/预告库存；CF challenge 路径；字幕（`.json` WebVTT）真实样本 —— 当前已购音声不含字幕文件。
+- DLsite Play `sales` 的游标语义（>100 条账号）、代售/预告库存；CF challenge 路径 —— 当前已购音声不含字幕文件；字幕 `.json` WebVTT 结构已在阶段 1 按第三方开源 fixture 确认并覆盖单测（见 §4.3 补充），仍待真实有字幕作品响应复核。
 - 真机应用内探针（阶段 1 前后的 debug 入口）：本机代理只在 PC 上，真机未联网探测。
 - 计划书中的 `item-neighbors`、公开试听等接口在实施前需按下文修订。
 
