@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
@@ -361,6 +363,28 @@ private fun SettingsHome(
                     title = group.label,
                     summary = group.summary,
                 ) { onOpenGroup(group) }
+            }
+        }
+
+        if (com.kiite.player.BuildConfig.DEBUG) {
+            Spacer(Modifier.height(Spacing.xl))
+            androidx.compose.material3.Text(
+                "云端播放调试（仅 debug）",
+                modifier = Modifier.padding(start = Spacing.lg, bottom = Spacing.xs),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            MiuixSettingsGroup {
+                MiuixSettingsRow(
+                    icon = Icons.Default.Cloud,
+                    title = "播放 asmr.one 测试作品",
+                    summary = "作品 243448 · guest 流 · 后台 / 通知栏控制",
+                ) { vm.debugPlayAsmr(243448L) }
+                MiuixDivider()
+                MiuixSettingsRow(
+                    icon = Icons.Default.CloudQueue,
+                    title = "播放 DLsite 已购音声",
+                    summary = "自动选第一部可播音声 · 优化版音质 · 需应用内登录 DLsite",
+                ) { vm.debugPlayDlsiteFirst() }
             }
         }
 

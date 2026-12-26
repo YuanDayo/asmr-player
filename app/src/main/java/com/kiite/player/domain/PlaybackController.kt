@@ -6,16 +6,27 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import com.kiite.player.core.CloudKeys
+import com.kiite.player.core.CloudQueuePolicy
+import com.kiite.player.core.CloudSource
+import com.kiite.player.core.CredentialKind
 import com.kiite.player.core.HistoryMath
 import com.kiite.player.core.ProjectEntry
 import com.kiite.player.core.ProjectGrouper
+import com.kiite.player.core.RemoteQueueEntry
+import com.kiite.player.core.RemoteQueueSnapshot
+import com.kiite.player.core.RemoteTrackDescriptor
 import com.kiite.player.core.ScanResult
 import com.kiite.player.core.TrackEntry
 import com.kiite.player.core.collectProjectImages
 import com.kiite.player.core.isVideoPath
 import com.kiite.player.core.stripFormatTokens
 import com.kiite.player.data.AppSettings
+import com.kiite.player.data.CloudQueueStore
 import com.kiite.player.data.ProgressStore
+import com.kiite.player.playback.RemotePlaybackErrors
+import com.kiite.player.playback.RemotePlaybackRuntime
+import com.kiite.player.playback.RemoteTrackRegistry
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,6 +67,9 @@ class PlaybackController(
     private val notify: (String) -> Unit,
     /** 可撤销操作（移出队列等）：交给 AppRoot 的 Snackbar 弹「撤销」。 */
     private val emitUndo: (UndoRequest) -> Unit = {},
+    /** 远端 / 混合队列快照（只存稳定 key 与展示元数据）；null 时退化为原本地队列行为。 */
+    private val cloudQueueStore: CloudQueueStore? = null,
+    private val remoteRegistry: RemoteTrackRegistry = RemotePlaybackRuntime.registry,
 ) {
     private var controller: MediaController? = null
 
@@ -64,6 +78,10 @@ class PlaybackController(
 
     private val _currentTrack = MutableStateFlow<TrackEntry?>(null)
     val currentTrack: StateFlow<TrackEntry?> = _currentTrack.asStateFlow()
+
+    /** 当前在播的远端曲目（本地曲目在播时为 null；UI 在阶段 2 接入）。 */
+    private val _currentRemote = MutableStateFlow<RemoteTrackDescriptor?>(null)
+    val currentRemote: StateFlow<RemoteTrackDescriptor?> = _currentRemote.asStateFlow()
 
     /** 当前实际在播的文件（同名多格式时用来标出选中的那个）。 */
     private val _activePath = MutableStateFlow<String?>(null)
@@ -179,9 +197,11 @@ class PlaybackController(
                 }
                 val id = mediaItem?.mediaId
                 val track = scan()?.tracks?.firstOrNull { it.path == id }
-                _activePath.value = id
+                val remote = if (track == null && id != null) remoteRegistry.find(id) else null
                 if (track != null) {
+                    _activePath.value = id
                     _currentTrack.value = track
+                    _currentRemote.value = null
                     onTrackChanged(track)
                     // 自动连播、手动切歌走 AUTO / SEEK，这两种才算「开始听新的一集」。
                     // PLAYLIST_CHANGED 是 setMediaItems 触发的（playTrack 自己已经记过账，
@@ -192,13 +212,22 @@ class PlaybackController(
                     ) {
                         historyStart(track, 0L)
                     }
+                } else if (remote != null) {
+                    _activePath.value = null
+                    _currentTrack.value = null
+                    _currentRemote.value = remote
+                } else if (id == null) {
+                    _activePath.value = null
                 }
                 updatePosition()
             }
 
             override fun onPlayerError(error: PlaybackException) {
                 com.kiite.player.data.AppLog.log("播放失败：" + error.errorCodeName + " · " + (error.message ?: ""))
-                notify("无法播放这首音频（文件可能已被移动、删除或损坏）")
+                val currentId = controller?.currentMediaItem?.mediaId.orEmpty()
+                val isRemote = _currentRemote.value != null || CloudKeys.isRemoteTrackKey(currentId)
+                val causeMessage = error.cause?.message ?: error.message
+                notify(RemotePlaybackErrors.message(isRemote, causeMessage))
             }
         })
         updatePosition()
@@ -244,6 +273,7 @@ class PlaybackController(
             c.prepare()
             c.play()
             _currentTrack.value = track
+            _currentRemote.value = null
             _activePath.value = track.path
             onTrackChanged(track)
             saveQueue()
@@ -263,6 +293,52 @@ class PlaybackController(
                     .build(),
             )
             .build()
+
+    /** 远端媒体项：mediaId = 稳定 key，URI 仅作 `kiite-remote://track/...` 占位，不带 token / 签名。 */
+    private fun toRemoteMediaItem(descriptor: RemoteTrackDescriptor): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            .setTitle(descriptor.title)
+            .apply {
+                descriptor.artist?.takeIf { it.isNotBlank() }?.let { setArtist(it); setAlbumTitle(it) }
+                descriptor.coverUrl?.takeIf { it.isNotBlank() }?.let { runCatching { setArtworkUri(Uri.parse(it)) } }
+            }
+            .build()
+        return MediaItem.Builder()
+            .setUri(CloudKeys.encodeRemoteUri(descriptor.stableKey))
+            .setMediaId(descriptor.stableKey)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    /**
+     * 播放远端队列（debug 入口与后续云端详情页共用）。
+     * 队列里允许混合本地曲目与远端曲目：mediaId 为本地路径时按本地文件，为远端 stableKey 时由解析器取流。
+     */
+    fun playRemote(
+        descriptors: List<RemoteTrackDescriptor>,
+        startIndex: Int = 0,
+        startAtMs: Long? = null,
+    ) {
+        if (descriptors.isEmpty()) {
+            notify("没有可播放的云端曲目")
+            return
+        }
+        scope.launch {
+            val c = controller ?: connect().also { attach(it) }
+            remoteRegistry.registerAll(descriptors)
+            val items = descriptors.map { toRemoteMediaItem(it) }
+            val index = startIndex.coerceIn(0, items.size - 1)
+            val key = descriptors[index].stableKey
+            val resumeAt = startAtMs ?: (progressOf(key).takeIf { it > 4_000 } ?: 0L)
+            c.setMediaItems(items, index, resumeAt)
+            c.setPlaybackSpeed(settings().playbackSpeed)
+            c.prepare()
+            c.play()
+            _currentTrack.value = null
+            _currentRemote.value = descriptors[index]
+            saveQueue()
+        }
+    }
 
     fun playPause() {
         val c = controller ?: return
@@ -297,6 +373,7 @@ class PlaybackController(
         // 已经停下来了，定时器没有意义；顺手把渐停压低的音量恢复回去
         com.kiite.player.playback.PlaybackService.clear()
         _currentTrack.value = null
+        _currentRemote.value = null
         updatePosition()
         onStopped()
     }
@@ -367,7 +444,8 @@ class PlaybackController(
      */
     private fun maybeSaveProgress() {
         val c = controller ?: return
-        val track = _currentTrack.value ?: return
+        val localTrack = _currentTrack.value
+        val key = localTrack?.path ?: _currentRemote.value?.stableKey ?: return
         if (c.mediaItemCount == 0) return
         val now = System.currentTimeMillis()
         if (lastProgressSave == 0L) lastProgressSave = now
@@ -383,18 +461,20 @@ class PlaybackController(
         val map = _progress.value
         val updated = when {
             // 播到片尾：清掉记录，下次从头开始
-            reachedEnd -> map - track.path
+            reachedEnd -> map - key
             // 还在开头：只有**正在播放**时才清。否则「启动恢复后暂停在 0」会把续播记录抹掉
-            pos < 3_000 -> if (c.isPlaying) map - track.path else map
-            else -> map + (track.path to pos)
+            pos < 3_000 -> if (c.isPlaying) map - key else map
+            else -> map + (key to pos)
         }
         if (updated != map) {
             _progress.value = updated
             progressStore.save(updated)
         }
 
-        if (c.isPlaying) historyListened(counted)
-        historySync(track, pos, dur, now, reachedEnd)
+        if (localTrack != null) {
+            if (c.isPlaying) historyListened(counted)
+            historySync(localTrack, pos, dur, now, reachedEnd)
+        }
     }
 
     // ---------- 曲目归属 / 展示 ----------
@@ -515,13 +595,52 @@ class PlaybackController(
         playTrack(track, list)
     }
 
-    /** 记下当前队列，下次启动恢复（媒体库被删掉的路径会自动跳过）。 */
+    /** 记下当前队列，下次启动恢复（媒体库被删掉的路径会自动跳过）。含云端条目的队列写独立快照。 */
     private fun saveQueue() {
         val c = controller ?: return
-        val paths = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
-        if (paths.isEmpty()) return
+        val items = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
+        val keys = items.map { it.mediaId }
+        if (keys.isEmpty()) return
+        if (CloudQueuePolicy.requiresCloudStore(keys)) {
+            val store = cloudQueueStore
+            if (store != null) {
+                val byKey = items.associateBy { it.mediaId }
+                val snapshot = CloudQueuePolicy.buildSnapshot(keys, c.currentMediaItemIndex) { key ->
+                    queueMetadata(key, byKey[key])
+                }
+                store.save(snapshot)
+                saveQueueSettings(emptyList(), null)
+                return
+            }
+        }
         val current = _currentTrack.value?.path
-        saveQueueSettings(paths, current)
+        cloudQueueStore?.clear()
+        saveQueueSettings(keys, current)
+    }
+
+    private fun queueMetadata(key: String, item: MediaItem?): RemoteQueueEntry {
+        if (CloudKeys.isRemoteTrackKey(key)) {
+            val d = remoteRegistry.find(key)
+            return RemoteQueueEntry(
+                key = key,
+                isRemote = true,
+                title = d?.title ?: item?.mediaMetadata?.title?.toString().orEmpty(),
+                artist = d?.artist ?: item?.mediaMetadata?.artist?.toString(),
+                coverUrl = d?.coverUrl,
+                workKey = d?.workKey,
+                durationHintMs = d?.durationHintMs,
+            )
+        }
+        val local = scan()?.tracks?.firstOrNull { it.path == key }
+        return RemoteQueueEntry(
+            key = key,
+            isRemote = false,
+            title = local?.baseName ?: item?.mediaMetadata?.title?.toString().orEmpty(),
+            artist = local?.folderName,
+            coverUrl = null,
+            workKey = null,
+            durationHintMs = local?.durationMs,
+        )
     }
 
     /** 启动时把上次的队列装回播放器（暂停状态，不自动播放）。 */
@@ -531,9 +650,57 @@ class PlaybackController(
         val s = scan() ?: return
         queueRestored = true
         if (c.mediaItemCount > 0) return
+        val byPath = s.tracks.associateBy { it.path }
+        val cloud = cloudQueueStore?.load()
+        if (cloud != null && cloud.entries.isNotEmpty()) {
+            val resolver = RemotePlaybackRuntime.requireResolver()
+            val plan = CloudQueuePolicy.planRestore(cloud) { entry ->
+                if (CloudKeys.isRemoteTrackKey(entry.key)) resolver.descriptorFromQueueEntry(entry) != null
+                else byPath[entry.key] != null
+            }
+            if (plan.entries.isNotEmpty()) {
+                val mediaItems = ArrayList<MediaItem>()
+                val restoredEntries = ArrayList<RemoteQueueEntry>()
+                plan.entries.forEach { entry ->
+                    if (CloudKeys.isRemoteTrackKey(entry.key)) {
+                        val descriptor = resolver.descriptorFromQueueEntry(entry) ?: return@forEach
+                        remoteRegistry.register(descriptor)
+                        mediaItems.add(toRemoteMediaItem(descriptor))
+                        restoredEntries.add(entry)
+                    } else {
+                        val track = byPath[entry.key] ?: return@forEach
+                        mediaItems.add(toMediaItem(track))
+                        restoredEntries.add(entry)
+                    }
+                }
+                if (mediaItems.isNotEmpty()) {
+                    val index = plan.currentIndex.coerceIn(0, mediaItems.size - 1)
+                    val key = restoredEntries[index].key
+                    val local = byPath[key]
+                    val remote = if (local == null) {
+                        remoteRegistry.find(key) ?: resolver.descriptorFromQueueEntry(restoredEntries[index])
+                    } else {
+                        null
+                    }
+                    val resumeAt = progressOf(key).takeIf { it > 4_000 } ?: 0L
+                    c.setMediaItems(mediaItems, index, resumeAt)
+                    c.prepare()
+                    c.pause()
+                    _currentTrack.value = local
+                    _currentRemote.value = remote
+                    _activePath.value = local?.path
+                    if (local != null) onTrackChanged(local)
+                    _queueVersion.value++
+                    com.kiite.player.data.AppLog.log(
+                        "恢复上次播放队列：" + mediaItems.size + " 首（含云端），跳过 " + plan.skippedKeys.size + " 首失效条目",
+                    )
+                    return
+                }
+            }
+        }
+        // 旧本地格式兼容：换行分隔的本地路径
         val paths = settings().playQueue.split("\n").filter { it.isNotBlank() }
         if (paths.isEmpty()) return
-        val byPath = s.tracks.associateBy { it.path }
         val tracks = paths.mapNotNull { byPath[it] }
         if (tracks.isEmpty()) {
             com.kiite.player.data.AppLog.log("上次队列里的文件都找不到了，忽略")
@@ -545,6 +712,7 @@ class PlaybackController(
         c.prepare()
         c.pause()
         _currentTrack.value = tracks[index]
+        _currentRemote.value = null
         _activePath.value = tracks[index].path
         onTrackChanged(tracks[index])
         _queueVersion.value++
@@ -678,18 +846,37 @@ class PlaybackController(
 
     fun restoreFromController(c: MediaController) {
         if (c.mediaItemCount == 0) return
-        val path = c.currentMediaItem?.mediaId ?: return
-        pendingRestorePath = path
+        val id = c.currentMediaItem?.mediaId ?: return
+        if (CloudKeys.isRemoteTrackKey(id)) {
+            val descriptor = remoteRegistry.find(id)
+            if (descriptor != null) {
+                pendingRestorePath = null
+                _currentTrack.value = null
+                _currentRemote.value = descriptor
+                _activePath.value = null
+                return
+            }
+        }
+        pendingRestorePath = id
         applyPendingRestore()
     }
 
     fun applyPendingRestore() {
         val path = pendingRestorePath ?: return
+        if (CloudKeys.isRemoteTrackKey(path)) {
+            val descriptor = remoteRegistry.find(path) ?: return
+            pendingRestorePath = null
+            _currentTrack.value = null
+            _currentRemote.value = descriptor
+            _activePath.value = null
+            return
+        }
         val track = scan()?.tracks?.firstOrNull { t ->
             t.path == path || t.altPaths.contains(path)
         } ?: return
         pendingRestorePath = null
         _currentTrack.value = track
+        _currentRemote.value = null
         _activePath.value = path
         onTrackChanged(track)
     }

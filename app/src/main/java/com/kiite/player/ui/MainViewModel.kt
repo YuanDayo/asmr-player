@@ -177,10 +177,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         onQueueChanged = { refreshSleepWorkBoundary() },
         notify = { say(it) },
         emitUndo = { req -> viewModelScope.launch { _undo.emit(req) } },
+        cloudQueueStore = com.kiite.player.data.CloudQueueStore(File(app.filesDir, "cloud-play-queue.json")),
     )
 
     val player: StateFlow<PlayerUi> = playback.player
     val currentTrack: StateFlow<TrackEntry?> = playback.currentTrack
+    val currentRemote: StateFlow<com.kiite.player.core.RemoteTrackDescriptor?> = playback.currentRemote
     val activePath: StateFlow<String?> = playback.activePath
     val progress: StateFlow<Map<String, Long>> = playback.progress
     val playMode: StateFlow<String> = playback.playMode
@@ -1970,6 +1972,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun playTrack(track: TrackEntry, queue: List<TrackEntry> = emptyList(), startAtMs: Long? = null) =
         playback.playTrack(track, queue, startAtMs)
+
+    /** 阶段 1 debug 入口：asmr.one 公开作品（guest 流）→ 选轨 → 远端队列播放。 */
+    fun debugPlayAsmr(workId: Long) {
+        viewModelScope.launch {
+            val result = runCatching { com.kiite.player.playback.RemotePlaybackRuntime.buildAsmrQueue(workId) }
+            result.onSuccess { descriptors ->
+                if (descriptors.isEmpty()) {
+                    say("asmr.one 作品 $workId 没有可选音频")
+                } else {
+                    playback.playRemote(descriptors, 0)
+                    say("开始播放 asmr.one：${descriptors.first().title}（${descriptors.size} 首）")
+                }
+            }.onFailure { e ->
+                say("asmr.one 播放准备失败：" + (e.message ?: e.javaClass.simpleName))
+            }
+        }
+    }
+
+    /** 阶段 1 debug 入口：DLsite 已购音声（需应用内登录 DLsite）→ 签名 ziptree → 选轨播放。 */
+    fun debugPlayDlsiteFirst() {
+        viewModelScope.launch {
+            val result = runCatching { com.kiite.player.playback.RemotePlaybackRuntime.buildDlsiteQueue() }
+            result.onSuccess { descriptors ->
+                if (descriptors.isEmpty()) {
+                    say("DLsite 已购音声里没有可选音频")
+                } else {
+                    playback.playRemote(descriptors, 0)
+                    say("开始播放 DLsite Play：${descriptors.first().title}（${descriptors.size} 首，优化版音质）")
+                }
+            }.onFailure { e ->
+                say("DLsite Play 播放准备失败：" + (e.message ?: e.javaClass.simpleName))
+            }
+        }
+    }
 
     fun playPause() = playback.playPause()
 

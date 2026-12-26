@@ -105,9 +105,31 @@ class PlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .setUsage(C.USAGE_MEDIA)
             .build()
+        RemotePlaybackRuntime.ensureConfigured()
+        val controlledHttp = ControlledHttpDataSource.Factory("KiitePlayer")
+        val upstreamFactory = androidx.media3.datasource.DefaultDataSource.Factory(this, controlledHttp)
+        val dataSourceFactory = androidx.media3.datasource.ResolvingDataSource.Factory(upstreamFactory) { dataSpec ->
+            val key = com.kiite.player.core.CloudKeys.decodeRemoteUri(dataSpec.uri.toString())
+            if (key == null) {
+                dataSpec
+            } else {
+                val resolved = try {
+                    RemotePlaybackRuntime.requireResolver().resolveBlocking(key)
+                } catch (e: Exception) {
+                    throw java.io.IOException(e.message ?: "无法解析远端播放地址", e)
+                }
+                dataSpec.buildUpon()
+                    .setUri(android.net.Uri.parse(resolved.url))
+                    .setHttpRequestHeaders(resolved.headers)
+                    .build()
+            }
+        }
         val player = ExoPlayer.Builder(this)
             .setAudioAttributes(attrs, true)
             .setHandleAudioBecomingNoisy(true)
+            .setMediaSourceFactory(
+                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(this).setDataSourceFactory(dataSourceFactory),
+            )
             .build()
         exoPlayer = player
         player.addListener(playerListener)

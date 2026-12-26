@@ -16,8 +16,11 @@ class DlsiteStore(context: Context) {
     private val file = File(context.filesDir, "dlsite-works.json")
     private val purchasesFile = File(context.filesDir, "dlsite-purchases.json")
     private val titleLinksFile = File(context.filesDir, "dlsite-title-links.json")
-    /** 登录态快照：见 [loadCookies] 上的说明。 */
+    /** 旧版明文快照（只用于迁移读取，迁移成功后删除）。 */
     private val cookiesFile = File(context.filesDir, "dlsite-cookies.json")
+    /** Keystore 加密后的登录态快照。 */
+    private val cookiesEncFile = File(context.filesDir, "dlsite-cookies.enc")
+    private val cookieCipher: SecretCipher = KeystoreSecretCipher("kiite_dlsite_cookies_v1")
 
     fun load(): Map<String, DlsiteWork> =
         AtomicFiles.readOrQuarantine(file) {
@@ -77,20 +80,40 @@ class DlsiteStore(context: Context) {
      *
      * 只存 dlsite.com 及其子域的 Cookie，和备份导出用的是同一份结构。
      */
-    fun loadCookies(): Map<String, String> =
-        AtomicFiles.readOrQuarantine(cookiesFile) {
+    fun loadCookies(): Map<String, String> {
+        if (cookiesEncFile.isFile) {
+            return try {
+                val plain = cookieCipher.decrypt(cookiesEncFile.readBytes())
+                json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), plain.toString(Charsets.UTF_8))
+            } catch (_: Exception) {
+                // 密钥不可用或密文损坏：清掉坏密文，绝不回退写明文
+                runCatching { cookiesEncFile.delete() }
+                emptyMap()
+            }
+        }
+        if (!cookiesFile.isFile) return emptyMap()
+        val legacy = AtomicFiles.readOrQuarantine(cookiesFile) {
             json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), it)
-        } ?: emptyMap()
+        } ?: return emptyMap()
+        if (saveCookies(legacy)) runCatching { cookiesFile.delete() }
+        return legacy
+    }
 
-    fun saveCookies(snapshot: Map<String, String>) {
-        if (snapshot.isEmpty()) return
-        AtomicFiles.writeText(
-            cookiesFile,
-            json.encodeToString(MapSerializer(String.serializer(), String.serializer()), snapshot),
-        )
+    fun saveCookies(snapshot: Map<String, String>): Boolean {
+        if (snapshot.isEmpty()) return true
+        return try {
+            val plain = json.encodeToString(MapSerializer(String.serializer(), String.serializer()), snapshot)
+                .toByteArray(Charsets.UTF_8)
+            val ok = AtomicFiles.writeBytes(cookiesEncFile, cookieCipher.encrypt(plain))
+            if (ok) runCatching { cookiesFile.delete() }
+            ok
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun clearCookies() {
+        runCatching { cookiesEncFile.delete() }
         runCatching { cookiesFile.delete() }
     }
 }
@@ -155,4 +178,35 @@ fun restoreDlsiteCookies(snapshot: Map<String, String>) {
         }
     }
     runCatching { cm.flush() }
+}
+
+/** 从 Cookie 头里按名字取单个值（纯函数，供 Play 会话提取与单测）。 */
+fun cookieValueFrom(header: String?, name: String): String? {
+    if (header.isNullOrBlank()) return null
+    return header.split(';')
+        .map { it.trim() }
+        .firstOrNull { it.contains('=') && it.substringBefore('=').trim().equals(name, ignoreCase = true) }
+        ?.substringAfter('=', "")
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+}
+
+/** DLsite Play 会话标识 `__DLsite_SID` 的格式校验。 */
+fun validDlsitePlaySid(raw: String?): String? {
+    val value = raw?.trim().orEmpty()
+    return value.takeIf { Regex("[A-Za-z0-9,_-]{16,256}").matches(it) }
+}
+
+/**
+ * 从 WebView CookieManager 读取 `.dlsite.com` 域上的 `__DLsite_SID`，只用于发往 play.dlsite.com。
+ * 不读取 / 不导出 `play.dlsite.com` 自己的 `play_session` 等会话。
+ */
+fun dlsitePlaySid(): String? {
+    val cm = android.webkit.CookieManager.getInstance()
+    runCatching { cm.flush() }
+    for (url in listOf("https://www.dlsite.com", "https://play.dlsite.com")) {
+        val raw = runCatching { cm.getCookie(url) }.getOrNull() ?: continue
+        cookieValueFrom(raw, "__DLsite_SID")?.let { validDlsitePlaySid(it)?.let { sid -> return sid } }
+    }
+    return null
 }

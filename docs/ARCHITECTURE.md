@@ -52,6 +52,15 @@ app/src/main/java/com/kiite/player/
 `PlaybackController` 持 `PlayerState`（当前曲目、队列、进度）→ `PlaybackService`（`MediaSessionService`）真正持有
 ExoPlayer，通知栏与锁屏由 Media3 负责；`AbLoop` / `AudioFxEngine` / `SleepTimer` 在服务侧生效，与界面解耦。
 
+**远端播放（阶段 1）**：`PlaybackService` 的 ExoPlayer 通过 `ResolvingDataSource` 把占位 URI
+`kiite-remote://track/{stableKey}` 交给 `RemoteStreamResolver`，按 key 重新拉 asmr.one 文件树或
+DLsite Play 签名后返回真实流地址；`ControlledHttpDataSource` 负责媒体请求（拒绝 Cookie、白名单头、
+跨域重定向去凭证）。`RemoteTrackRegistry` 只存元数据，`MediaItem` / 队列快照不保存 JWT、签名或临时 URL。
+混合队列（本地 + 远端）写 `cloud-play-queue.json`（`CloudQueueStore`），纯本地队列继续走旧的换行格式。
+`AsmrOneApi` 管理镜像池与同源 Bearer；`DlsitePlayClient` 管理 Play 会话 CookieJar、v4 已购、签名缓存与
+ziptree；`AsmrOneAccountStore` / `DlsiteStore` 的凭据用 Android Keystore AES-GCM 加密。
+Debug 构建在设置主页有「云端播放调试」入口（仅 debug）。
+
 ### 在线下载（asmr.one 与 DLsite）
 两条链路共用一套体验：`DownloadService` 前台服务 + 通知栏进度 + 取消。
 - asmr.one：`AsmrOneClient` 拿直链 → `AsmrOneDownloads` 写 `.kiite-part` → 校验后改名。

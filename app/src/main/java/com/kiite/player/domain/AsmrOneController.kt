@@ -223,14 +223,15 @@ class AsmrOneController(
     }
 
     private fun requestSize(workId: Long, source: String, token: String?, head: Boolean): Long {
-        val conn = (java.net.URL(AsmrOneClient.urlFor(workId, source)).openConnection()
+        val url = AsmrOneClient.urlFor(workId, source)
+        val conn = (java.net.URL(url).openConnection()
             as java.net.HttpURLConnection).apply {
             connectTimeout = 8_000
             readTimeout = 8_000
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", UA)
             setRequestProperty("Accept", "*/*")
-            if (token != null) setRequestProperty("Authorization", "Bearer " + token)
+            AsmrOneClient.authHeaderFor(url, token)?.let { setRequestProperty("Authorization", it) }
             if (head) {
                 requestMethod = "HEAD"
             } else {
@@ -534,7 +535,7 @@ class AsmrOneController(
             readTimeout = 60_000
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", UA)
-            setRequestProperty("Authorization", "Bearer " + token)
+            AsmrOneClient.authHeaderFor(url, token)?.let { setRequestProperty("Authorization", it) }
         }
         activeConn = conn
         try {

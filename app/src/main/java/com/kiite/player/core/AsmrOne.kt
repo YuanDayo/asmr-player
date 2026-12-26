@@ -21,6 +21,9 @@ data class AsmrOneCircle(val name: String? = null)
 data class AsmrOneVa(val name: String? = null)
 
 @Serializable
+data class AsmrOneTag(val id: Long? = null, val name: String? = null)
+
+@Serializable
 data class AsmrOneWork(
     val id: Long,
     val title: String? = null,
@@ -28,12 +31,17 @@ data class AsmrOneWork(
     val name: String? = null,
     val circle: AsmrOneCircle? = null,
     val vas: List<AsmrOneVa> = emptyList(),
+    val tags: List<AsmrOneTag> = emptyList(),
     /** DLsite 作品编号，如 RJ285384。 */
     @SerialName("source_id") val sourceId: String? = null,
     val price: Int? = null,
     @SerialName("dl_count") val dlCount: Long? = null,
     @SerialName("rate_average_2dp") val rateAverage: Double? = null,
     @SerialName("rate_count") val rateCount: Int? = null,
+    @SerialName("review_count") val reviewCount: Int? = null,
+    val release: String? = null,
+    val nsfw: Boolean? = null,
+    @SerialName("userRating") val userRating: Int? = null,
     /** 时长（秒）。 */
     val duration: Int? = null,
     @SerialName("age_category_string") val ageCategory: String? = null,
@@ -95,7 +103,14 @@ data class AsmrOneAuthResponse(
 )
 
 @Serializable
-data class AsmrOneUser(val id: Int? = null, val name: String? = null)
+data class AsmrOneUser(
+    val id: Int? = null,
+    val name: String? = null,
+    val loggedIn: Boolean? = null,
+    val group: String? = null,
+    val email: String? = null,
+    val recommenderUuid: String? = null,
+)
 
 @Serializable
 data class AsmrOneTreeNode(
@@ -113,10 +128,15 @@ data class AsmrOneTreeNode(
     /**
      * 归一化后写入的「下载地址说明」（见 [AsmrOneTree.normalize]）：
      * 绝对 URL / 以 / 开头的 API 路径 / `@hash:12345/0` / 旧式相对路径。
+     * 保持下载语义（mediaDownloadUrl 优先），在线播放用 [streamUrl] / [lowStreamUrl]。
      */
     val source: String? = null,
     @SerialName("mediaDownloadUrl") val mediaDownloadUrl: String? = null,
     @SerialName("mediaStreamUrl") val mediaStreamUrl: String? = null,
+    @SerialName("streamLowQualityUrl") val streamLowQualityUrl: String? = null,
+    /** 秒（浮点）。 */
+    val duration: Double? = null,
+    val size: Long? = null,
     @SerialName("workTitle") val workTitle: String? = null,
     val children: List<AsmrOneTreeNode> = emptyList(),
     /** 归一化后写入：落盘用的相对路径（如 mp3/01.mp3）。 */
@@ -125,6 +145,22 @@ data class AsmrOneTreeNode(
     /** 界面显示/落盘用的名字（真实响应只有 title）。 */
     val displayName: String
         get() = (title ?: name)?.takeIf { it.isNotBlank() } ?: (hash ?: "")
+
+    /** 在线播放首选流地址（只认 mediaStreamUrl，缺失时由调用方按规则回退）。 */
+    val streamUrl: String?
+        get() = mediaStreamUrl?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** 下载 / 字幕专用地址。 */
+    val downloadUrl: String?
+        get() = mediaDownloadUrl?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** 低码率流地址（仅部分节点提供，可能是 m4a）。 */
+    val lowStreamUrl: String?
+        get() = streamLowQualityUrl?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** 远端稳定 fileId：hash 的 `作品id/序号` 取序号部分；没有 hash 时为 null。 */
+    val fileId: String?
+        get() = hash?.trim()?.takeIf { it.isNotEmpty() }?.substringAfterLast('/')
 }
 
 /**
