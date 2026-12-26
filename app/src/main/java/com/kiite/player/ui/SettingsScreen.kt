@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -168,6 +169,16 @@ private object DonateDim {
 }
 
 
+/** 设置一级菜单：设置主页只列这几项，具体设置全部收进二级分组页。 */
+internal enum class SettingsGroup(val label: String, val icon: ImageVector, val summary: String) {
+    GENERAL("通用", Icons.Default.Tune, "外观与皮肤 · 曲库与扫描 · 台本与音频"),
+    TOOLS("工具", Icons.Default.CheckCircle, "台本匹配报告 · 作品体检"),
+    DATA("数据", Icons.Default.Save, "下载管理 · 备份与恢复 · 一键换机 · 书签与历史"),
+    PLAYBACK("播放", Icons.Default.PlayCircle, "播放与列表 · 系统兼容与权限"),
+    LEGAL("关于与法律", Icons.Default.Gavel, "使用须知 · 免责声明"),
+    OTHER("其他", Icons.Default.Info, "清理缓存 · 调试日志 · 检查更新 · 捐赠支持 · 关于"),
+}
+
 /** 设置里的子页面。 */
 internal enum class SettingsPage(val label: String, val icon: ImageVector) {
     PROFILE("个人资料", Icons.Default.Person),
@@ -187,6 +198,13 @@ internal enum class SettingsPage(val label: String, val icon: ImageVector) {
     // 而不是再造一个整屏页面（那样返回键与进出场要另写一遍）。
     TERMS("使用须知", Icons.Default.Gavel),
     DISCLAIMER("免责声明", Icons.Default.Policy),
+}
+
+/** 设置页导航：主页 → 一级分组页 → 具体子页。 */
+private sealed interface SettingsRoute {
+    data object Home : SettingsRoute
+    data class Group(val group: SettingsGroup) : SettingsRoute
+    data class Page(val page: SettingsPage) : SettingsRoute
 }
 
 @Composable
@@ -213,17 +231,20 @@ fun SettingsScreen(
     onLoginHandled: () -> Unit = {},
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
-    var page by remember { mutableStateOf<SettingsPage?>(null) }
+    var route by remember { mutableStateOf<SettingsRoute>(SettingsRoute.Home) }
+    // 记录子页是从哪个一级分组点进来的：子页返回时回到那个分组页，而不是直接回主页
+    var lastGroup by remember { mutableStateOf<SettingsGroup?>(null) }
     var showLogin by remember { mutableStateOf(false) }
     LaunchedEffect(requestProfile) {
         if (requestProfile) {
-            page = SettingsPage.PROFILE
+            lastGroup = null
+            route = SettingsRoute.Page(SettingsPage.PROFILE)
             onProfileHandled()
         }
     }
     LaunchedEffect(requestLogin) {
         if (requestLogin) {
-            page = null
+            route = SettingsRoute.Home
             showLogin = true
             onLoginHandled()
         }
@@ -242,9 +263,8 @@ fun SettingsScreen(
         if (tabReselect == seenReselect) return@LaunchedEffect
         seenReselect = tabReselect
         showLogin = false
-        page = null
+        route = SettingsRoute.Home
     }
-    val open = page
     // 设置页整页跑在 Miuix 主题里（HyperOS 设计语言）；深浅跟随应用自身的背景亮度，
     // 因为应用的三态主题不走系统夜间模式的 LocalConfiguration。强调色跟随当前皮肤。
     AsmrMiuixTheme {
@@ -254,52 +274,60 @@ fun SettingsScreen(
                 vm.refreshDlsiteLogin()
             }
         } else {
-            // 主页 ↔ 子页面之间淡切，去掉原来 `if/else` 的硬切；
+            // 主页 ↔ 分组页 ↔ 子页面之间淡切，去掉原来 `if/else` 的硬切；
             // 设置页是整页滚动内容，用 150ms 淡变足够顺，也不像整屏平移那样每帧重绘。
             Crossfade(
-                targetState = open,
+                targetState = route,
                 animationSpec = Motion.standard(Motion.SHORT),
                 label = "settingsPage",
             ) { target ->
-                if (target == null) {
-                    SettingsHome(vm, settings) { page = it }
-                } else {
-                    SettingsSubPage(
-                        vm,
-                        settings,
-                        target,
+                when (target) {
+                    SettingsRoute.Home -> SettingsHome(
+                        vm = vm,
+                        settings = settings,
+                        onOpenProfile = {
+                            lastGroup = null
+                            route = SettingsRoute.Page(SettingsPage.PROFILE)
+                        },
+                        onOpenGroup = { group ->
+                            lastGroup = null
+                            route = SettingsRoute.Group(group)
+                        },
+                    )
+                    is SettingsRoute.Group -> SettingsGroupPage(
+                        vm = vm,
+                        settings = settings,
+                        group = target.group,
+                        onOpenPage = { page ->
+                            lastGroup = target.group
+                            route = SettingsRoute.Page(page)
+                        },
+                        onBack = { route = SettingsRoute.Home },
+                    )
+                    is SettingsRoute.Page -> SettingsSubPage(
+                        vm = vm,
+                        settings = settings,
+                        page = target.page,
                         onLogin = { showLogin = true },
-                    ) { page = null }
+                    ) {
+                        route = lastGroup?.let { SettingsRoute.Group(it) } ?: SettingsRoute.Home
+                    }
                 }
             }
         }
     }
 }
 
-// ---------------- 主页：分组入口 ----------------
+// ---------------- 主页：一级分类菜单 ----------------
 
 @Composable
-private fun SettingsHome(vm: MainViewModel, settings: AppSettings, onOpen: (SettingsPage) -> Unit) {
-    val scan by vm.scan.collectAsStateWithLifecycle()
+private fun SettingsHome(
+    vm: MainViewModel,
+    settings: AppSettings,
+    onOpenProfile: () -> Unit,
+    onOpenGroup: (SettingsGroup) -> Unit,
+) {
     val loginState by vm.dlsiteLoginState.collectAsStateWithLifecycle()
-    val logLines by com.kiite.player.data.AppLog.lines.collectAsStateWithLifecycle()
-    val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
-    val history by vm.history.collectAsStateWithLifecycle()
-    // 下载管理那一行的摘要：有任务在跑就显示进度，否则显示落盘目录
-    val dlsiteDl by vm.dlsiteDownload.collectAsStateWithLifecycle()
-    val asmrDl by vm.asmrDownload.collectAsStateWithLifecycle()
-    var showBookmarks by remember { mutableStateOf(false) }
-    // 台本匹配报告：与曲库页共用一个弹窗，缺台本的逐首直达手动指定
-    val manualLinks by vm.manualLinks.collectAsStateWithLifecycle()
-    var showScriptReport by remember { mutableStateOf(false) }
-    var scriptPickerTrack by remember { mutableStateOf<com.kiite.player.core.TrackEntry?>(null) }
-    // 曲库体检：空作品 / 可疑小文件 / 跨作品重复
-    var showAudit by remember { mutableStateOf(false) }
-    // 清理缓存：占用要遍历 cacheDir，放在 IO 里算（进页面算一次、清完再算一次）
-    var showClearCache by remember { mutableStateOf(false) }
-    val cacheBytes by vm.cacheBytes.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.refreshCacheSize() }
-
     val settingsScroll = rememberScrollState()
     // 顶栏不再是固定条：往上滑时它才淡入成磨砂条，这里把滚动进度报上去
     com.kiite.player.ui.theme.TrackTopBar(settingsScroll)
@@ -325,163 +353,269 @@ private fun SettingsHome(vm: MainViewModel, settings: AppSettings, onOpen: (Sett
                 title = SettingsPage.PROFILE.label,
                 summary = (if (settings.nickname.isBlank()) "昵称与头像（随备份一起走）" else settings.nickname) +
                     " · DLsite " + dlsiteStateLabel(loginState),
-            ) { onOpen(SettingsPage.PROFILE) }
-        }
-
-        MiuixSmallTitle("通用")
-        MiuixSettingsGroup {
-            MiuixSettingsRow(
-                icon = Icons.Default.Palette,
-                title = SettingsPage.APPEARANCE.label,
-                summary = SkinStyle.of(settings.skinStyle).label + " · " +
-                    ThemeMode.of(settings.themeMode).label + " · 遮罩 " +
-                    "%.2f".format(settings.backgroundDim),
-            ) { onOpen(SettingsPage.APPEARANCE) }
-            MiuixDivider()
-            MiuixSettingsRow(
-                icon = Icons.Default.Folder,
-                title = SettingsPage.LIBRARY.label,
-                summary = settings.rootPath ?: "未设置根目录",
-            ) { onOpen(SettingsPage.LIBRARY) }
-            MiuixDivider()
-            MiuixSettingsRow(
-                icon = Icons.Default.Description,
-                title = SettingsPage.SCRIPT.label,
-                summary = "已匹配 " + (scan?.withScriptCount ?: 0) + " / " + (scan?.trackCount ?: 0) + " 首",
-            ) { onOpen(SettingsPage.SCRIPT) }
-        }
-
-        // 台本匹配报告 / 作品体检：不占设置子页，点开直接看面板
-        if (scan != null) {
-            val unmatchedProjects = scan?.projects?.count { p ->
-                vm.tracksOfProject(p.path).any { !it.hasScript }
-            } ?: 0
-            MiuixSmallTitle("工具")
-            MiuixSettingsGroup {
-                MiuixSettingsRow(
-                    icon = Icons.Default.Description,
-                    title = "台本匹配报告",
-                    summary = if (unmatchedProjects > 0) {
-                        "有 " + unmatchedProjects + " 部作品缺台本，点开逐首指定"
-                    } else {
-                        "全部音频都匹配到了台本"
-                    },
-                ) { showScriptReport = true }
+            ) { onOpenProfile() }
+            SettingsGroup.entries.forEach { group ->
                 MiuixDivider()
                 MiuixSettingsRow(
-                    icon = Icons.Default.CheckCircle,
-                    title = "作品体检",
-                    summary = "空作品 · 可疑小文件 · 跨作品重复检测",
-                ) { showAudit = true }
+                    icon = group.icon,
+                    title = group.label,
+                    summary = group.summary,
+                ) { onOpenGroup(group) }
             }
-        }
-
-        // 书签与历史不是「设置项」，是用户数据，所以直接在这里开面板
-        MiuixSmallTitle("数据")
-        MiuixSettingsGroup {
-            MiuixSettingsRow(
-                icon = Icons.Default.Download,
-                title = SettingsPage.DOWNLOADS.label,
-                summary = downloadsSummary(dlsiteDl, asmrDl, settings),
-            ) { onOpen(SettingsPage.DOWNLOADS) }
-            MiuixDivider()
-            MiuixSettingsRow(
-                icon = Icons.Default.Save,
-                title = SettingsPage.BACKUP.label,
-                summary = "导出/导入设置、登录状态与作品清单",
-            ) { onOpen(SettingsPage.BACKUP) }
-            MiuixDivider()
-            MiuixSettingsRow(
-                icon = Icons.Default.SwapHoriz,
-                title = SettingsPage.TRANSFER.label,
-                summary = "旧手机传给新手机：设置、书签进度与本地曲库文件",
-            ) { onOpen(SettingsPage.TRANSFER) }
-            MiuixDivider()
-            MiuixSettingsRow(
-                icon = Icons.Default.Bookmark,
-                title = "书签与历史",
-                summary = "书签 " + bookmarks.size + " 条 · 历史 " + history.records.size +
-                    " 条 · 今日 " + com.kiite.player.core.HistoryMath.formatDuration(
-                    com.kiite.player.core.HistoryMath.todayMs(history.dailyListenedMs, System.currentTimeMillis()),
-                ),
-            ) { showBookmarks = true }
-        }
-
-        MiuixSmallTitle("播放")
-        MiuixSettingsGroup {
-            MiuixSettingsRow(
-                icon = Icons.Default.PlayCircle,
-                title = SettingsPage.PLAYBACK.label,
-                summary = when (settings.playerLayout) {
-                    "classic" -> "紧凑布局"
-                    "big" -> "全页大图"
-                    else -> "大封面布局"
-                },
-            ) { onOpen(SettingsPage.PLAYBACK) }
-            MiuixDivider()
-            MiuixSettingsRow(
-                icon = Icons.Default.Security,
-                title = SettingsPage.COMPAT.label,
-                summary = "通知 / 省电 / 悬浮窗权限自检与系统设置入口",
-            ) { onOpen(SettingsPage.COMPAT) }
-        }
-
-        // 法律文本单独一组：它们不是「设置项」，是用户该知道的使用边界，
-        // 所以不给开关、只给能读的正文（正文在 res/values/strings.xml）。
-        MiuixSmallTitle("关于与法律")
-        MiuixSettingsGroup {
-            MiuixSettingsRow(
-                icon = Icons.Default.Gavel,
-                title = SettingsPage.TERMS.label,
-                summary = "只播放你自有的音频 · 第三方站点与本应用无关",
-            ) { onOpen(SettingsPage.TERMS) }
-            MiuixDivider()
-            MiuixSettingsRow(
-                icon = Icons.Default.Policy,
-                title = SettingsPage.DISCLAIMER.label,
-                summary = "第三方内容版权归属 · 责任范围",
-            ) { onOpen(SettingsPage.DISCLAIMER) }
-        }
-
-        MiuixSmallTitle("其他")
-        MiuixSettingsGroup {
-            MiuixSettingsRow(
-                icon = Icons.Default.CleaningServices,
-                title = "清理缓存",
-                // 顺带把上限说清楚：用户看到「几十 MB」时不会以为应用在乱存东西
-                summary = "封面与图片缓存 " +
-                    com.kiite.player.data.CacheManager.format(cacheBytes) +
-                    " · 不删曲库与已下载文件",
-            ) { showClearCache = true }
-            MiuixDivider()
-            MiuixSettingsRow(
-                icon = Icons.Default.BugReport,
-                title = SettingsPage.DEBUG.label,
-                summary = logLines.size.toString() + " 行记录",
-            ) { onOpen(SettingsPage.DEBUG) }
-            MiuixDivider()
-            MiuixSettingsRow(
-                icon = Icons.Default.Refresh,
-                title = "检查更新",
-                summary = "当前 v" + AppInfo.VERSION_NAME + " · 应用内下载并校验安装包",
-            ) { vm.checkUpdate() }
-            MiuixDivider()
-            MiuixSettingsRow(
-                icon = Icons.Default.Favorite,
-                title = SettingsPage.DONATE.label,
-                summary = "作者没生活费了，随便来点呗qwq",
-            ) { onOpen(SettingsPage.DONATE) }
-            MiuixDivider()
-            MiuixSettingsRow(
-                icon = Icons.Default.Info,
-                title = SettingsPage.ABOUT.label,
-                summary = "v" + AppInfo.VERSION_NAME,
-            ) { onOpen(SettingsPage.ABOUT) }
         }
 
         Spacer(Modifier.height(Spacing.xl))
     }
+}
 
+// ---------------- 一级分组页（具体设置收在这里） ----------------
+
+@Composable
+private fun SettingsGroupPage(
+    vm: MainViewModel,
+    settings: AppSettings,
+    group: SettingsGroup,
+    onOpenPage: (SettingsPage) -> Unit,
+    onBack: () -> Unit,
+) {
+    val pageScroll = rememberScrollState()
+    SubPageScaffold(
+        title = group.label,
+        onBack = onBack,
+        scrollState = pageScroll,
+        backDescription = "返回设置",
+    ) {
+        when (group) {
+            SettingsGroup.GENERAL -> GeneralSettingsGroup(vm, settings, onOpenPage)
+            SettingsGroup.TOOLS -> ToolsSettingsGroup(vm)
+            SettingsGroup.DATA -> DataSettingsGroup(vm, settings, onOpenPage)
+            SettingsGroup.PLAYBACK -> PlaybackSettingsGroup(settings, onOpenPage)
+            SettingsGroup.LEGAL -> LegalSettingsGroup(onOpenPage)
+            SettingsGroup.OTHER -> OtherSettingsGroup(vm, onOpenPage)
+        }
+    }
+}
+
+@Composable
+private fun GeneralSettingsGroup(
+    vm: MainViewModel,
+    settings: AppSettings,
+    onOpenPage: (SettingsPage) -> Unit,
+) {
+    val scan by vm.scan.collectAsStateWithLifecycle()
+    MiuixSettingsGroup(modifier = Modifier) {
+        MiuixSettingsRow(
+            icon = Icons.Default.Palette,
+            title = SettingsPage.APPEARANCE.label,
+            summary = SkinStyle.of(settings.skinStyle).label + " · " +
+                ThemeMode.of(settings.themeMode).label + " · 遮罩 " +
+                "%.2f".format(settings.backgroundDim),
+        ) { onOpenPage(SettingsPage.APPEARANCE) }
+        MiuixDivider()
+        MiuixSettingsRow(
+            icon = Icons.Default.Folder,
+            title = SettingsPage.LIBRARY.label,
+            summary = settings.rootPath ?: "未设置根目录",
+        ) { onOpenPage(SettingsPage.LIBRARY) }
+        MiuixDivider()
+        MiuixSettingsRow(
+            icon = Icons.Default.Description,
+            title = SettingsPage.SCRIPT.label,
+            summary = "已匹配 " + (scan?.withScriptCount ?: 0) + " / " + (scan?.trackCount ?: 0) + " 首",
+        ) { onOpenPage(SettingsPage.SCRIPT) }
+    }
+}
+
+@Composable
+private fun ToolsSettingsGroup(vm: MainViewModel) {
+    val scan by vm.scan.collectAsStateWithLifecycle()
+    val manualLinks by vm.manualLinks.collectAsStateWithLifecycle()
+    var showScriptReport by remember { mutableStateOf(false) }
+    var scriptPickerTrack by remember { mutableStateOf<com.kiite.player.core.TrackEntry?>(null) }
+    var showAudit by remember { mutableStateOf(false) }
+    val unmatchedProjects = scan?.projects?.count { p ->
+        vm.tracksOfProject(p.path).any { !it.hasScript }
+    } ?: 0
+    MiuixSettingsGroup(modifier = Modifier) {
+        MiuixSettingsRow(
+            icon = Icons.Default.Description,
+            title = "台本匹配报告",
+            summary = when {
+                scan == null -> "曲库尚未扫描"
+                unmatchedProjects > 0 -> "有 " + unmatchedProjects + " 部作品缺台本，点开逐首指定"
+                else -> "全部音频都匹配到了台本"
+            },
+        ) { showScriptReport = true }
+        MiuixDivider()
+        MiuixSettingsRow(
+            icon = Icons.Default.CheckCircle,
+            title = "作品体检",
+            summary = "空作品 · 可疑小文件 · 跨作品重复检测",
+        ) { showAudit = true }
+    }
+    if (showScriptReport) {
+        ScriptReportDialog(
+            vm = vm,
+            projects = scan?.projects ?: emptyList(),
+            tracksOf = { vm.tracksOfProject(it) },
+            onPickTrack = { track ->
+                showScriptReport = false
+                scriptPickerTrack = track
+            },
+            onDismiss = { showScriptReport = false },
+        )
+    }
+    if (showAudit) {
+        LibraryAuditDialog(
+            projects = scan?.projects ?: emptyList(),
+            tracksOf = { vm.tracksOfProject(it) },
+            presence = vm.presence.value,
+            onDismiss = { showAudit = false },
+        )
+    }
+    scriptPickerTrack?.let { track ->
+        ScriptPickerDialog(
+            start = File(track.folderPath).takeIf { it.isDirectory } ?: Permissions.storageRoot(),
+            hasManual = manualLinks.containsKey(track.path),
+            onPick = {
+                scriptPickerTrack = null
+                vm.assignScript(track.path, it.absolutePath)
+            },
+            onPickUri = { uri ->
+                scriptPickerTrack = null
+                vm.assignScriptFromUri(track.path, uri)
+            },
+            onClear = {
+                scriptPickerTrack = null
+                vm.clearScript(track.path)
+            },
+            onDismiss = { scriptPickerTrack = null },
+        )
+    }
+}
+
+@Composable
+private fun DataSettingsGroup(
+    vm: MainViewModel,
+    settings: AppSettings,
+    onOpenPage: (SettingsPage) -> Unit,
+) {
+    val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
+    val history by vm.history.collectAsStateWithLifecycle()
+    // 下载管理那一行的摘要：有任务在跑就显示进度，否则显示落盘目录
+    val dlsiteDl by vm.dlsiteDownload.collectAsStateWithLifecycle()
+    val asmrDl by vm.asmrDownload.collectAsStateWithLifecycle()
+    var showBookmarks by remember { mutableStateOf(false) }
+    MiuixSettingsGroup(modifier = Modifier) {
+        MiuixSettingsRow(
+            icon = Icons.Default.Download,
+            title = SettingsPage.DOWNLOADS.label,
+            summary = downloadsSummary(dlsiteDl, asmrDl, settings),
+        ) { onOpenPage(SettingsPage.DOWNLOADS) }
+        MiuixDivider()
+        MiuixSettingsRow(
+            icon = Icons.Default.Save,
+            title = SettingsPage.BACKUP.label,
+            summary = "导出/导入设置、登录状态与作品清单",
+        ) { onOpenPage(SettingsPage.BACKUP) }
+        MiuixDivider()
+        MiuixSettingsRow(
+            icon = Icons.Default.SwapHoriz,
+            title = SettingsPage.TRANSFER.label,
+            summary = "旧手机传给新手机：设置、书签进度与本地曲库文件",
+        ) { onOpenPage(SettingsPage.TRANSFER) }
+        MiuixDivider()
+        MiuixSettingsRow(
+            icon = Icons.Default.Bookmark,
+            title = "书签与历史",
+            summary = "书签 " + bookmarks.size + " 条 · 历史 " + history.records.size +
+                " 条 · 今日 " + com.kiite.player.core.HistoryMath.formatDuration(
+                com.kiite.player.core.HistoryMath.todayMs(history.dailyListenedMs, System.currentTimeMillis()),
+            ),
+        ) { showBookmarks = true }
+    }
+    if (showBookmarks) {
+        BookmarksPanel(vm = vm, onDismiss = { showBookmarks = false })
+    }
+}
+
+@Composable
+private fun PlaybackSettingsGroup(settings: AppSettings, onOpenPage: (SettingsPage) -> Unit) {
+    MiuixSettingsGroup(modifier = Modifier) {
+        MiuixSettingsRow(
+            icon = Icons.Default.PlayCircle,
+            title = SettingsPage.PLAYBACK.label,
+            summary = when (settings.playerLayout) {
+                "classic" -> "紧凑布局"
+                "big" -> "全页大图"
+                else -> "大封面布局"
+            },
+        ) { onOpenPage(SettingsPage.PLAYBACK) }
+        MiuixDivider()
+        MiuixSettingsRow(
+            icon = Icons.Default.Security,
+            title = SettingsPage.COMPAT.label,
+            summary = "通知 / 省电 / 悬浮窗权限自检与系统设置入口",
+        ) { onOpenPage(SettingsPage.COMPAT) }
+    }
+}
+
+@Composable
+private fun LegalSettingsGroup(onOpenPage: (SettingsPage) -> Unit) {
+    MiuixSettingsGroup(modifier = Modifier) {
+        MiuixSettingsRow(
+            icon = Icons.Default.Gavel,
+            title = SettingsPage.TERMS.label,
+            summary = "只播放你自有的音频 · 第三方站点与本应用无关",
+        ) { onOpenPage(SettingsPage.TERMS) }
+        MiuixDivider()
+        MiuixSettingsRow(
+            icon = Icons.Default.Policy,
+            title = SettingsPage.DISCLAIMER.label,
+            summary = "第三方内容版权归属 · 责任范围",
+        ) { onOpenPage(SettingsPage.DISCLAIMER) }
+    }
+}
+
+@Composable
+private fun OtherSettingsGroup(vm: MainViewModel, onOpenPage: (SettingsPage) -> Unit) {
+    val logLines by com.kiite.player.data.AppLog.lines.collectAsStateWithLifecycle()
+    var showClearCache by remember { mutableStateOf(false) }
+    val cacheBytes by vm.cacheBytes.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.refreshCacheSize() }
+    MiuixSettingsGroup(modifier = Modifier) {
+        MiuixSettingsRow(
+            icon = Icons.Default.CleaningServices,
+            title = "清理缓存",
+            summary = "封面与图片缓存 " +
+                com.kiite.player.data.CacheManager.format(cacheBytes) +
+                " · 不删曲库与已下载文件",
+        ) { showClearCache = true }
+        MiuixDivider()
+        MiuixSettingsRow(
+            icon = Icons.Default.BugReport,
+            title = SettingsPage.DEBUG.label,
+            summary = logLines.size.toString() + " 行记录",
+        ) { onOpenPage(SettingsPage.DEBUG) }
+        MiuixDivider()
+        MiuixSettingsRow(
+            icon = Icons.Default.Refresh,
+            title = "检查更新",
+            summary = "当前 v" + AppInfo.VERSION_NAME + " · 应用内下载并校验安装包",
+        ) { vm.checkUpdate() }
+        MiuixDivider()
+        MiuixSettingsRow(
+            icon = Icons.Default.Favorite,
+            title = SettingsPage.DONATE.label,
+            summary = "作者没生活费了，随便来点呗qwq",
+        ) { onOpenPage(SettingsPage.DONATE) }
+        MiuixDivider()
+        MiuixSettingsRow(
+            icon = Icons.Default.Info,
+            title = SettingsPage.ABOUT.label,
+            summary = "v" + AppInfo.VERSION_NAME,
+        ) { onOpenPage(SettingsPage.ABOUT) }
+    }
     if (showClearCache) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showClearCache = false },
@@ -505,59 +639,17 @@ private fun SettingsHome(vm: MainViewModel, settings: AppSettings, onOpen: (Sett
             },
         )
     }
-
-    if (showBookmarks) {
-        BookmarksPanel(vm = vm, onDismiss = { showBookmarks = false })
-    }
-
-    if (showScriptReport) {
-        ScriptReportDialog(
-            vm = vm,
-            projects = scan?.projects ?: emptyList(),
-            tracksOf = { vm.tracksOfProject(it) },
-            onPickTrack = { track ->
-                showScriptReport = false
-                scriptPickerTrack = track
-            },
-            onDismiss = { showScriptReport = false },
-        )
-    }
-
-    if (showAudit) {
-        LibraryAuditDialog(
-            projects = scan?.projects ?: emptyList(),
-            tracksOf = { vm.tracksOfProject(it) },
-            presence = vm.presence.value,
-            onDismiss = { showAudit = false },
-        )
-    }
-
-    scriptPickerTrack?.let { track ->
-        ScriptPickerDialog(
-            start = File(track.folderPath).takeIf { it.isDirectory } ?: Permissions.storageRoot(),
-            hasManual = manualLinks.containsKey(track.path),
-            onPick = {
-                scriptPickerTrack = null
-                vm.assignScript(track.path, it.absolutePath)
-            },
-            onPickUri = { uri ->
-                scriptPickerTrack = null
-                vm.assignScriptFromUri(track.path, uri)
-            },
-            onClear = {
-                scriptPickerTrack = null
-                vm.clearScript(track.path)
-            },
-            onDismiss = { scriptPickerTrack = null },
-        )
-    }
 }
 
 /** 一组设置项 = 一张 Miuix 卡片，行与行之间用 Miuix 分隔线。 */
 @Composable
-private fun MiuixSettingsGroup(content: @Composable ColumnScope.() -> Unit) {
+private fun MiuixSettingsGroup(
+    /** 一级主页用默认的左右外边距；分组页在 SubPageScaffold 内已有左右内边距，传 Modifier 不再叠加。 */
+    modifier: Modifier = Modifier.padding(horizontal = Spacing.md),
+    content: @Composable ColumnScope.() -> Unit,
+) {
     MiuixCard(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.md),
+        modifier = Modifier.fillMaxWidth().then(modifier),
         // 大卡片用 Radius.xl（20dp），与其它页的大卡片一致
         cornerRadius = Radius.xl,
         insideMargin = PaddingValues(SettingsDim.none),

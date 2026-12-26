@@ -1028,8 +1028,9 @@ private fun MainScaffold(vm: MainViewModel) {
         }
         // 伴睡形态 / 全屏阅读等会把 chromeHidden 置真：全局出口 ⌄ 必须一起让位，
         // 否则会和页面自己的左上角标签（「伴睡模式」文字）叠在一起。
+        // 视频播放页 / 视频全屏有自己的返回与退出全屏入口：全局 ⌄ 再画一颗会叠在一起
         AnimatedVisibility(
-            visible = exitReady && !readerMode && !chromeHidden,
+            visible = exitReady && !readerMode && !chromeHidden && !videoMode && !videoFull,
             enter = fadeIn(Motion.enter(Motion.SHORT)),
             exit = fadeOut(Motion.exit(Motion.SHORT)),
             modifier = Modifier

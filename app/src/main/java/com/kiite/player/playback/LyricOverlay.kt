@@ -299,8 +299,8 @@ class LyricOverlayController(context: Context) {
     /**
      * 纯歌词模式：只留文字，底板、曲名行、控制条、进度条、缩放手柄全部藏掉。
      *
-     * 文字固定为「白字 + 深色描边 + 轻阴影」，不跟随深浅主题变黑 ——
-     * 桌面上没有底板托底时，黑字在深色壁纸上根本读不出来。
+     * 描边与文字方向相反：浅色主题 = 深色字 + 浅色描边，深色主题 = 浅色字 + 深色描边，
+     * 这样即使在纯色桌面/壁纸上也能靠描边勾出轮廓。
      */
     private fun applyChrome() {
         val on = lyricsOnly
@@ -317,17 +317,25 @@ class LyricOverlayController(context: Context) {
         update(lastScript, lastPos, lastTitle, lastDuration)
     }
 
-    /** 三行歌词的配色：纯歌词模式固定白字系，卡片模式跟随主题。 */
-    private fun lyricCurrentColor(): Int = if (lyricsOnly) 0xFFFFFFFF.toInt() else textPrimaryColor()
-    private fun lyricNextColor(): Int = if (lyricsOnly) 0xD9FFFFFF.toInt() else textSecondaryColor()
-    private fun lyricPrevColor(): Int = if (lyricsOnly) 0x8CFFFFFF.toInt() else textFaintColor()
+    /**
+     * 三行歌词的配色：跟随主题（深色主题浅字、浅色主题深字）。
+     * 纯歌词模式与卡片模式共用文字色，区别在描边与阴影方向。
+     */
+    private fun lyricCurrentColor(): Int = textPrimaryColor()
+    private fun lyricNextColor(): Int = textSecondaryColor()
+    private fun lyricPrevColor(): Int = textFaintColor()
 
     /** 按当前模式给三行歌词刷颜色、描边与阴影。 */
     private fun applyLyricStyle() {
         val on = lyricsOnly
-        val outline = 0xE6000000.toInt()
+        // 描边与文字反相：浅色主题深字配浅描边，深色主题浅字配深描边
+        val outline = if (darkTheme) 0xE6000000.toInt() else 0xE6FFFFFF.toInt()
         val shadowRadius = if (on) 3.5f * density else 0f
-        val shadowColor = if (on) 0x99000000.toInt() else 0
+        val shadowColor = when {
+            !on -> 0
+            darkTheme -> 0x99000000.toInt()
+            else -> 0x99FFFFFF.toInt()
+        }
         listOfNotNull(textCurrent, textNext, textPrev).forEach { v ->
             v.setTextColor(
                 when (v) {

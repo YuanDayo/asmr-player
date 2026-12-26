@@ -3988,6 +3988,8 @@ private class VideoGestureContainer @JvmOverloads constructor(
 private fun installVideoGestures(
     view: androidx.media3.ui.PlayerView,
     osd: VideoOsdState? = null,
+    /** 关掉播放器自带控制器后由手势层自己接管全部触摸，保证双击/长按/滑动能收到完整序列。 */
+    consumeTouches: Boolean = false,
 ) {
     val ctx = view.context
     var boostFrom = 0f
@@ -4052,7 +4054,7 @@ private fun installVideoGestures(
                 boostFrom = 0f
             }
         }
-        false
+        consumeTouches
     }
 }
 
@@ -4115,13 +4117,13 @@ private fun VideoPlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
             modifier = mod,
             factory = { ctx ->
                 val playerView = androidx.media3.ui.PlayerView(ctx).apply {
-                    useController = true
-                    controllerShowTimeoutMs = PlayerDim.controllerTimeoutMs
-                    showController()
+                    // 控制条统一由页面下面的 Compose 控件承担，关掉播放器自带控制器，
+                    // 否则画面里和页面底部会同时出现两套播放/进度/时间控件（重复冗杂）
+                    useController = false
                     keepScreenOn = true
                     setShowBuffering(androidx.media3.ui.PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     player = vm.playerForView
-                    installVideoGestures(this, osd)
+                    installVideoGestures(this, osd, consumeTouches = true)
                 }
                 VideoGestureContainer(ctx).apply {
                     // 视频播放页：侧滑返回 = 回曲库页
