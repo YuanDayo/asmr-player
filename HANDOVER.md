@@ -756,6 +756,12 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 - **首页云端发现去重**：「热门 / 新作·高分·有字幕」两个都只做跳转的 TextAction 合并为一个状态说明 + 单个「浏览全部 · 筛选分类 / 排序筛选」入口。
 - 验证：`testReleaseUnitTest` 814 tests / 0 fail；`assembleDebug` 通过；UI 令牌与无障碍门禁通过（a11y 扫描 190 文件）。按用户要求本轮不推送。
 
+### 2026-12-27 凌晨：DLsite 已购云端列表已下载提示 / 防重复下载
+- **已下载判定统一**：`DlsiteController.isDownloaded(code)` 统一判定「本机已有」——本地曲库项目命中编号（含 `codeByTitle` 按标题识别映射）或下载台账里文件仍在磁盘（压缩包已下未解压也算）；`missingPurchases()` 的本地区配同步纳入按标题识别项目。
+- **云端探索 DLsite 结果行**：`LibraryScreen.ProjectList` 预先算好本地编号→项目路径映射与 `downloadedDlsiteCodes`；已下载作品显示「已下载」标签，操作位变为「打开本地」（直接打开本地作品详情），台账已下但未解压显示禁用态「已下载」，不再出现可点的「下载」；仅已购未下才显示「下载」。
+- **下载入口兜底**：`MainViewModel.downloadDlsiteOwned` 在本机已有该作品时直接提示「本地已有该作品（编号），无需重复下载」并返回，避免其它入口重复下载。
+- 验证：`testReleaseUnitTest` 814 tests / 0 fail；`assembleDebug` 通过；UI 令牌与无障碍门禁通过。按用户要求暂不推送。
+
 ### 尚未完成 / 下一步优先
 1. 在线收藏区真机下载完成链路（asmr.one 直接下载 → 自动消失并变成本地作品；DLsite zip 自动解压 → 本地作品）尚未在真机点过，需在方便时用一部小体量作品复核。
 2. asmr.one 正式账号写操作未在真实账号执行（请求体/回滚/退出隔离由单测覆盖）；DLsite 收藏多页/多文件夹与带真实字幕作品待账号数据复核（当前有 fixture/开源 fixture 覆盖）。

@@ -945,9 +945,28 @@ class DlsiteController(
         return com.kiite.player.core.DownloadedLedger.present(paths)
     }
 
+    /**
+     * 某编号的作品是否已经在本机：本地曲库里有同编号项目（含按标题识别确认过的映射），
+     * 或下载台账里仍有文件在磁盘上（压缩包已下、还没解压也算）。
+     */
+    fun isDownloaded(code: String): Boolean {
+        val key = code.trim().uppercase()
+        if (key.isEmpty()) return false
+        if (downloadedOnDisk(key)) return true
+        return projects().any { p ->
+            val localCode = (p.code ?: com.kiite.player.core.TextUtils.workCode(p.name))
+                ?.trim()?.uppercase()
+                ?: codeByTitle(p.name)?.trim()?.uppercase()
+            localCode == key
+        }
+    }
+
     /** 已购里、本地还没有的作品。 */
     fun missingPurchases(): List<DlsitePurchase> {
-        val local = projects().mapNotNull { it.code?.uppercase() }.toSet()
+        val local = projects().mapNotNull { p ->
+            ((p.code ?: com.kiite.player.core.TextUtils.workCode(p.name))?.trim()?.uppercase()
+                ?: codeByTitle(p.name)?.trim()?.uppercase())
+        }.toSet()
         val rest = _purchases.value.filter {
             val c = it.code.uppercase()
             c !in local && !downloadedOnDisk(c)

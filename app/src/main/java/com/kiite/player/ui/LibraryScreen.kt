@@ -1344,8 +1344,26 @@ private fun ProjectList(
     }
     // 在线收藏区：asmr.one 喜欢 + 本机收藏（云端）+ DLsite 已购未下载。
     // 已经下载成曲库本地作品（编号能在本地项目里找到）的不再重复出现在在线区。
-    val localCodes = remember(all, dlsiteMeta) {
-        all.mapNotNull { p -> (p.code ?: vm.dlsiteCodeOf(p))?.trim()?.uppercase() }.toSet()
+    // 本地作品编号 → 项目路径（含按标题识别确认过的映射）；已下载判定与「打开本地」都靠它
+    val localProjectByCode: Map<String, String> = remember(all, dlsiteMeta) {
+        buildMap {
+            all.forEach { p ->
+                val code = (p.code ?: vm.dlsiteCodeOf(p))?.trim()?.uppercase()
+                    ?: vm.dlsiteCodeFor(p.path)?.trim()?.uppercase()
+                if (!code.isNullOrEmpty()) putIfAbsent(code, p.path)
+            }
+        }
+    }
+    val localCodes: Set<String> = localProjectByCode.keys
+    // DLsite 已下载：本地曲库命中编号，或下载台账里仍有文件在磁盘（压缩包已下未解压也算）
+    val downloadedDlsiteCodes: Set<String> = remember(localProjectByCode, purchases, downloadTasks, dlsiteDl?.completed, dlsiteMeta) {
+        buildSet {
+            addAll(localCodes)
+            purchases.forEach { p ->
+                val c = p.code.trim().uppercase()
+                if (c.isNotEmpty() && vm.isDlsiteDownloaded(c)) add(c)
+            }
+        }
     }
     val pendingPurchases = vm.missingPurchases()
     val cloudShelfItems: List<CloudShelfItem> = buildList {
@@ -2908,8 +2926,11 @@ private fun ProjectList(
                         }
                     }
                 } else {
+                    val codeKey = w.sourceId.trim().uppercase()
                     val owned = w.purchased == true ||
                         purchases.any { it.code.equals(w.sourceId, ignoreCase = true) }
+                    val localPath = localProjectByCode[codeKey]
+                    val downloaded = codeKey.isNotEmpty() && codeKey in downloadedDlsiteCodes
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -2932,7 +2953,14 @@ private fun ProjectList(
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.titleSmall,
                                 )
-                                if (owned) {
+                                if (downloaded) {
+                                    Spacer(Modifier.width(Spacing.itemGap))
+                                    Text(
+                                        "已下载",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                } else if (owned) {
                                     Spacer(Modifier.width(Spacing.itemGap))
                                     Text(
                                         "已购",
@@ -2954,10 +2982,25 @@ private fun ProjectList(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        TextAction(
-                            text = if (owned) "下载" else "购买页",
-                            onClick = { if (owned) onDownload(w.sourceId) else onBuy(w.sourceId) },
-                        )
+                        when {
+                            downloaded && localPath != null -> TextAction(
+                                text = "打开本地",
+                                onClick = { onOpen(localPath) },
+                            )
+                            downloaded -> TextAction(
+                                text = "已下载",
+                                enabled = false,
+                                onClick = {},
+                            )
+                            owned -> TextAction(
+                                text = "下载",
+                                onClick = { onDownload(w.sourceId) },
+                            )
+                            else -> TextAction(
+                                text = "购买页",
+                                onClick = { onBuy(w.sourceId) },
+                            )
+                        }
                     }
                 }
             }

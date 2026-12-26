@@ -529,6 +529,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 已购里、本地还没有的作品。 */
     fun missingPurchases(): List<com.kiite.player.core.DlsitePurchase> = dlsiteBox.missingPurchases()
 
+    /** 某编号的 DLsite 作品是否已经在本机（曲库本地项目或下载台账仍在磁盘）。 */
+    fun isDlsiteDownloaded(code: String): Boolean = dlsiteBox.isDownloaded(code)
+
     /** 已购里非音声的作品数量（用于提示被过滤掉多少）。 */
     fun skippedNonAsmr(): Int = dlsiteBox.skippedNonAsmr()
 
@@ -603,6 +606,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun downloadDlsiteOwned(code: String) {
         val key = code.trim().uppercase()
+        if (dlsiteBox.isDownloaded(key)) {
+            say("本地已有该作品（" + key + "），无需重复下载")
+            return
+        }
         val result = downloadBoard.submit(
             kind = DownloadTaskKind.DLSITE,
             title = "DLsite · " + key,
