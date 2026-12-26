@@ -90,9 +90,9 @@ class CloudFavoritesController(
                 asmrFavoriteWorks = emptyList(),
                 asmrSelectedPlaylistId = null,
                 asmrLikedKeys = emptySet(),
-                asmrError = "kikoeru 登录已过期，请重新登录",
+                asmrError = "asmr.one 登录已过期，请重新登录",
             )
-            notify("kikoeru 登录已过期，请重新登录")
+            notify("asmr.one 登录已过期，请重新登录")
             return true
         }
         return false
@@ -101,7 +101,7 @@ class CloudFavoritesController(
     fun loginAsmr(name: String, password: String) {
         val account = name.trim()
         if (account.isEmpty() || password.isEmpty()) {
-            notify("请输入 kikoeru 账号和密码")
+            notify("请输入 asmr.one 账号和密码")
             return
         }
         scope.launch {
@@ -118,17 +118,17 @@ class CloudFavoritesController(
                 )
                 if (!accountStore.save(record)) {
                     _state.value = _state.value.copy(asmrBusy = false, asmrError = "加密保存登录凭据失败")
-                    notify("kikoeru 登录凭据保存失败")
+                    notify("asmr.one 登录凭据保存失败")
                     return@launch
                 }
                 _state.value = _state.value.copy(asmrBusy = false)
-                notify("kikoeru 已登录：" + record.name)
+                notify("asmr.one 已登录：" + record.name)
                 refreshAsmr()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(asmrBusy = false, asmrError = "kikoeru 登录失败：" + readable(e))
-                notify("kikoeru 登录失败：" + readable(e))
+                _state.value = _state.value.copy(asmrBusy = false, asmrError = "asmr.one 登录失败：" + readable(e))
+                notify("asmr.one 登录失败：" + readable(e))
             }
         }
     }
@@ -151,7 +151,7 @@ class CloudFavoritesController(
         )
         cache = cache.copy(asmrLikedWorks = emptyList())
         cacheStore.save(cache)
-        notify("已退出 kikoeru 账号")
+        notify("已退出 asmr.one 账号")
     }
 
     fun refreshAsmr() {
@@ -210,7 +210,7 @@ class CloudFavoritesController(
                     _state.value = _state.value.copy(
                         asmrLoggedIn = token().let { it != null && _state.value.asmrLoggedIn },
                         asmrLoading = false,
-                        asmrError = "kikoeru 同步失败：" + readable(e),
+                        asmrError = "asmr.one 同步失败：" + readable(e),
                     )
                 }
             }
@@ -280,7 +280,7 @@ class CloudFavoritesController(
 
     /** 乐观切换「喜欢」：先更新 UI，失败回滚并提示。 */
     fun toggleLiked(work: CloudWork) {
-        val token = token() ?: run { notify("请先登录 kikoeru 账号"); return }
+        val token = token() ?: run { notify("请先登录 asmr.one 账号"); return }
         val numericId = work.numericId ?: return
         val st = _state.value
         val likedId = st.asmrLikedPlaylistId ?: run { notify("未找到喜欢歌单"); return }
@@ -332,7 +332,7 @@ class CloudFavoritesController(
     }
 
     fun setRating(work: CloudWork, rating: Int?) {
-        val token = token() ?: run { notify("请先登录 kikoeru 账号"); return }
+        val token = token() ?: run { notify("请先登录 asmr.one 账号"); return }
         val numericId = work.numericId ?: return
         scope.launch {
             try {
@@ -347,7 +347,7 @@ class CloudFavoritesController(
     }
 
     fun setProgress(work: CloudWork, progress: AsmrProgress?) {
-        val token = token() ?: run { notify("请先登录 kikoeru 账号"); return }
+        val token = token() ?: run { notify("请先登录 asmr.one 账号"); return }
         val numericId = work.numericId ?: return
         scope.launch {
             try {
@@ -368,7 +368,7 @@ class CloudFavoritesController(
     }
 
     fun addToPlaylist(playlistId: String, work: CloudWork) {
-        val token = token() ?: run { notify("请先登录 kikoeru 账号"); return }
+        val token = token() ?: run { notify("请先登录 asmr.one 账号"); return }
         val code = work.sourceId.trim().uppercase()
         if (code.isEmpty()) { notify("作品编号缺失"); return }
         scope.launch {
@@ -385,7 +385,7 @@ class CloudFavoritesController(
     }
 
     fun removeFromPlaylist(playlistId: String, work: CloudWork) {
-        val token = token() ?: run { notify("请先登录 kikoeru 账号"); return }
+        val token = token() ?: run { notify("请先登录 asmr.one 账号"); return }
         val numericId = work.numericId ?: return
         scope.launch {
             try {

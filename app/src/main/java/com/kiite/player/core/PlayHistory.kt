@@ -463,7 +463,7 @@ object MediaSourceTag {
 
     fun label(path: String?): String = when {
         path == null || path.isBlank() -> "本地"
-        path.startsWith("remote:asmr:") -> "kikoeru"
+        path.startsWith("remote:asmr:") -> "asmr.one"
         path.startsWith("remote:dlsite:") -> "DLsite"
         path.startsWith("remote:") -> "云端"
         else -> "本地"

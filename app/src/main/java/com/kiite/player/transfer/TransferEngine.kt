@@ -2,6 +2,7 @@ package com.kiite.player.transfer
 
 import android.content.Context
 import android.os.Build
+import com.kiite.player.data.UserDataAssets
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -84,37 +85,19 @@ object TransferEngine {
     private const val MAX_APP_DATA_TOTAL = 256L * 1024 * 1024
     private const val PROGRESS_INTERVAL_MS = 120L
 
-    /** 应用内部数据白名单（相对 filesDir）。不带 DataStore 本体、缓存、日志、原始音频备份。 */
-    private val APP_DATA_FILES = listOf(
-        "bookmarks.json",
-        "history.json",
-        "progress.json",
-        "reading_positions.json",
-        "ratings.txt",
-        "tags.json",
-        "work-meta.json",
-        "script_calibration.json",
-        "script_relation_anchors.json",
-        "search_history.json",
-        "smart-collections.json",
-        "manual-links.json",
-        "hidden-projects.json",
-        "ignored-script-tracks.json",
-        "custom-covers.json",
-        "dlsite-works.json",
-        "dlsite-purchases.json",
-        "dlsite-title-links.json",
-        "dlsite-cookies.json",
-        "downloaded-codes.txt",
-        "download_tasks.json",
-        "avatar.jpg",
-        "custom-background.img",
-    )
+    /**
+     * 应用内部数据白名单（相对 filesDir），从 [UserDataAssets] 的换机清单派生。
+     * 不带 DataStore 本体、缓存、日志、原始音频备份。
+     */
+    private val APP_DATA_FILES: List<String>
+        get() = UserDataAssets.ASSETS
+            .filter { it.transfer && !it.isDirectory }
+            .map { it.path }
 
-    private val APP_DATA_DIRS = listOf(
-        "custom-covers",
-        "imported-scripts",
-    )
+    private val APP_DATA_DIRS: List<String>
+        get() = UserDataAssets.ASSETS
+            .filter { it.transfer && it.isDirectory }
+            .map { it.path.removeSuffix("/") }
 
     fun deviceName(): String {
         val maker = Build.MANUFACTURER?.trim().orEmpty()

@@ -10,11 +10,11 @@ app/src/main/java/com/kiite/player/
 ├── AsmrApplication.kt      Application：Coil ImageLoader、全局初始化
 ├── MainActivity.kt         单 Activity + Compose
 ├── AppInfo.kt             版本号/作者信息的唯一读取口（BuildConfig）
-├── core/     48 files     纯逻辑与模型：扫描、台本解析、标签读写、DLsite 页面解析、SemVer、格式化、展示文案、路径重定位、新功能教程数据与触发
-├── data/     24 files     持久化与网络：DataStore、JSON 存储、原子写、备份/恢复、asmr.one / DLsite 客户端、更新检查
-├── domain/   14 files     Controller：把 data 层能力包成 StateFlow + 挂起函数，供 UI 调用
-├── ui/       26 files     Compose 界面 + MainViewModel（唯一 ViewModel），页面层只做组装；显示格式化/文案走 core/TimeFormat、core/ProjectTexts
-├── playback/  9 files     Media3 ExoPlayer、MediaSessionService、A-B 循环、音效、睡眠定时
+├── core/     56 files     纯逻辑与模型：扫描、台本解析、标签读写、DLsite 页面解析、SemVer、格式化、展示文案、路径重定位、下载路径与任务文案映射、主题三态循环、新功能教程数据
+├── data/     37 files     持久化与网络：DataStore、JSON 存储、原子写、备份/恢复、统一数据资产清单（UserDataAssets）、旧路径重写（UserDataPaths）、asmr.one / DLsite 客户端、更新检查
+├── domain/   18 files     Controller：把 data 层能力包成 StateFlow + 挂起函数，供 UI 调用；含 CloudNav（云端二级页路由纯栈逻辑）
+├── ui/       69 files     Compose 界面 + MainViewModel（唯一 ViewModel），页面按职责拆分（Player*/Library*/Settings*/Home*/CloudNavHost 等）；显示格式化/文案走 core/TimeFormat、core/ProjectTexts
+├── playback/ 12 files     Media3 ExoPlayer、MediaSessionService、A-B 循环、音效、睡眠定时
 ├── download/  1 file      前台下载服务（asmr.one 与 DLsite 共用一条通知）
 ├── pdf/       1 file      PDFBox 抽取台本文字
 └── util/      3 files     SAF 路径还原、权限、相册保存
@@ -83,17 +83,21 @@ Debug 构建在设置主页有「云端播放调试」入口（仅 debug）。
 让 AppRoot 在底部继续展示迷你播放条（只出迷你条，不出导航胶囊）；本地 `ProjectDetail` 对应
 `miniBarOnly`，两种详情页底部统一只保留迷你条。`AppRoot` 的 `FloatingNavBar` 支持在胶囊上
 左右拖动切换首页 / 曲库 / 设置，且底部悬浮栏在 `navigationBars` inset 为 0 的机型上也保底
-`Spacing.xl + Spacing.sm` 的底部间距。曲库页在本地作品前有「在线收藏」区：
+`Spacing.xl + Spacing.sm` 的底部间距。曲库页在本地作品前有「云端待下载」区：
 合并 asmr.one 喜欢歌单（`CloudFavoritesUiState.asmrFavoriteWorks`，缓存 `asmrLikedWorks`）、
 本机收藏（云端来源）与 `missingPurchases()` 的 DLsite 已购未下载，和本地作品同级显示，已下载/本地已有
 同编号作品自动隐藏；卡片直接调用 `downloadAsmrOne` / `downloadDlsiteOwned` 复用既有下载与入库链路
-（DLsite zip 完成后自动解压入库一次）。本地作品按编号命中 `LibraryOrigin`（`DLsite 已购` / `asmr.one 收藏`）
-显示来源标签，并参与 `LibraryFilterSpec.origin` 筛选（`LibraryFilterItem.origins`）。封面显示统一走 `ui/CoverModels.kt` 的 `coverModel()`，
+（DLsite zip 完成后自动解压入库一次）。本地作品按编号命中 `LibraryOrigin`（`DLsite 已购` / `asmr.one 来源`）
+显示来源标签，并参与 `LibraryFilterSpec.origin` 筛选（`LibraryFilterItem.origins`）。
+云端二级页统一走 `CloudNavHost`：`首页/收藏/曲库` 的云端入口只声明来源 + id，详情动作（asmr.one 下载→文件选择、
+DLsite 官方页→内嵌 WebView、登录、播放）由 Host 统一提供；`CloudRouteStack` 是显式栈（返回只弹栈顶），
+每层用 `SaveableStateHolder` 按路由保存状态，`CloudCatalogController.loadAsmr/loadDlsite` 对同一 `(source,id)` 命中缓存不重拉，
+手动刷新/重试才 `force = true`。封面显示统一走 `ui/CoverModels.kt` 的 `coverModel()`，
 本地路径走 `File`、远端 URL 直接交给 Coil；`PlayerArtwork` 始终有不透明渐变兜底。`AppLog` 记录业务事件、
 未捕获异常堆栈与前台主线程卡顿（2.5s 阈值），并可通过 FileProvider 导出带设备/版本头的日志文件分享给作者。播放页在 `currentRemote != null` 时通过
 `RemoteTrackDescriptor.toDisplayTrackEntry()` 复用原始 `PlayerScreen`（封面 / 进度 / 倍速 / 睡眠定时 /
-音效 / 在线字幕），本地专属入口按远端状态隐藏：选择台本、写入标签、校准、资源诊断、书签（走带按钮与
-逐句书签）、换封面、返回本地作品详情与本地收藏；「作品详细」改为展示远端曲目信息，字幕加载失败可在
+音效 / 在线字幕 / 书签（走带按钮与逐句书签）），本地专属入口按远端状态隐藏：选择台本、写入标签、校准、
+资源诊断、换封面、返回本地作品详情与本地收藏；「作品详细」改为展示远端曲目信息，字幕加载失败可在
 台本空态点「重新加载字幕」（`CloudSubtitleController.retry()`）。`RemoteSubtitleLoader` 负责
 字幕下载（≤5MB、同源才带 Bearer），`CloudSubtitleController` 异步加载且失败不影响音频播放。
 
@@ -127,24 +131,31 @@ DLsite 菜单的「在线播放」统一路由到云端详情页。
 
 ## 5. UI
 
-`ui/AppRoot.kt` 是导航骨架（Navigation Compose），其余 Screen 都是无状态 Composable + 回调。
-`MainViewModel` 是唯一的 ViewModel，聚合各 Controller，暴露 `StateFlow` 与 `fun`；它不写业务逻辑，
-只做转发和提示。界面样式集中在 `AppRoot` 的主题与 `asmrShape` 等小工具里，改动前先看现有页面保持一致。
+`ui/AppRoot.kt` 是导航骨架，**不使用 Navigation Compose**：当前 Tab 用 `rememberSaveable` 状态 + `AnimatedContent`
+切换，播放页是盖在主页上的一层；云端二级页由 `CloudNavHost` + `CloudRouteStack` 显式栈管理。其余 Screen 都是
+Composable + 回调组装；二级页骨架统一走 `SubPageScaffold` / `SubPageTopBar`，弹窗统一走 `AppDialog` /
+`ConfirmDialog`，页面层只用 `Spacing.*` / `Radius.*` / `IconSize.*` / `Motion.*` 令牌。
+`MainViewModel` 是唯一的 ViewModel，聚合各 Controller，暴露 `StateFlow` 与转发方法，不写业务逻辑；
+asmr.one 原生下载转发拆在 `ui/MainViewModelAsmrDownloads.kt` 的扩展函数里（调用签名不变）。
+页面按职责拆分：`PlayerScreen / PlayerSheets / PlayerVideo / PlayerImageViews / PlayerQueuePanel / PlayerControls /
+PlayerScriptReading`、`LibraryScreen / LibraryDetail`、`SettingsScreen / SettingsPages`、`HomeScreen / HomeSubpages`。
 
 ## 6. 测试
 
-- `app/src/test/` 下是纯 JVM 单测（82 个测试类 / 718 个用例），覆盖版本比较、扫描/匹配、标签读写、通用时间与文案格式化、台本解析、备份恢复、下载状态机、睡眠定时、引导与教程触发等。
+- `app/src/test/` 下是纯 JVM 单测（101 个测试文件 / 850 个用例），覆盖版本比较、扫描/匹配、标签读写、通用时间与文案格式化、台本解析、备份恢复、统一资产清单与路径重写、下载路径与任务文案映射、下载状态机、云端导航栈、主题三态循环、睡眠定时、引导与教程触发等。
 - 文件/网络边界用 `TemporaryFolder` 与自写的 `ServerSocket` 迷你 HTTP/TCP 服务（`TinyServer`）在 JVM 上跑，不依赖 MockWebServer。
 - 静态门禁：`scripts/check_ui_tokens.py`、`scripts/check_a11y.py`、`scripts/check_version.py`、`scripts/sync_changelog.py --check`。
 - 跑：`./gradlew :app:testDebugUnitTest`。测试分层、性能基线与设备验收脚本见 `docs/TESTING.md`、`docs/performance-report.md`、`docs/regression-checklist.md`。
 - **没有** instrumentation 测试；UI 行为靠 `scripts/ui_verify.sh`（含 `acceptance` 主链路模式）在真机/模拟器验证。
-- `MainViewModel`（约 3300 行）仍是唯一 ViewModel；批次 8 评估后只抽出了页面内的纯格式化/展示函数（`core/TimeFormat`、`core/ProjectTexts`），未做风险高的大拆分，后续功能建议继续把纯规则下沉到 `core/` 并用单测钉住。
+- `MainViewModel`（约 4000 行）仍是唯一 ViewModel；阶段 4 已把页面文件按职责拆分、把 asmr.one 原生下载转发移出为扩展函数，并把纯规则（`DownloadPaths`、`DownloadTaskUi`、`ThemeCycle`、`CloudRouteStack`、`UserDataAssets`/`UserDataPaths`）下沉到可单测层。后续可继续按领域拆 `MainViewModel`。
 
-**云端发现与统一收藏（阶段 4）**：首页新增「云端发现」楼层（`CloudDiscoverSection`，asmr.one 热门 +
-DLsite 排行，断网只影响本楼层并保留缓存提示），「更多」进入全屏 `CloudExploreScreen`（双来源、搜索、排序、
-分页、hideR18 过滤与补拉）；「收藏」进入 `CloudFavoritesScreen`（全部 / 本机收藏 / asmr.one / DLsite 只读）。
+**云端发现与统一收藏**：首页有「云端发现」楼层（`CloudDiscoverSection`，asmr.one 热门 + DLsite 排行，
+断网只影响本楼层并保留缓存提示）；「更多」带 `LibraryIntent.source` 打开曲库搜索页并自动展开云端结果
+（已无独立 `CloudExploreScreen`）；「收藏」进入 `CloudNavHost` 渲染的 `CloudFavoritesScreen`
+（全部 / 本机收藏 / asmr.one / DLsite 只读，tab 与滚动位置在嵌套页返回时保留）。
 `CloudFavoritesController` 管理 asmr.one 正式账号（`AsmrOneAccountStore` 加密 token；喜欢 / 歌单 / 标记 /
 评分单字段 PUT，歌单加入传 RJ 字符串数组、移除传数字数组，乐观更新失败回滚；退出登录清空本账号视图）与
 DLsite 收藏夹只读缓存（`DlsiteWishlistClient`，解析失败保留旧缓存；`cloud-favorites-cache.json` 不进备份）。
 `DlsiteStoreClient` 负责新作 / 排行 / 折扣页解析与 `product/info/ajax` 每批 ≤50 的元数据补全。
-备份白名单仅新增 `cloud-local-favorites.json`；远端字幕缓存写 `cacheDir/remote-subtitles/`，由设置页「清理缓存」随整个 `cacheDir` 统一统计与清空。
+数据备份/换机白名单统一由 `data/UserDataAssets.kt` 描述：JSON 备份 v3 含自定义封面图片 / 自定义背景 / 导入台本（Base64 存入 `appData`，超限给警告），一键换机含云端本地收藏与云端播放队列；恢复 / 换机后由 `data/UserDataPaths.kt` 重写文件与设置里的旧绝对路径。
+远端字幕缓存写 `cacheDir/remote-subtitles/`，由设置页「清理缓存」随整个 `cacheDir` 统一统计与清空。

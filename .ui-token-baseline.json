@@ -12,7 +12,7 @@
   "app/src/main/java/com/kiite/player/ui/DlsiteDownloadScreen.kt": {
     "color": 0,
     "dp": 0,
-    "legacy": 10
+    "legacy": 8
   },
   "app/src/main/java/com/kiite/player/ui/DlsiteLoginScreen.kt": {
     "color": 0,
@@ -22,17 +22,37 @@
   "app/src/main/java/com/kiite/player/ui/HomeScreen.kt": {
     "color": 0,
     "dp": 0,
-    "legacy": 7
+    "legacy": 4
+  },
+  "app/src/main/java/com/kiite/player/ui/LibraryDetail.kt": {
+    "color": 0,
+    "dp": 0,
+    "legacy": 17
   },
   "app/src/main/java/com/kiite/player/ui/LibraryScreen.kt": {
     "color": 0,
     "dp": 0,
-    "legacy": 38
+    "legacy": 16
+  },
+  "app/src/main/java/com/kiite/player/ui/PlayerImageViews.kt": {
+    "color": 0,
+    "dp": 0,
+    "legacy": 4
   },
   "app/src/main/java/com/kiite/player/ui/PlayerScreen.kt": {
     "color": 0,
     "dp": 0,
-    "legacy": 11
+    "legacy": 3
+  },
+  "app/src/main/java/com/kiite/player/ui/PlayerSheets.kt": {
+    "color": 0,
+    "dp": 0,
+    "legacy": 1
+  },
+  "app/src/main/java/com/kiite/player/ui/PlayerVideo.kt": {
+    "color": 0,
+    "dp": 0,
+    "legacy": 3
   },
   "app/src/main/java/com/kiite/player/ui/ScriptCalibrationUi.kt": {
     "color": 0,
@@ -44,10 +64,15 @@
     "dp": 0,
     "legacy": 4
   },
+  "app/src/main/java/com/kiite/player/ui/SettingsPages.kt": {
+    "color": 0,
+    "dp": 0,
+    "legacy": 21
+  },
   "app/src/main/java/com/kiite/player/ui/SettingsScreen.kt": {
     "color": 0,
     "dp": 0,
-    "legacy": 47
+    "legacy": 20
   },
   "app/src/main/java/com/kiite/player/ui/TransferScreen.kt": {
     "color": 0,

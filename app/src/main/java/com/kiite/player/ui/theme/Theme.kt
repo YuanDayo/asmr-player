@@ -134,9 +134,9 @@ enum class ThemeMode(val id: String, val label: String) {
 enum class BackgroundPreset(val id: String, val label: String) {
     NONE("none", "默认"),
     DEEP_SEA("deep_sea", "深海渐变"),
-    SAKURA("sakura", "夜樱"),
-    MINT("mint", "薄荷"),
-    PAPER("paper", "纸纹");
+    SAKURA("sakura", "夜樱渐变"),
+    MINT("mint", "薄荷渐变"),
+    PAPER("paper", "纸纹底");
 
     companion object {
         fun of(id: String?): BackgroundPreset = values().firstOrNull { it.id == id } ?: NONE
@@ -150,10 +150,10 @@ enum class SkinStyle(val id: String, val label: String) {
     // 旧版 iOS 风格：12dp 圆角 + 耳机青强调色（想切回以前的界面就选它）
     CLASSIC("classic", "经典（旧版）"),
     BRIGHT("bright", "明快"),
-    DEEP_SEA("deep_sea", "深海"),
-    MINT("mint", "薄荷"),
-    SAKURA("sakura", "樱花"),
-    PAPER("paper", "纸质");
+    DEEP_SEA("deep_sea", "深海配色"),
+    MINT("mint", "薄荷配色"),
+    SAKURA("sakura", "樱花配色"),
+    PAPER("paper", "纸质配色");
 
     companion object {
         fun of(id: String?): SkinStyle = values().firstOrNull { it.id == id } ?: EDITORIAL

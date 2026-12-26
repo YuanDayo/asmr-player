@@ -103,10 +103,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.kiite.player.AppInfo
-import com.kiite.player.core.FEATURE_TOUR_VERSION
-import com.kiite.player.core.FeatureTourTrigger
 import com.kiite.player.core.OnboardingTrigger
-import com.kiite.player.core.featureTourTrigger
 import com.kiite.player.core.onboardingTrigger
 import com.kiite.player.ui.components.ThemeGlyph
 import com.kiite.player.ui.components.InlineLoading
@@ -252,6 +249,9 @@ private fun Modifier.swipeBetweenTabs(
 fun AppRoot(vm: MainViewModel = viewModel()) {
     val context = LocalContext.current
     var granted by remember { mutableStateOf(Permissions.hasAllFilesAccess(context)) }
+    // 未授权时可以选择先进入受限模式：在线浏览 / 收藏 / 设置可用，本地曲库与扫描暂停。
+    // 授权后 ON_RESUME 重查 granted=true，自动恢复完整功能。
+    var restricted by rememberSaveable { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     DisposableEffect(lifecycleOwner) {
@@ -264,18 +264,23 @@ fun AppRoot(vm: MainViewModel = viewModel()) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    if (!granted) {
+    if (!granted && !restricted) {
         PermissionScreen(
             onGrant = { Permissions.requestAllFilesAccess(context) },
             onRecheck = { granted = Permissions.hasAllFilesAccess(context) },
+            onContinueRestricted = { restricted = true },
         )
     } else {
-        MainScaffold(vm)
+        MainScaffold(vm, restricted = !granted)
     }
 }
 
 @Composable
-private fun PermissionScreen(onGrant: () -> Unit, onRecheck: () -> Unit) {
+private fun PermissionScreen(
+    onGrant: () -> Unit,
+    onRecheck: () -> Unit,
+    onContinueRestricted: () -> Unit = {},
+) {
     Surface(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().padding(RootDim.pad28),
@@ -295,6 +300,14 @@ private fun PermissionScreen(onGrant: () -> Unit, onRecheck: () -> Unit) {
             PrimaryAction(text = "去授权", onClick = onGrant)
             Spacer(Modifier.height(Spacing.sm))
             SecondaryAction(text = "已授权，重新检测", onClick = onRecheck)
+            Spacer(Modifier.height(Spacing.md))
+            TextAction(text = "暂不授权，进入受限模式", onClick = onContinueRestricted)
+            Spacer(Modifier.height(Spacing.xs))
+            Text(
+                "受限模式下可浏览在线内容、收藏与设置；本地曲库扫描暂不可用，之后授权即可恢复。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -305,7 +318,8 @@ private fun PermissionScreen(onGrant: () -> Unit, onRecheck: () -> Unit) {
     ExperimentalLayoutApi::class,
 )
 @Composable
-private fun MainScaffold(vm: MainViewModel) {
+private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
+    LaunchedEffect(restricted) { vm.setRestrictedMode(restricted) }
     // 用 rememberSaveable 让当前标签在旋转屏幕后保持不变（否则横竖屏切换会跳回曲库）
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // 重复点击当前标签 → 该页回到顶部（计数自增，页面自己监听，见 theme/TabReselect.kt）
@@ -447,7 +461,7 @@ private fun MainScaffold(vm: MainViewModel) {
     var onboardingOpen by remember { mutableStateOf(false) }
     // 只补条款页（老用户已经看过功能页，引导内容升了一版）
     var onboardingLegalOnly by remember { mutableStateOf(false) }
-    // 更新后的「新功能演示教程」：与首启引导同一层全屏覆盖，一次看到当前教程版本
+    // 「功能介绍与教程」里手动重看的新功能教程：与首启引导同一层全屏覆盖
     var featureTourOpen by remember { mutableStateOf(false) }
     // 「设置 → 关于 → 功能介绍」手动重看：和首启走同一层，只是不写盘
     val onboardingReplay by vm.onboardingReplay.collectAsStateWithLifecycle()
@@ -484,29 +498,8 @@ private fun MainScaffold(vm: MainViewModel) {
             }
         }
     }
-    // 新功能教程自动触发：等首启引导与本次更新日志都处理完再弹，避免两层面板叠在一起。
-    // 判断本身在 core/featureTourTrigger（有单测）；新装用户走完引导时已把教程记成已看。
-    val changelogPending = settings.seenVersion != null && settings.seenVersion != AppInfo.VERSION_NAME
-    LaunchedEffect(
-        settings.onboardingSeen,
-        settings.onboardingVersion,
-        settings.featureTourSeen,
-        changelogPending,
-        onboardingOpen,
-        featureTourOpen,
-    ) {
-        if (!onboardingOpen && !featureTourOpen && !changelogPending &&
-            featureTourTrigger(
-                onboardingSeen = settings.onboardingSeen,
-                onboardingVersion = settings.onboardingVersion,
-                requiredOnboardingVersion = ONBOARDING_GUIDE_VERSION,
-                tourSeenVersion = settings.featureTourSeen,
-                currentTourVersion = FEATURE_TOUR_VERSION,
-            ) == FeatureTourTrigger.SHOW
-        ) {
-            featureTourOpen = true
-        }
-    }
+    // 更新后只自动弹一次更新日志；新功能教程不再自动串行弹出，
+    // 用户可从更新日志弹窗或「设置 → 关于 → 功能介绍与教程」手动进入（Q6 默认）。
     LaunchedEffect(settings.seenVersion, settings.onboardingSeen) {
         when {
             // 首启引导期间什么都不做：既不叠更新日志，也不记「已看过这一版」——
@@ -1314,10 +1307,14 @@ private fun FloatingTopBar(
                     com.kiite.player.ui.theme.ThemeMode.LIGHT -> false
                 }
                 IconButton(
-                    onClick = { vm.setThemeMode(if (darkNow) "light" else "dark") },
+                    // 三态循环：跟随系统 → 浅色 → 深色 → 跟随系统
+                    onClick = { vm.setThemeMode(com.kiite.player.core.ThemeCycle.next(mode.id)) },
                     modifier = Modifier
                         .size(ControlSize.bar)
-                        .semantics { contentDescription = if (darkNow) "切换到浅色主题" else "切换到深色主题" },
+                        .semantics {
+                            contentDescription = "主题：" + mode.label + "，点击切换到" +
+                                com.kiite.player.core.ThemeCycle.label(com.kiite.player.core.ThemeCycle.next(mode.id))
+                        },
                 ) {
                     ThemeGlyph(
                         dark = darkNow,

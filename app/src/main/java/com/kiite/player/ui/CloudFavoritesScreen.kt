@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,21 +71,19 @@ fun CloudFavoritesScreen(
 ) {
     val state by vm.cloudFavoritesState.collectAsStateWithLifecycle()
     val localFavorites by vm.localFavorites.collectAsStateWithLifecycle()
-    var tab by remember { mutableIntStateOf(0) }
+    // tab / 筛选状态用 rememberSaveable：进入详情再返回时由 CloudNavHost 的
+    // SaveableStateHolder 恢复，不会被重置回第一个 tab。
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     var showDlsiteLogin by remember { mutableStateOf(false) }
     var showAsmrLogin by remember { mutableStateOf(false) }
-    var folderFilter by remember { mutableStateOf<String?>(null) }
-    var onlyDiscount by remember { mutableStateOf(false) }
+    var folderFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var onlyDiscount by rememberSaveable { mutableStateOf(false) }
     var playlistWork by remember { mutableStateOf<CloudWork?>(null) }
 
     BackHandler { onBack() }
     DisposableEffect(Unit) {
         vm.setChromeHidden(true)
         onDispose { vm.setChromeHidden(false) }
-    }
-    LaunchedEffect(Unit) {
-        vm.refreshAsmrFavorites()
-        vm.refreshDlsiteWishlist()
     }
     if (showDlsiteLogin) {
         DlsiteLoginScreen(startUrl = "https://www.dlsite.com/maniax/") {
@@ -112,7 +111,7 @@ fun CloudFavoritesScreen(
     val tabs = listOf(
         "全部" to (localFavorites.size + state.asmrWorks.size + state.dlsiteWorks.size),
         "本机收藏" to localFavorites.size,
-        "kikoeru" to state.asmrWorks.size,
+        "asmr.one" to state.asmrWorks.size,
         "DLsite 收藏" to state.dlsiteWorks.size,
     )
 
@@ -123,21 +122,17 @@ fun CloudFavoritesScreen(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Spacing.xs, vertical = Spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "返回") }
-            Text(
-                "收藏",
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-            )
-            IconButton(onClick = {
-                if (tab == 3) vm.refreshDlsiteWishlist() else vm.refreshAsmrFavorites()
-            }) { Icon(Icons.Default.Refresh, "刷新收藏") }
-        }
+        com.kiite.player.ui.components.SubPageTopBar(
+            title = "收藏",
+            onBack = onBack,
+            modifier = Modifier.padding(vertical = Spacing.xs),
+            titleStyle = MaterialTheme.typography.titleLarge,
+            actions = {
+                IconButton(onClick = {
+                    if (tab == 3) vm.refreshDlsiteWishlist() else vm.refreshAsmrFavorites()
+                }) { Icon(Icons.Default.Refresh, "刷新收藏") }
+            },
+        )
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.lg),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -156,7 +151,7 @@ fun CloudFavoritesScreen(
                     val merged = buildList {
                         localFavorites.forEach { add(it.work to "本机收藏") }
                         state.asmrWorks.forEach { w ->
-                            add(w to if (w.key in state.asmrLikedKeys) "kikoeru · 喜欢" else "kikoeru · 歌单")
+                            add(w to if (w.key in state.asmrLikedKeys) "asmr.one · 喜欢" else "asmr.one · 歌单")
                         }
                         state.dlsiteWorks.forEach { entry ->
                             add(entry.work to ("DLsite" + (entry.folder?.let { " · " + it } ?: "")))
@@ -196,15 +191,15 @@ fun CloudFavoritesScreen(
                             Column(Modifier.fillMaxWidth().padding(Spacing.lg)) {
                                 Text(
                                     if (state.asmrAccountName != null) {
-                                        "kikoeru 上次账号「" + state.asmrAccountName + "」登录已失效，请重新登录；本机收藏与 DLsite 收藏不受影响。"
+                                        "asmr.one 上次账号「" + state.asmrAccountName + "」登录已失效，请重新登录；本机收藏与 DLsite 收藏不受影响。"
                                     } else {
-                                        "登录 kikoeru 正式账号后可同步：喜欢、歌单、收听标记与评分。未登录时本机收藏照常可用。"
+                                        "登录 asmr.one 正式账号后可同步：喜欢、歌单、收听标记与评分。未登录时本机收藏照常可用。"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Spacer(Modifier.height(Spacing.sm))
-                                PrimaryAction(text = "登录 kikoeru", onClick = { showAsmrLogin = true })
+                                PrimaryAction(text = "登录 asmr.one", onClick = { showAsmrLogin = true })
                             }
                         }
                     } else {
@@ -212,7 +207,7 @@ fun CloudFavoritesScreen(
                             Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        "kikoeru · " + (state.asmrAccountName ?: "已登录"),
+                                        "asmr.one · " + (state.asmrAccountName ?: "已登录"),
                                         modifier = Modifier.weight(1f),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
@@ -247,7 +242,7 @@ fun CloudFavoritesScreen(
                         if (state.asmrLoading) {
                             item(key = "asmr-loading") {
                                 InlineLoading(
-                                    text = "正在同步 kikoeru 收藏…",
+                                    text = "正在同步 asmr.one 收藏…",
                                     modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.md),
                                     style = MaterialTheme.typography.labelMedium,
                                 )
@@ -396,7 +391,7 @@ private fun AsmrFavoriteRow(
     var ratingMenu by remember { mutableStateOf(false) }
     var progressMenu by remember { mutableStateOf(false) }
     Column {
-        CloudWorkCard(work = work, badge = if (liked) "kikoeru · 喜欢" else "kikoeru", onClick = onClick)
+        CloudWorkCard(work = work, badge = if (liked) "asmr.one · 喜欢" else "asmr.one", onClick = onClick)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Spacing.gap18),
             verticalAlignment = Alignment.CenterVertically,
@@ -472,7 +467,7 @@ internal fun AsmrLoginDialog(
     var password by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("登录 kikoeru") },
+        title = { Text("登录 asmr.one") },
         text = {
             Column {
                 Text(

@@ -1191,7 +1191,7 @@ class DlsiteController(
             val outcome = withContext(kotlinx.coroutines.Dispatchers.IO) {
                 // 每个下载的作品解压成曲库根目录下的独立一级文件夹，
                 // 否则全落在 DLsite/ 里会被当成同一个总项目
-                val root = rootPath()?.let { java.io.File(it) }
+                val rootPathValue = rootPath()
                 var written = 0
                 var failed = 0
                 val errors = ArrayList<String>(2)
@@ -1201,7 +1201,8 @@ class DlsiteController(
                     setBusy("extract", "正在解压 ${index + 1}/${paths.size}：$name")
                     // 分卷文件名带「 第N部分」，解压目标要去掉后缀，让同一作品的几卷落进同一个文件夹
                     val label = java.io.File(path).nameWithoutExtension.replace(Regex(""" 第\d+部分$"""), "")
-                    val target = root?.let { java.io.File(it, label) }
+                    val target = com.kiite.player.core.DownloadPaths.extractTarget(rootPathValue, label)
+                        ?.let { java.io.File(it) }
                     val one = runCatching { repo.extractZip(path, target) }
                     written += one.getOrDefault(0)
                     if (one.isFailure) {
@@ -1327,8 +1328,7 @@ class DlsiteController(
      * 都会在下面再建一层 `DLsite/`（用户已经选到 DLsite 目录时不再套一层）。
      */
     private fun downloadBase(): String? =
-        downloadDir()?.trim()?.takeIf { it.isNotEmpty() }
-            ?: rootPath()?.trim()?.takeIf { it.isNotEmpty() }
+        com.kiite.player.core.DownloadPaths.dlsiteBase(downloadDir(), rootPath())
 
     /** 只对 DLsite 自己（及其子域）附带登录态。 */
     private fun isDlsiteHost(url: String): Boolean = runCatching {

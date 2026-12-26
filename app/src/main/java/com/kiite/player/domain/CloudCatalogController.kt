@@ -410,9 +410,17 @@ class CloudCatalogController(
         }
     }
 
-    fun loadAsmr(workId: Long, lowQuality: Boolean = false) {
+    fun loadAsmr(workId: Long, lowQuality: Boolean = false, force: Boolean = false) {
+        val key = workId.toString()
+        val current = _detail.value
+        // 同一作品已有结果（或正在加载）时直接复用：嵌套页返回不重拉。手动刷新走 force。
+        if (!force && current.source == CloudSource.ASMR_ONE && current.id == key &&
+            (current.loading || current.work != null)
+        ) {
+            return
+        }
         job?.cancel()
-        _detail.value = CloudDetailState(source = CloudSource.ASMR_ONE, id = workId.toString(), loading = true)
+        _detail.value = CloudDetailState(source = CloudSource.ASMR_ONE, id = key, loading = true)
         job = scope.launch {
             val next = try {
                 fetchAsmrDetail(workId, lowQuality)
@@ -429,9 +437,15 @@ class CloudCatalogController(
         }
     }
 
-    fun loadDlsite(code: String) {
-        job?.cancel()
+    fun loadDlsite(code: String, force: Boolean = false) {
         val normalized = CloudKeys.normalizeDlsiteCode(code) ?: code.trim().uppercase()
+        val current = _detail.value
+        if (!force && current.source == CloudSource.DLSITE && current.id == normalized &&
+            (current.loading || current.work != null)
+        ) {
+            return
+        }
+        job?.cancel()
         _detail.value = CloudDetailState(source = CloudSource.DLSITE, id = normalized, loading = true)
         job = scope.launch {
             val next = try {

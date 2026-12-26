@@ -125,7 +125,7 @@ class DownloadService : Service() {
             "下载",
             NotificationManager.IMPORTANCE_LOW, // 低优先级：不响铃、不弹横幅，只安静显示进度
         ).apply {
-            description = "应用内下载进度（kikoeru / DLsite）"
+            description = "应用内下载进度（asmr.one / DLsite）"
             setShowBadge(false)
             enableVibration(false)
             setSound(null, null)
@@ -169,7 +169,7 @@ class DownloadService : Service() {
         }
         return Model(
             kind = KIND_ASMR,
-            title = st.title.ifBlank { "kikoeru 下载" },
+            title = st.title.ifBlank { "asmr.one 下载" },
             line = line,
             detail = detail,
             subText = if (st.running && st.fileName.isNotBlank()) detail else null,
@@ -291,7 +291,7 @@ class DownloadService : Service() {
                     when (m.kind) {
                         KIND_DLSITE -> "取消 DLsite"
                         KIND_UPDATE -> "取消更新"
-                        else -> "取消 kikoeru"
+                        else -> "取消 asmr.one"
                     }
                 } else {
                     "取消"

@@ -106,7 +106,14 @@ fun CloudWorkDetailScreen(
     onDownloadAsmr: ((AsmrOneWork) -> Unit)? = null,
     onOpenDlsiteWeb: (code: String, url: String) -> Unit = { _, _ -> },
 ) {
-    val detail by vm.cloudDetail.collectAsStateWithLifecycle()
+    val detailState by vm.cloudDetail.collectAsStateWithLifecycle()
+    // 从另一个详情切过来时，先按「加载中」渲染，避免一瞬间闪出上一个作品的内容；
+    // 同一作品（嵌套页返回）直接用控制器缓存，不重新请求。
+    val detail = if (detailState.source == source && detailState.id == id) {
+        detailState
+    } else {
+        CloudDetailState(source = source, id = id, loading = true)
+    }
     val favorites by vm.localFavorites.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val currentRemote by vm.currentRemote.collectAsStateWithLifecycle()
@@ -147,7 +154,6 @@ fun CloudWorkDetailScreen(
         onDispose {
             vm.setChromeHidden(false)
             vm.setMiniBarOverlay(false)
-            vm.closeCloudDetail()
         }
     }
     LaunchedEffect(showDlsiteLogin) { vm.setMiniBarOverlay(!showDlsiteLogin) }
@@ -172,13 +178,13 @@ fun CloudWorkDetailScreen(
         val work = detail.work
         when {
             detail.loading -> {
-                CloudStateTopBar("云端详情", onBack)
+                com.kiite.player.ui.components.SubPageTopBar(title = "云端详情", onBack = onBack, titleStyle = MaterialTheme.typography.titleLarge)
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     InlineLoading(text = "正在加载云端详情…", style = MaterialTheme.typography.bodyMedium)
                 }
             }
             !detail.error.isNullOrBlank() -> {
-                CloudStateTopBar("云端详情", onBack)
+                com.kiite.player.ui.components.SubPageTopBar(title = "云端详情", onBack = onBack, titleStyle = MaterialTheme.typography.titleLarge)
                 Column(
                     Modifier.fillMaxSize().padding(Spacing.xl),
                     verticalArrangement = Arrangement.Center,
@@ -194,13 +200,13 @@ fun CloudWorkDetailScreen(
                 }
             }
             work == null -> {
-                CloudStateTopBar("云端详情", onBack)
+                com.kiite.player.ui.components.SubPageTopBar(title = "云端详情", onBack = onBack, titleStyle = MaterialTheme.typography.titleLarge)
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("没有找到作品", style = MaterialTheme.typography.bodyMedium)
                 }
             }
             settings.hideR18 && detail.isBlockedByR18 -> {
-                CloudStateTopBar("云端详情", onBack)
+                com.kiite.player.ui.components.SubPageTopBar(title = "云端详情", onBack = onBack, titleStyle = MaterialTheme.typography.titleLarge)
                 Column(
                     Modifier.fillMaxSize().padding(Spacing.xl),
                     verticalArrangement = Arrangement.Center,
@@ -322,7 +328,7 @@ private fun CloudDetailBody(
         if (hasLocalCopy) add("本地曲库" to "已有本地版本")
         add(
             "来源" to when (work.source) {
-                CloudSource.ASMR_ONE -> "kikoeru"
+                CloudSource.ASMR_ONE -> "asmr.one"
                 CloudSource.DLSITE -> "DLsite"
                 CloudSource.LOCAL -> "本地"
             },
@@ -510,7 +516,7 @@ private fun CloudDetailBody(
             }
             item(key = "source-foot") {
                 Text(
-                    "在线流为 kikoeru 镜像提供的公开播放地址；断网或镜像异常时可重试，字幕加载失败不影响音频。",
+                    "在线流为 asmr.one 镜像提供的公开播放地址；断网或镜像异常时可重试，字幕加载失败不影响音频。",
                     modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.lg),
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.onSurfaceVariant,
@@ -692,24 +698,6 @@ private fun CloudSectionTitle(title: String) {
         )
         Spacer(Modifier.width(Spacing.sm))
         MiuixText(title, style = MaterialTheme.typography.titleSmall)
-    }
-}
-
-@Composable
-private fun CloudStateTopBar(title: String, onBack: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = Spacing.xs, vertical = Spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
-        }
-        Text(
-            title,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-        )
     }
 }
 

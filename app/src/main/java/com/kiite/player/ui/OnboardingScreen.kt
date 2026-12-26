@@ -113,7 +113,7 @@ private val Pages = listOf(
     ),
     OnboardingPage(
         "在线获取与下载",
-        "首页两个入口分别通往 DLsite（已购作品 / 在线搜索）与 kikoeru（免费资源站），搜到作品后可以直接下载入库。",
+        "首页两个入口分别通往 DLsite（已购作品 / 在线搜索）与 asmr.one（免费资源站），搜到作品后可以直接下载入库。",
         listOf(
             "下载任务可暂停、续传、取消与重试，重启后仍接着跑",
             "压缩包下载完可直接解压入库，重名文件自动另存",
@@ -156,7 +156,7 @@ const val ONBOARDING_GUIDE_VERSION = 1
  *   判断本身在 `core/onboardingTrigger()`，有单测，不要在这里另写一套。
  *
  * 「跳过」只跳过功能页，条款仍然要读、要勾 —— 免责声明不能靠一次误触就算同意过。
- * 想重看功能页走「设置 → 关于 → 功能介绍」（`vm.replayOnboarding()`，不写盘）。
+ * 想重看功能页走「设置 → 关于 → 功能介绍与教程」（`vm.replayOnboarding()`，不写盘）。
  * 升级后的「新功能演示教程」是另一份内容（见 [FeatureTourScreen]），两者不混用。
  */
 @Composable

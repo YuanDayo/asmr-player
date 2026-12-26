@@ -61,7 +61,9 @@ import com.kiite.player.data.CacheManager
 import com.kiite.player.data.HistoryFile
 import com.kiite.player.data.HistoryStore
 import com.kiite.player.data.LibraryRepository
+import com.kiite.player.data.PathRewriteContext
 import com.kiite.player.data.ProgressStore
+import com.kiite.player.data.UserDataPaths
 import com.kiite.player.data.ReadingPositionStore
 import com.kiite.player.data.SettingsStore
 import com.kiite.player.playback.PlayerConnection
@@ -628,7 +630,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- 下载任务队列（D1：排队 / 暂停 / 继续 / 取消 / 重试 / 重启恢复） ----------
 
-    private val downloadBoard: com.kiite.player.domain.DownloadTaskBoard
+    internal val downloadBoard: com.kiite.player.domain.DownloadTaskBoard
         get() = com.kiite.player.domain.DownloadTasks.get()
 
     /** 任务列表（新任务在前）；应用重启后也能看到上次未完成的任务。 */
@@ -637,7 +639,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 当前正在执行的 DLsite / asmr.one 任务 id（下载器状态回写看板用）。 */
     private var activeDlsiteTaskId: String? = null
-    private var activeAsmrTaskId: String? = null
+    internal var activeAsmrTaskId: String? = null
 
     /** 网页捕获的直链专用 Cookie：只在内存里等调度器取用，不写盘。 */
     private val transientDirectCookies = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -702,7 +704,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     runCatching { com.kiite.player.download.DownloadService.start(getApplication()) }
                 } else {
                     activeAsmrTaskId = null
-                    board.fail(task.id, com.kiite.player.core.DownloadErrors.classify("kikoeru 下载器正忙，请稍后重试"))
+                    board.fail(task.id, com.kiite.player.core.DownloadErrors.classify("asmr.one 下载器正忙，请稍后重试"))
                 }
             }
             null -> board.fail(task.id, com.kiite.player.core.DownloadErrors.classify("任务缺少执行信息"))
@@ -1103,7 +1105,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 { backup ->
                     val dataNote = if (backup.appData.isNotEmpty()) "、" + backup.appData.size + " 类本地数据" else ""
                     val credNote = if (backup.dlsiteCookies.isNotEmpty()) "、登录状态" else "（未含登录状态）"
-                    say("备份已导出：设置" + dataNote + credNote + "、" + backup.works.size + " 部作品清单")
+                    val warnNote = if (backup.manifest.warnings.isNotEmpty()) {
+                        "；提示：" + backup.manifest.warnings.joinToString("；")
+                    } else {
+                        ""
+                    }
+                    say("备份已导出：设置" + dataNote + credNote + "、" + backup.works.size + " 部作品清单" + warnNote)
                 },
                 { e -> say("导出失败：" + (e.message ?: "未知错误")) },
             )
@@ -1142,7 +1149,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }.getOrNull()
             }
             val app = getApplication<Application>()
-            val appData = if (includeAppData) AppDataAssets.collect(app.filesDir) else emptyMap()
+            val collected = if (includeAppData) {
+                AppDataAssets.collectForBackup(app.filesDir)
+            } else {
+                AppDataAssets.Collected(emptyMap(), emptyList())
+            }
             val cookies = if (includeCredentials) {
                 runCatching { dlsiteCookiesSnapshot() }.getOrDefault(emptyMap())
             } else {
@@ -1157,7 +1168,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 includesCredentials = includeCredentials,
                 dlsitePurchases = dlsiteBox.purchases.value,
                 works = map.values.toList(),
-                appData = appData,
+                appData = collected.appData,
+                warnings = collected.warnings,
             )
         }.getOrThrow()
     }
@@ -1204,22 +1216,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * 按预览确认执行恢复：默认 [RestoreMode.MERGE] 只补缺失数据，REPLACE 才覆盖；
+     * 设置与头像由 [restoreSettings] 单独决定（合并默认关闭、覆盖默认开启）；
      * 登录 Cookie 默认不写回，只有用户单独确认 [restoreCredentials] 才恢复。
-     * 本地数据文件在写入前自动快照，任何一步失败整体回滚。
+     * 本地数据文件、设置与头像在写入前自动快照，任何一步失败整体回滚。
      */
-    fun applyBackupImport(mode: RestoreMode, restoreCredentials: Boolean) {
+    fun applyBackupImport(
+        mode: RestoreMode,
+        restoreCredentials: Boolean,
+        restoreSettings: Boolean = BackupRestore.defaultRestoreSettings(mode),
+    ) {
         val backup = pendingBackup ?: return
         val preview = _backupPreview.value ?: return
         if (!preview.compatible) return
         pendingBackup = null
         _backupPreview.value = null
         viewModelScope.launch {
-            val result = applyBackup(backup, mode, restoreCredentials)
+            val result = applyBackup(backup, mode, restoreCredentials, restoreSettings)
             _backupRestoreResult.value = result
             if (result.ok) {
-                _restoredWorks.value = backup.works
+                if (result.settingsRestored) _restoredWorks.value = backup.works
                 val extra = buildString {
-                    append("已恢复设置与 ").append(result.written).append(" 个本地数据文件")
+                    append(if (result.settingsRestored) "已恢复设置与 " else "已恢复 ")
+                        .append(result.written).append(" 个本地数据文件")
                     if (result.credentialsRestored) append("、登录状态")
                     if (result.needsRestart) append("；重启应用后生效")
                 }
@@ -1234,6 +1252,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         backup: BackupFile,
         mode: RestoreMode,
         restoreCredentials: Boolean,
+        restoreSettings: Boolean,
     ): BackupRestoreResult {
         val app = getApplication<Application>()
         val filesDir = app.filesDir
@@ -1246,8 +1265,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (avatarFile.isFile) runCatching { avatarFile.readBytes() }.getOrNull() else null
         }
         val plan = withContext(Dispatchers.IO) { BackupRestore.plan(backup, filesDir, mode) }
+        val rewriteContext = PathRewriteContext(
+            oldRoot = backup.settings.rootPath,
+            newRoot = if (restoreSettings) backup.settings.rootPath else oldSettings.rootPath,
+            newFilesDir = filesDir.absolutePath,
+        )
         val applied = withContext(Dispatchers.IO) {
-            runCatching { BackupRestore.applyAppData(backup, filesDir, plan) }
+            runCatching { BackupRestore.applyAppData(backup, filesDir, plan, rewriteContext) }
                 .getOrElse { RestoreApplyResult(false, 0, plan.skipped, it.message ?: "写入本地数据失败") }
         }
         if (!applied.ok) {
@@ -1258,23 +1282,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 error = applied.error ?: "写入本地数据失败",
                 snapshotDir = applied.snapshotDir,
                 worksCount = oldWorks.size,
+                warnings = applied.warnings + plan.warnings,
             )
         }
         val store = com.kiite.player.data.DlsiteStore(app)
+        val snapshotDir = File(applied.snapshotDir ?: File(filesDir, BackupRestore.SNAPSHOT_DIR).absolutePath)
+        var settingsSnapshotSaved = false
         try {
-            settingsStore.overwriteAll(backup.settings)
-            var restored = backup.settings
-            if (backup.avatarBase64 != null) {
-                val bytes = Base64.decode(backup.avatarBase64, Base64.DEFAULT)
-                if (!AtomicFiles.writeBytes(avatarFile, bytes)) error("头像写入失败")
-                settingsStore.setAvatarPath(avatarFile.absolutePath)
-                restored = restored.copy(avatarPath = avatarFile.absolutePath)
-            } else {
-                settingsStore.setAvatarPath(null)
-                restored = restored.copy(avatarPath = null)
+            if (restoreSettings) {
+                val saved = withContext(Dispatchers.IO) {
+                    BackupRestore.snapshotSettingsAndAvatar(filesDir, snapshotDir, oldSettings)
+                }
+                if (!saved) error("无法保存恢复前的设置与头像快照")
+                settingsSnapshotSaved = true
+                val restored = BackupRestore.applySettingsAndAvatar(backup, filesDir)
+                settingsStore.overwriteAll(restored)
+                _settings.value = restored
             }
-            _settings.value = restored
-            val restorePurchases = backup.dlsitePurchases.isNotEmpty() || mode == RestoreMode.REPLACE
+            val restorePurchases = restoreSettings &&
+                (backup.dlsitePurchases.isNotEmpty() || mode == RestoreMode.REPLACE)
             if (restorePurchases) dlsiteBox.restorePurchases(backup.dlsitePurchases)
             var creds = false
             if (restoreCredentials && backup.dlsiteCookies.isNotEmpty()) {
@@ -1287,33 +1313,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 written = applied.written,
                 skipped = applied.skipped,
                 snapshotDir = applied.snapshotDir,
-                settingsRestored = true,
+                settingsRestored = restoreSettings,
                 credentialsRestored = creds,
                 purchasesCount = if (restorePurchases) backup.dlsitePurchases.size else oldPurchases.size,
-                worksCount = backup.works.size,
+                worksCount = if (restoreSettings) backup.works.size else oldWorks.size,
                 needsRestart = applied.written > 0,
+                warnings = applied.warnings + plan.warnings,
             )
         } catch (e: Exception) {
-            val snapshot = File(applied.snapshotDir ?: File(filesDir, BackupRestore.SNAPSHOT_DIR).absolutePath)
             withContext(Dispatchers.IO) {
-                runCatching { BackupRestore.rollbackAppData(filesDir, snapshot) }
+                runCatching { BackupRestore.rollbackAppData(filesDir, snapshotDir) }
             }
-            runCatching { settingsStore.overwriteAll(oldSettings) }
-            _settings.value = oldSettings
+            val snapshotSettings = if (settingsSnapshotSaved) {
+                withContext(Dispatchers.IO) { BackupRestore.restoreSettingsSnapshot(filesDir, snapshotDir) }
+            } else {
+                null
+            }
+            val rollbackSettings = snapshotSettings ?: oldSettings
+            runCatching { settingsStore.overwriteAll(rollbackSettings) }
+            _settings.value = rollbackSettings
             runCatching { dlsiteBox.restorePurchases(oldPurchases) }
             runCatching {
                 clearDlsiteSession()
                 restoreDlsiteCookies(oldCookies)
                 if (oldCookies.isEmpty()) store.clearCookies() else store.saveCookies(oldCookies)
             }
-            runCatching {
-                if (oldAvatarBytes != null) {
-                    AtomicFiles.writeBytes(avatarFile, oldAvatarBytes)
-                } else if (avatarFile.exists()) {
-                    avatarFile.delete()
+            if (snapshotSettings == null) {
+                runCatching {
+                    if (oldAvatarBytes != null) {
+                        AtomicFiles.writeBytes(avatarFile, oldAvatarBytes)
+                    } else if (avatarFile.exists()) {
+                        avatarFile.delete()
+                    }
                 }
+                runCatching { settingsStore.setAvatarPath(oldSettings.avatarPath) }
             }
-            runCatching { settingsStore.setAvatarPath(oldSettings.avatarPath) }
             return BackupRestoreResult(
                 ok = false,
                 written = 0,
@@ -1321,6 +1355,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 error = e.message ?: "恢复失败",
                 snapshotDir = applied.snapshotDir,
                 worksCount = oldWorks.size,
+                warnings = applied.warnings + plan.warnings,
             )
         }
     }
@@ -1491,7 +1526,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     val store = com.kiite.player.data.DlsiteStore(app)
                     try {
-                        val patched = decoded.settings.copy(rootPath = target.absolutePath)
+                        val patched = UserDataPaths.rewriteSettings(
+                            decoded.settings.copy(rootPath = target.absolutePath),
+                            PathRewriteContext(
+                                oldRoot = decoded.settings.rootPath,
+                                newRoot = target.absolutePath,
+                                newFilesDir = app.filesDir.absolutePath,
+                            ),
+                        )
                         settingsStore.overwriteAll(patched)
                         var restored = patched
                         decoded.avatarBase64?.let { b64 ->
@@ -1507,6 +1549,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         dlsiteBox.restorePurchases(decoded.dlsitePurchases)
                         _restoredWorks.value = decoded.works
                         restoredWorksCount = decoded.works.size
+                        val rewriteWarnings = withContext(Dispatchers.IO) {
+                            UserDataPaths.rewriteInstalledFiles(
+                                app.filesDir,
+                                PathRewriteContext(
+                                    oldRoot = decoded.settings.rootPath,
+                                    newRoot = target.absolutePath,
+                                    newFilesDir = app.filesDir.absolutePath,
+                                ),
+                            )
+                        }
+                        if (rewriteWarnings.isNotEmpty()) warning = rewriteWarnings.joinToString("；")
                     } catch (e: Exception) {
                         // 恢复设置中途失败：本机原有设置 / 头像 / 登录态 / 已购全部回滚，只保留新曲库目录
                         runCatching { settingsStore.overwriteAll(oldSettings) }
@@ -1633,7 +1686,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val title = work.title ?: work.sourceId ?: ("#" + work.id)
         val r = downloadBoard.submit(
             kind = DownloadTaskKind.ASMRONE,
-            title = "Kikoeru · " + title,
+            title = "asmr.one · " + title,
             dedupeKey = "asmrone:" + work.id,
             spec = DownloadJobSpec.AsmrOne(work),
         )
@@ -1942,14 +1995,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- 曲库（转发到 LibraryController） ----------
 
+    /** 受限模式：未授予「所有文件访问」时暂停本地扫描/选目录，在线与设置功能照常。 */
+    private val _restrictedMode = MutableStateFlow(false)
+    val restrictedMode: StateFlow<Boolean> = _restrictedMode.asStateFlow()
+
+    fun setRestrictedMode(enabled: Boolean) {
+        _restrictedMode.value = enabled
+    }
+
     fun setRoot(path: String?) {
+        if (_restrictedMode.value) {
+            say("受限模式：未授予「所有文件访问」，本地曲库暂不可用；请到权限页或系统设置授权")
+            return
+        }
         viewModelScope.launch {
             settingsStore.setRootPath(path)
             if (path == null) library.clear() else library.rescan()
         }
     }
 
-    fun rescan() = library.rescan()
+    fun rescan() {
+        if (_restrictedMode.value || !com.kiite.player.util.Permissions.hasAllFilesAccess(getApplication())) {
+            if (_restrictedMode.value) {
+                say("受限模式：未授予「所有文件访问」，本地曲库暂不可用；请到权限页或系统设置授权")
+            }
+            return
+        }
+        library.rescan()
+    }
 
     /** 取消进行中的扫描：已扫描到的部分丢弃，原有曲库保持不变。 */
     fun cancelScan() = library.cancelScan()
@@ -2060,13 +2133,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val result = runCatching { com.kiite.player.playback.RemotePlaybackRuntime.buildAsmrQueue(workId) }
             result.onSuccess { descriptors ->
                 if (descriptors.isEmpty()) {
-                    say("kikoeru 作品 $workId 没有可选音频")
+                    say("asmr.one 作品 $workId 没有可选音频")
                 } else {
                     playback.playRemote(descriptors, 0)
-                    say("开始播放 kikoeru：${descriptors.first().title}（${descriptors.size} 首）")
+                    say("开始播放 asmr.one：${descriptors.first().title}（${descriptors.size} 首）")
                 }
             }.onFailure { e ->
-                say("kikoeru 播放准备失败：" + (e.message ?: e.javaClass.simpleName))
+                say("asmr.one 播放准备失败：" + (e.message ?: e.javaClass.simpleName))
             }
         }
     }
@@ -2177,16 +2250,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         when (current.source) {
             com.kiite.player.core.CloudSource.ASMR_ONE -> {
                 com.kiite.player.playback.RemotePlaybackRuntime.lowQualityPreferred = lowQuality
-                current.id?.toLongOrNull()?.let { cloudCatalog.loadAsmr(it, lowQuality) }
+                current.id?.toLongOrNull()?.let { cloudCatalog.loadAsmr(it, lowQuality, force = true) }
             }
-            com.kiite.player.core.CloudSource.DLSITE -> current.id?.let { cloudCatalog.loadDlsite(it) }
+            com.kiite.player.core.CloudSource.DLSITE -> current.id?.let { cloudCatalog.loadDlsite(it, force = true) }
             else -> Unit
         }
     }
 
     /** 切换 asmr.one 播放音质：只改变播放解析时用 lowStreamUrl 还是 streamUrl，不重选音轨、不重载详情。 */
     fun setAsmrLowQuality(lowQuality: Boolean) {
-        com.kiite.player.data.AppLog.log("切换 kikoeru 音质：" + if (lowQuality) "省流优先" else "原始音质")
+        com.kiite.player.data.AppLog.log("切换 asmr.one 音质：" + if (lowQuality) "省流优先" else "原始音质")
         com.kiite.player.playback.RemotePlaybackRuntime.lowQualityPreferred = lowQuality
     }
 
@@ -2643,7 +2716,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         hits = merged,
                         total = total,
                         page = page,
-                        error = if (merged.isEmpty()) "kikoeru 没有搜到相关作品" else null,
+                        error = if (merged.isEmpty()) "asmr.one 没有搜到相关作品" else null,
                     )
                 }
                 .onFailure {
@@ -2656,71 +2729,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _asmrSearch.value = AsmrOneSearchState()
     }
 
-    // ---------- asmr.one 原生下载 ----------
-    //
-    // 网页里的下载按钮是 JS blob 流，WebView 拦不到；直接走它的公开 API
-    // （guest 登录 → /api/tree 列文件 → /api/media 逐个下），见 [AsmrOneController]。
-
-    private val asmrBox: com.kiite.player.domain.AsmrOneController =
+    // asmr.one 原生下载转发已拆到 MainViewModelAsmrDownloads.kt（扩展函数，调用签名不变）。
+    internal val asmrBox: com.kiite.player.domain.AsmrOneController =
         com.kiite.player.domain.AsmrOneDownloads.get(getApplication())
-
-    /** 当前 asmr.one 下载状态（null = 空闲）；下载本身跑在应用级作用域，切页面/后台都不会断。 */
-    val asmrDownload: StateFlow<com.kiite.player.domain.AsmrOneController.DownloadState?> = asmrBox.state
-
-    /** 拉作品文件树（文件选择页用）。 */
-    suspend fun fetchAsmrTree(work: com.kiite.player.core.AsmrOneWork): Result<com.kiite.player.core.AsmrOneTreeNode> =
-        runCatching { asmrBox.fetchTree(work.id) }
-
-    /** 已探测到的文件体积（source → 字节），下载前估算容量用。 */
-    val asmrSizes: StateFlow<Map<String, Long>> = asmrBox.sizes
-
-    /** 探测勾选文件的体积；已探测过的直接命中缓存，不会重复发请求。 */
-    suspend fun probeAsmrSizes(workId: Long, sources: List<String>) {
-        runCatching { asmrBox.probeSizes(workId, sources) }
-    }
-
-    /** 曲库根目录剩余可用空间（拿不到目录或异常时为 null，界面就不显示剩余空间）。 */
-    fun asmrFreeBytes(): Long? {
-        val root = _settings.value.rootPath?.takeIf { it.isNotBlank() } ?: return null
-        return runCatching { java.io.File(root).usableSpace }.getOrNull()?.takeIf { it > 0 }
-    }
-
-
-    fun downloadAsmrOne(
-        work: com.kiite.player.core.AsmrOneWork,
-        files: List<com.kiite.player.core.AsmrOneTreeNode>? = null,
-        rootName: String? = null,
-    ) {
-        val title = work.title ?: work.sourceId ?: ("#" + work.id)
-        val result = downloadBoard.submit(
-            kind = DownloadTaskKind.ASMRONE,
-            title = "Kikoeru · " + title,
-            dedupeKey = "asmrone:" + work.id,
-            spec = DownloadJobSpec.AsmrOne(work = work, files = files, rootName = rootName),
-        )
-        if (!result.added) {
-            if (result.task.status == com.kiite.player.core.DownloadTaskStatus.PAUSED) {
-                downloadBoard.resume(result.task.id)
-                say("继续之前暂停的下载：" + result.task.title)
-            } else {
-                say(result.message)
-            }
-        }
-    }
-
-    fun cancelAsmrDownload() {
-        // 老页面上的「取消」：如果正在跑 asmr 任务，走任务队列取消；否则直接叫停下载器
-        val active = activeAsmrTaskId
-        if (active != null) cancelDownloadTask(active) else asmrBox.cancel()
-    }
-
-    fun pauseAsmrDownload() {
-        val active = activeAsmrTaskId
-        if (active != null) pauseDownloadTask(active) else asmrBox.pause()
-    }
-
-    fun clearAsmrDownload() = asmrBox.clear()
-
 
     // ---------- 定时停止播放 ----------
     //
@@ -2903,7 +2914,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setImmersive(value: Boolean) = viewModelScope.launch { settingsStore.setImmersive(value) }
 
-    fun setDetailLayout(value: String) = viewModelScope.launch { settingsStore.setDetailLayout(value) }
 
     /** 曲库显示方式：直接指定 list / medium / large。 */
     fun setProjectLayout(value: String) {
@@ -3743,7 +3753,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     )
                     loadSmartCollections()
                     loadSearchHistory()
-                    if (s.scanOnStart && s.rootPath != null) rescan()
+                    if (s.scanOnStart && s.rootPath != null && !_restrictedMode.value) rescan()
                 }
             }
         }

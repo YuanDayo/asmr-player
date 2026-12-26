@@ -54,7 +54,7 @@ object AsmrOneClient {
                 outcome.onSuccess { return@runBlocking it.first to base }
                 last = outcome.exceptionOrNull()
             }
-            throw last ?: IOException("所有 kikoeru 域名都登录失败")
+            throw last ?: IOException("所有 asmr.one 域名都登录失败")
         }
     }
 

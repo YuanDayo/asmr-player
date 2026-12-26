@@ -279,7 +279,7 @@ private fun LoadingStatePreview() {
 private fun InlineLoadingPreview() {
     AsmrTheme(themeMode = com.kiite.player.ui.theme.ThemeMode.LIGHT) {
         InlineLoading(
-            text = "正在搜索 kikoeru…",
+            text = "正在搜索 asmr.one…",
             modifier = Modifier.padding(Spacing.lg),
             style = MaterialTheme.typography.labelMedium,
         )

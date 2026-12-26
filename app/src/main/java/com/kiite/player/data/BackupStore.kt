@@ -3,6 +3,7 @@ package com.kiite.player.data
 import com.kiite.player.core.DlsitePurchase
 import java.io.File
 import java.security.MessageDigest
+import java.util.Base64
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -17,7 +18,7 @@ data class BackupManifestEntry(
     val kind: String = "appData",
 )
 
-/** 版本化清单：生成时间、数据版本、是否含登录凭证、逐文件校验值。 */
+/** 版本化清单：生成时间、数据版本、是否含登录凭证、逐文件校验值、导出时的提示。 */
 @Serializable
 data class BackupManifest(
     val generatedAt: Long = 0L,
@@ -25,6 +26,8 @@ data class BackupManifest(
     val dataVersion: Int = BackupStore.CURRENT_FORMAT,
     val includesCredentials: Boolean = false,
     val entries: List<BackupManifestEntry> = emptyList(),
+    /** 导出时被跳过的数据（超大小上限等），导入预览里原样展示。 */
+    val warnings: List<String> = emptyList(),
 )
 
 /** 备份校验结果。 */
@@ -47,12 +50,16 @@ data class BackupValidation(
  * DLsite 缓存 / 下载任务等本地数据文件的原文）与 `manifest`（逐文件大小 + SHA-256、数据版本、
  * 生成时间、是否含登录凭证）。
  *
+ * v3：`appData` 也能携带二进制资产（`custom-covers/` 图片、`custom-background.img`、
+ * `imported-scripts/`），值为标准 Base64 文本；清单仍按存储文本计算大小与 SHA-256。
+ * 资产范围与白名单统一由 [UserDataAssets] 描述。
+ *
  * 登录 Cookie 默认**不**写入普通备份；用户明确勾选后才带上，并在恢复时默认不写回（需再次确认）。
- * 旧版 v1 备份仍可读取、校验（提示无逐文件校验值）与恢复。
+ * 旧版 v1 / v2 备份仍可读取、校验与恢复。
  */
 @Serializable
 data class BackupFile(
-    /** 格式版本：2 起带 manifest 与 appData；读取时兼容 1。 */
+    /** 格式版本：2 起带 manifest 与 appData，3 起 appData 可含 Base64 二进制资产；读取时兼容 1。 */
     val format: Int = BackupStore.CURRENT_FORMAT,
     val exportedAt: Long = 0L,
     val appVersion: String = "",
@@ -65,7 +72,7 @@ data class BackupFile(
     val dlsitePurchases: List<DlsitePurchase> = emptyList(),
     /** 之前有的作品（用于换机后批量补下）。 */
     val works: List<BackupWork> = emptyList(),
-    /** v2：本地数据文件相对 filesDir 的路径 → UTF-8 原文（只含白名单数据，不含 Cookie/设置）。 */
+    /** v2 起：本地数据文件相对 filesDir 的路径 → 文本原文；v3 起二进制资产存标准 Base64。 */
     val appData: Map<String, String> = emptyMap(),
     /** v2：版本化清单（逐文件大小 + SHA-256）。 */
     val manifest: BackupManifest = BackupManifest(),
@@ -82,59 +89,142 @@ data class BackupWork(
 )
 
 /**
- * 纳入普通备份的本地数据白名单（E2 数据资产清单中的「作品索引 / 元数据 / 历史 / 收藏 / 书签 /
- * 台本匹配 / 个性化设置」里的文件类部分）。登录态（dlsite-cookies.json）与设置 / 已购 / 头像
- * 各自有独立字段，不在这里重复。
+ * 纳入普通备份的本地数据白名单：由 [UserDataAssets] 派生，不再单独手写。
+ * 登录态（dlsite-cookies.json）与设置 / 已购 / 头像各自有独立字段，不在这里重复。
  */
 object AppDataAssets {
 
     data class Spec(val name: String, val label: String)
 
-    val FILES = listOf(
-        Spec("history.json", "播放历史"),
-        Spec("bookmarks.json", "书签"),
-        Spec("progress.json", "续播进度"),
-        Spec("reading_positions.json", "台本阅读位置"),
-        Spec("ratings.txt", "作品分级"),
-        Spec("tags.json", "自定义标签"),
-        Spec("work-meta.json", "作品标题与简介"),
-        Spec("script_calibration.json", "台本校准"),
-        Spec("script_relation_anchors.json", "台本文件锚点"),
-        Spec("manual-links.json", "手动指定台本"),
-        Spec("hidden-projects.json", "隐藏作品"),
-        Spec("ignored-script-tracks.json", "忽略的台本提醒"),
-        Spec("custom-covers.json", "自定义封面映射"),
-        Spec("search_history.json", "搜索历史"),
-        Spec("smart-collections.json", "智能集合"),
-        Spec("dlsite-works.json", "DLsite 元数据缓存"),
-        Spec("dlsite-title-links.json", "DLsite 标题识别映射"),
-        Spec("downloaded-codes.txt", "已下载编号"),
-        Spec("download_tasks.json", "下载任务"),
-        Spec("cloud-local-favorites.json", "本机云端收藏"),
-    )
+    /** 采集结果：文本 + base64 二进制资产；超限 / 读取失败的文件进入 warnings。 */
+    data class Collected(val appData: Map<String, String>, val warnings: List<String>)
 
-    private val labels = FILES.associate { it.name to it.label }
+    const val MAX_TEXT_FILE_BYTES = 8L * 1024 * 1024
+    const val MAX_BINARY_FILE_BYTES = 16L * 1024 * 1024
+    const val MAX_BINARY_TOTAL_BYTES = 32L * 1024 * 1024
+    const val MAX_BINARY_FILES = 500
 
-    fun labelOf(name: String): String = labels[name] ?: name
+    /** 普通备份里的文本资产（保持旧 API：按清单顺序的 name/label）。 */
+    val FILES: List<Spec> = UserDataAssets.ASSETS
+        .filter { it.backup && !it.isDirectory && it.kind == UserDataAssets.Kind.APP_DATA }
+        .map { Spec(it.path, it.label) }
 
-    fun allowed(name: String): Boolean = labels.containsKey(name)
+    private val labels = UserDataAssets.ASSETS
+        .filter { !it.isDirectory }
+        .associate { it.path to it.label }
+
+    fun labelOf(name: String): String = labels[name] ?: UserDataAssets.labelOf(name)
+
+    fun allowed(name: String): Boolean = UserDataAssets.isBackupPath(name)
 
     /** 采集白名单内存在的文本数据文件（按白名单顺序）；单文件上限 8MB，读失败直接跳过。 */
-    fun collect(filesDir: File, maxBytes: Long = 8L * 1024 * 1024): Map<String, String> {
+    fun collect(filesDir: File, maxBytes: Long = MAX_TEXT_FILE_BYTES): Map<String, String> =
+        collectText(filesDir, maxBytes, ArrayList())
+
+    private fun collectText(
+        filesDir: File,
+        maxBytes: Long,
+        warnings: MutableList<String>,
+    ): Map<String, String> {
         val out = LinkedHashMap<String, String>()
         for (spec in FILES) {
             val file = File(filesDir, spec.name)
-            if (!file.isFile || file.length() > maxBytes) continue
-            val text = runCatching { file.readText() }.getOrNull() ?: continue
+            if (!file.isFile) continue
+            if (file.length() > maxBytes) {
+                warnings.add("「" + spec.label + "」超过 " + (maxBytes / (1024 * 1024)) + " MB，未包含在备份中")
+                continue
+            }
+            val text = runCatching { file.readText() }.getOrNull()
+            if (text == null) {
+                warnings.add("「" + spec.label + "」读取失败，未包含在备份中")
+                continue
+            }
             out[spec.name] = text
         }
         return out
     }
+
+    /**
+     * 采集整份 JSON 备份数据：文本资产按原文，二进制资产（自定义封面图片、自定义背景、
+     * 导入台本）按标准 Base64 编码。单文件 / 总大小 / 文件数超限时跳过并写入警告，不静默丢弃。
+     */
+    fun collectForBackup(
+        filesDir: File,
+        maxTextBytes: Long = MAX_TEXT_FILE_BYTES,
+        maxBinaryFileBytes: Long = MAX_BINARY_FILE_BYTES,
+        maxBinaryTotalBytes: Long = MAX_BINARY_TOTAL_BYTES,
+        maxBinaryFiles: Int = MAX_BINARY_FILES,
+    ): Collected {
+        val warnings = ArrayList<String>()
+        val out = LinkedHashMap(collectText(filesDir, maxTextBytes, warnings))
+        var totalBinary = 0L
+        var binaryCount = 0
+        var limitNotified = false
+        for (asset in UserDataAssets.ASSETS) {
+            if (!asset.backup || asset.kind != UserDataAssets.Kind.BINARY) continue
+            val files: List<Pair<String, File>> = if (asset.isDirectory) {
+                val dir = File(filesDir, asset.path.removeSuffix("/"))
+                if (!dir.isDirectory) continue
+                dir.listFiles().orEmpty()
+                    .filter { it.isFile && !it.name.startsWith(".") && !it.name.endsWith(".kiite-tmp") }
+                    .sortedBy { it.name }
+                    .map { asset.path + it.name to it }
+            } else {
+                val f = File(filesDir, asset.path)
+                if (!f.isFile) continue
+                listOf(asset.path to f)
+            }
+            for ((rel, file) in files) {
+                if (binaryCount >= maxBinaryFiles) {
+                    if (!limitNotified) {
+                        warnings.add(asset.label + "数量超过 " + maxBinaryFiles + " 个，其余文件未包含在备份中")
+                        limitNotified = true
+                    }
+                    break
+                }
+                val size = file.length()
+                if (size > maxBinaryFileBytes) {
+                    warnings.add(
+                        asset.label + "「" + file.name + "」超过 " +
+                            (maxBinaryFileBytes / (1024 * 1024)) + " MB，未包含在备份中",
+                    )
+                    continue
+                }
+                if (totalBinary + size > maxBinaryTotalBytes) {
+                    if (!limitNotified) {
+                        warnings.add(
+                            asset.label + "合计超过 " + (maxBinaryTotalBytes / (1024 * 1024)) +
+                                " MB，其余文件未包含在备份中",
+                        )
+                        limitNotified = true
+                    }
+                    break
+                }
+                val bytes = runCatching { file.readBytes() }.getOrNull()
+                if (bytes == null) {
+                    warnings.add(asset.label + "「" + file.name + "」读取失败，未包含在备份中")
+                    continue
+                }
+                out[rel] = Base64.getEncoder().encodeToString(bytes)
+                totalBinary += size
+                binaryCount++
+            }
+        }
+        return Collected(out, warnings)
+    }
+
+    /** 备份里存储的文本/Base64 → 实际文件字节；损坏时抛出异常。 */
+    fun bytesOf(path: String, stored: String): ByteArray =
+        if (UserDataAssets.isBinaryPath(path)) {
+            Base64.getDecoder().decode(stored)
+        } else {
+            stored.toByteArray(Charsets.UTF_8)
+        }
 }
 
 object BackupStore {
 
-    const val CURRENT_FORMAT = 2
+    const val CURRENT_FORMAT = 3
     const val MIN_FORMAT = 1
 
     private val json = Json {
@@ -143,9 +233,37 @@ object BackupStore {
         prettyPrint = true
     }
 
+    private val settingsJson = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
     fun encode(file: BackupFile): String = json.encodeToString(BackupFile.serializer(), file)
 
     fun decode(text: String): BackupFile = json.decodeFromString(BackupFile.serializer(), text)
+
+    /** 恢复前设置快照用：只编码设置本体（不含备份封装）。 */
+    fun encodeSettings(settings: AppSettings): String =
+        settingsJson.encodeToString(AppSettings.serializer(), settings)
+
+    fun decodeSettings(text: String): AppSettings =
+        settingsJson.decodeFromString(AppSettings.serializer(), text)
+
+    /** 恢复预览里展示「勾选恢复设置与头像会替换成什么」的摘要行。 */
+    fun settingsSummary(settings: AppSettings, hasAvatar: Boolean): List<String> {
+        val theme = when (settings.themeMode) {
+            "dark" -> "深色"
+            "light" -> "浅色"
+            else -> "跟随系统"
+        }
+        return buildList {
+            add("主题：" + theme)
+            if (settings.nickname.isNotBlank()) add("昵称：" + settings.nickname)
+            add("曲库目录：" + (settings.rootPath?.takeIf { it.isNotBlank() } ?: "未设置"))
+            add("下载目录：" + (settings.downloadDir?.takeIf { it.isNotBlank() } ?: "默认"))
+            add(if (hasAvatar) "头像：备份中的自定义头像" else "头像：备份不含头像")
+        }
+    }
 
     fun sha256(text: String): String = sha256(text.toByteArray(Charsets.UTF_8))
 
@@ -161,6 +279,7 @@ object BackupStore {
         appVersion: String,
         generatedAt: Long = System.currentTimeMillis(),
         dataVersion: Int = CURRENT_FORMAT,
+        warnings: List<String> = emptyList(),
     ): BackupManifest = BackupManifest(
         generatedAt = generatedAt,
         appVersion = appVersion,
@@ -170,6 +289,7 @@ object BackupStore {
             val bytes = text.toByteArray(Charsets.UTF_8)
             BackupManifestEntry(path = path, sizeBytes = bytes.size.toLong(), sha256 = sha256(bytes))
         },
+        warnings = warnings,
     )
 
     /** 组装一份 v2 备份；Cookie 仅在 [includesCredentials] 为 true 时保留。 */
@@ -183,6 +303,7 @@ object BackupStore {
         dlsitePurchases: List<DlsitePurchase>,
         works: List<BackupWork>,
         appData: Map<String, String>,
+        warnings: List<String> = emptyList(),
     ): BackupFile = BackupFile(
         format = CURRENT_FORMAT,
         exportedAt = exportedAt,
@@ -198,6 +319,7 @@ object BackupStore {
             includesCredentials = includesCredentials && dlsiteCookies.isNotEmpty(),
             appVersion = appVersion,
             generatedAt = exportedAt,
+            warnings = warnings,
         ),
     )
 
@@ -208,6 +330,7 @@ object BackupStore {
     fun validate(backup: BackupFile): BackupValidation {
         val errors = ArrayList<String>()
         val warnings = ArrayList<String>()
+        if (backup.manifest.warnings.isNotEmpty()) warnings.addAll(backup.manifest.warnings)
         if (backup.format < MIN_FORMAT || backup.format > CURRENT_FORMAT) {
             errors.add(
                 "备份格式版本为 " + backup.format + "，当前版本仅支持 " + MIN_FORMAT + "–" + CURRENT_FORMAT +
@@ -269,6 +392,13 @@ object BackupStore {
             if (sha256(bytes) != entry.sha256) {
                 errors.add("数据文件校验值不匹配：" + path + "（备份可能被修改或损坏）")
                 continue
+            }
+            if (UserDataAssets.isBinaryPath(path)) {
+                val decoded = runCatching { Base64.getDecoder().decode(text) }.getOrNull()
+                if (decoded == null) {
+                    errors.add("数据文件内容不是有效的 Base64 编码：" + path)
+                    continue
+                }
             }
             verified++
         }

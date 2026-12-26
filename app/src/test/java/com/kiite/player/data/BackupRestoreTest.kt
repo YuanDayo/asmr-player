@@ -278,4 +278,131 @@ class BackupRestoreTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `合并模式默认不恢复设置与头像而覆盖模式默认恢复`() {
+        assertFalse(BackupRestore.defaultRestoreSettings(RestoreMode.MERGE))
+        assertTrue(BackupRestore.defaultRestoreSettings(RestoreMode.REPLACE))
+    }
+
+    @Test
+    fun `恢复设置与头像后写入备份头像并指向本机文件`() {
+        val dir = tmpDir("restore-settings-avatar")
+        try {
+            File(dir, "avatar.jpg").writeBytes(byteArrayOf(1, 2, 3))
+            val newAvatar = byteArrayOf(9, 8, 7, 6)
+            val backup = sampleBackup(emptyMap()).copy(
+                settings = AppSettings(themeMode = "dark", nickname = "备份"),
+                avatarBase64 = java.util.Base64.getEncoder().encodeToString(newAvatar),
+            )
+            val restored = BackupRestore.applySettingsAndAvatar(backup, dir)
+            assertEquals("dark", restored.themeMode)
+            assertEquals("备份", restored.nickname)
+            assertEquals(File(dir, "avatar.jpg").absolutePath, restored.avatarPath)
+            assertTrue(File(dir, "avatar.jpg").readBytes().contentEquals(newAvatar))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `备份不含头像时恢复设置会清除本机头像`() {
+        val dir = tmpDir("restore-settings-no-avatar")
+        try {
+            val avatar = File(dir, "avatar.jpg")
+            avatar.writeBytes(byteArrayOf(1, 2, 3))
+            val backup = sampleBackup(emptyMap()).copy(
+                settings = AppSettings(themeMode = "dark", nickname = "备份"),
+                avatarBase64 = null,
+            )
+            val restored = BackupRestore.applySettingsAndAvatar(backup, dir)
+            assertEquals(null, restored.avatarPath)
+            assertFalse(avatar.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `设置与头像快照在失败后可完整还原`() {
+        val dir = tmpDir("restore-settings-rollback")
+        try {
+            val oldAvatar = byteArrayOf(1, 2, 3)
+            File(dir, "avatar.jpg").writeBytes(oldAvatar)
+            val oldSettings = AppSettings(themeMode = "light", nickname = "本机", rootPath = "/old")
+            val snap = File(dir, BackupRestore.SNAPSHOT_DIR)
+            assertTrue(BackupRestore.snapshotSettingsAndAvatar(dir, snap, oldSettings))
+            val backup = sampleBackup(emptyMap()).copy(
+                settings = AppSettings(themeMode = "dark", nickname = "备份"),
+                avatarBase64 = java.util.Base64.getEncoder().encodeToString(byteArrayOf(9, 9)),
+            )
+            val restored = BackupRestore.applySettingsAndAvatar(backup, dir)
+            assertEquals("备份", restored.nickname)
+            assertEquals("dark", restored.themeMode)
+
+            // 头像数据损坏模拟写入中途失败
+            val broken = backup.copy(avatarBase64 = "!!!not-base64!!!")
+            val outcome = runCatching { BackupRestore.applySettingsAndAvatar(broken, dir) }
+            assertTrue(outcome.isFailure)
+
+            val rollback = BackupRestore.restoreSettingsSnapshot(dir, snap)
+            assertEquals(oldSettings, rollback)
+            assertTrue(File(dir, "avatar.jpg").readBytes().contentEquals(oldAvatar))
+            // 快照不是设置项，原样可读
+            assertEquals(oldSettings, BackupStore.decodeSettings(File(snap, BackupRestore.SNAPSHOT_SETTINGS_FILE).readText()))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `原本没有头像时快照回滚后不残留备份头像`() {
+        val dir = tmpDir("restore-settings-rollback-none")
+        try {
+            val oldSettings = AppSettings(themeMode = "light", nickname = "本机")
+            val snap = File(dir, BackupRestore.SNAPSHOT_DIR)
+            assertTrue(BackupRestore.snapshotSettingsAndAvatar(dir, snap, oldSettings))
+            val backup = sampleBackup(emptyMap()).copy(
+                settings = AppSettings(themeMode = "dark"),
+                avatarBase64 = java.util.Base64.getEncoder().encodeToString(byteArrayOf(9)),
+            )
+            assertTrue(File(BackupRestore.applySettingsAndAvatar(backup, dir).avatarPath!!).isFile)
+            assertEquals(oldSettings, BackupRestore.restoreSettingsSnapshot(dir, snap))
+            assertFalse(File(dir, "avatar.jpg").exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `无设置快照时还原返回空`() {
+        val dir = tmpDir("restore-settings-no-snapshot")
+        try {
+            assertEquals(null, BackupRestore.restoreSettingsSnapshot(dir, File(dir, BackupRestore.SNAPSHOT_DIR)))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `预览列出恢复设置会替换的项目并标记本机头像状态`() {
+        val dir = tmpDir("restore-preview-settings")
+        try {
+            File(dir, "avatar.jpg").writeBytes(byteArrayOf(1))
+            val backup = sampleBackup(emptyMap()).copy(
+                settings = AppSettings(themeMode = "dark", nickname = "小夜", rootPath = "/lib", downloadDir = "/dl"),
+                avatarBase64 = null,
+            )
+            val preview = BackupRestore.preview(backup, dir)
+            assertTrue(preview.localHasAvatar)
+            assertFalse(preview.hasAvatar)
+            assertTrue(preview.settingsSummary.any { it.contains("主题") && it.contains("深色") })
+            assertTrue(preview.settingsSummary.any { it.contains("昵称") && it.contains("小夜") })
+            assertTrue(preview.settingsSummary.any { it.contains("曲库目录") && it.contains("/lib") })
+            assertTrue(preview.settingsSummary.any { it.contains("下载目录") && it.contains("/dl") })
+            assertTrue(preview.settingsSummary.any { it.contains("头像") && it.contains("不含头像") })
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

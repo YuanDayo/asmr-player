@@ -135,23 +135,12 @@ fun BookmarksPanel(vm: MainViewModel, onDismiss: () -> Unit) {
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-        // 顶部与其它二级页统一：← + 中文大标题（不再叠英文小标，避免像另一套页面）
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = Spacing.sm, end = Spacing.lg, top = Spacing.xs, bottom = Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onDismiss, modifier = Modifier.size(ControlSize.action)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", Modifier.size(ControlSize.bar))
-            }
-            Text(
-                "书签与历史",
-                modifier = Modifier.padding(start = Spacing.xs),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
-        }
+        com.kiite.player.ui.components.SubPageTopBar(
+            title = "书签与历史",
+            onBack = onDismiss,
+            modifier = Modifier.padding(start = Spacing.sm, end = Spacing.lg, top = Spacing.xs, bottom = Spacing.sm),
+            titleStyle = MaterialTheme.typography.titleLarge,
+        )
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),

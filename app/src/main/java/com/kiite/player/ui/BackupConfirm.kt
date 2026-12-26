@@ -29,6 +29,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kiite.player.core.SizeFormat
 import com.kiite.player.data.BackupPreview
+import com.kiite.player.data.BackupRestore
 import com.kiite.player.data.BackupRestoreResult
 import com.kiite.player.data.BackupValidation
 import com.kiite.player.data.RestoreAction
@@ -69,7 +70,7 @@ fun BackupExportConfirmDialog(
                 .verticalScroll(rememberScrollState()),
         ) {
             Text(
-                "文件包含当前设置、头像、已购清单、作品清单，以及播放历史、书签、续播进度、台本校准、标签与作品元数据等本地数据。",
+                "文件包含当前设置、头像、已购清单、作品清单，以及播放历史、书签、续播进度、台本校准、标签、作品元数据、自定义封面图片、自定义背景与导入台本等本地数据（超大的文件会跳过并在导入预览中提示）。",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.height(Spacing.md))
@@ -145,7 +146,9 @@ internal fun BackupImportHost(vm: MainViewModel) {
         BackupImportDialog(
             preview = p,
             onDismiss = { vm.dismissBackupImport() },
-            onConfirm = { mode, credentials -> vm.applyBackupImport(mode, credentials) },
+            onConfirm = { mode, credentials, restoreSettings ->
+                vm.applyBackupImport(mode, credentials, restoreSettings)
+            },
         )
     }
     result?.let { r ->
@@ -162,10 +165,13 @@ internal fun BackupImportHost(vm: MainViewModel) {
 internal fun BackupImportDialog(
     preview: BackupPreview,
     onDismiss: () -> Unit,
-    onConfirm: (RestoreMode, Boolean) -> Unit,
+    onConfirm: (RestoreMode, Boolean, Boolean) -> Unit,
 ) {
     var mode by remember(preview) { mutableStateOf(RestoreMode.MERGE) }
     var restoreCredentials by remember(preview) { mutableStateOf(false) }
+    var restoreSettings by remember(preview) {
+        mutableStateOf(BackupRestore.defaultRestoreSettings(RestoreMode.MERGE))
+    }
     AppDialog(onDismissRequest = onDismiss, title = "恢复备份") {
         // 真机 1080×2400 上 7 个数据文件的预览正文超过弹窗高度（窗口高 710dp），
         // 之前正文不可滚动、底部按钮被挤到屏幕外只剩 9px —— 这里正文吃剩余高度可滚动，
@@ -179,15 +185,20 @@ internal fun BackupImportDialog(
                 preview = preview,
                 mode = mode,
                 restoreCredentials = restoreCredentials,
-                onModeChange = { mode = it },
+                restoreSettings = restoreSettings,
+                onModeChange = {
+                    mode = it
+                    restoreSettings = BackupRestore.defaultRestoreSettings(it)
+                },
                 onCredentialsChange = { restoreCredentials = it },
+                onRestoreSettingsChange = { restoreSettings = it },
             )
         }
         Spacer(Modifier.height(Spacing.sm))
         BackupImportActions(
             compatible = preview.validation.compatible,
             onDismiss = onDismiss,
-            onConfirm = { onConfirm(mode, restoreCredentials) },
+            onConfirm = { onConfirm(mode, restoreCredentials, restoreSettings) },
         )
     }
 }
@@ -209,8 +220,10 @@ private fun BackupImportContent(
     preview: BackupPreview,
     mode: RestoreMode,
     restoreCredentials: Boolean,
+    restoreSettings: Boolean,
     onModeChange: (RestoreMode) -> Unit,
     onCredentialsChange: (Boolean) -> Unit,
+    onRestoreSettingsChange: (Boolean) -> Unit,
 ) {
     val validation = preview.validation
     val plan = if (mode == RestoreMode.MERGE) preview.mergePlan else preview.replacePlan
@@ -315,6 +328,51 @@ private fun BackupImportContent(
         color = scheme.onSurfaceVariant,
     )
 
+    Spacer(Modifier.height(Spacing.md))
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = restoreSettings,
+                role = Role.Checkbox,
+                onValueChange = onRestoreSettingsChange,
+            ),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Checkbox(checked = restoreSettings, onCheckedChange = null)
+        Spacer(Modifier.width(Spacing.xs))
+        Column {
+            Text("恢复设置与头像", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                if (mode == RestoreMode.MERGE) {
+                    "默认关闭：合并模式只补缺失的数据文件，不改本机设置、头像、已购与作品清单。"
+                } else {
+                    "默认开启：覆盖恢复会写入备份里的设置与头像；如只想覆盖数据文件可取消勾选。"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+        }
+    }
+    if (restoreSettings) {
+        Spacer(Modifier.height(Spacing.xs))
+        preview.settingsSummary.forEach { line ->
+            Text(
+                "· " + line,
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+        }
+        if (!preview.hasAvatar && preview.localHasAvatar) {
+            Spacer(Modifier.height(Spacing.xs))
+            Text(
+                "备份不含头像：勾选恢复会清除本机当前头像。",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.error,
+            )
+        }
+    }
+
     if (validation.includesCredentials) {
         Spacer(Modifier.height(Spacing.md))
         Row(
@@ -342,7 +400,7 @@ private fun BackupImportContent(
 
     Spacer(Modifier.height(Spacing.md))
     Text(
-        "恢复后建议重启应用以加载新的本地数据；恢复前的设置与头像会随快照一并保留，恢复失败会自动回滚。",
+        "恢复后建议重启应用以加载新的本地数据；被替换的数据文件、设置与头像在恢复前存入快照，失败会自动回滚。",
         style = MaterialTheme.typography.bodySmall,
         color = scheme.onSurfaceVariant,
     )
@@ -411,6 +469,16 @@ internal fun BackupRestoreResultDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
+            }
+            if (result.warnings.isNotEmpty()) {
+                Spacer(Modifier.height(Spacing.xs))
+                result.warnings.forEach { message ->
+                    Text(
+                        "· " + message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
             }
             if (result.needsRestart) {
                 Spacer(Modifier.height(Spacing.md))
@@ -526,8 +594,10 @@ private fun BackupImportPreviewLight() {
                 preview = previewBackup,
                 mode = RestoreMode.MERGE,
                 restoreCredentials = false,
+                restoreSettings = false,
                 onModeChange = {},
                 onCredentialsChange = {},
+                onRestoreSettingsChange = {},
             )
             BackupImportActions(compatible = true, onDismiss = {}, onConfirm = {})
         }
@@ -543,8 +613,10 @@ private fun BackupImportPreviewDark() {
                 preview = previewBackup,
                 mode = RestoreMode.REPLACE,
                 restoreCredentials = true,
+                restoreSettings = true,
                 onModeChange = {},
                 onCredentialsChange = {},
+                onRestoreSettingsChange = {},
             )
             BackupImportActions(compatible = true, onDismiss = {}, onConfirm = {})
         }
@@ -560,8 +632,10 @@ private fun BackupImportPreviewLarge() {
                 preview = previewBackup,
                 mode = RestoreMode.MERGE,
                 restoreCredentials = false,
+                restoreSettings = false,
                 onModeChange = {},
                 onCredentialsChange = {},
+                onRestoreSettingsChange = {},
             )
             BackupImportActions(compatible = true, onDismiss = {}, onConfirm = {})
         }

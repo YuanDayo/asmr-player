@@ -46,7 +46,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kiite.player.core.DownloadTaskStatus
+import com.kiite.player.core.DownloadTaskUi
 import com.kiite.player.core.SizeFormat
+import com.kiite.player.ui.components.TextAction
 import com.kiite.player.ui.theme.Spacing
 import java.io.File
 import kotlinx.coroutines.delay
@@ -99,9 +102,12 @@ fun DlsiteDownloadScreen(
     val ctx = { context }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    val download by vm.dlsiteDownload.collectAsStateWithLifecycle()
-    // 本页只展示属于这个作品的下载（从别的作品页切过来时不会串台）
-    val st = download?.takeIf { it.code == null || it.code == code }
+    val appSettings by vm.settings.collectAsStateWithLifecycle()
+    val saveDir = com.kiite.player.core.DownloadPaths.dlsiteTarget(appSettings.downloadDir, appSettings.rootPath)
+        ?: "曲库根目录/DLsite"
+    // 统一读任务看板：同一作品的任务按 dlsite:<code> 查找（网页捕获的直链任务按 spec.code 兜底）
+    val tasks by vm.downloadTasks.collectAsStateWithLifecycle()
+    val task = remember(tasks, code) { DownloadTaskUi.findDlsiteTask(tasks, code) }
     val pageUrl = remember(code, owned, startUrl) {
         startUrl ?: if (owned) com.kiite.player.core.DlsiteAuth.downloadUrl(code)
         else com.kiite.player.core.DlsiteAuth.workUrl(code)
@@ -131,7 +137,7 @@ fun DlsiteDownloadScreen(
         if (web && wv != null && wv.canGoBack()) wv.goBack() else onBack()
     }
 
-    val done = st?.completed == true && st?.savedPath != null
+    val completed = task?.status == DownloadTaskStatus.COMPLETED
     val pageBackground = MaterialTheme.colorScheme.background.toArgb()
     val scope = rememberCoroutineScope()
 
@@ -141,36 +147,26 @@ fun DlsiteDownloadScreen(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "返回") }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    heading ?: if (owned) "下载 " + code else "DLsite · " + code,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    hint ?: when {
-                        !owned -> "未购买作品从作品页进入；购买后点「下载」会直接存到 曲库根目录/DLsite"
-                        web -> "在页面里点 DLsite 的下载按钮，会自动保存到 曲库根目录/DLsite"
-                        else -> "直接存到 曲库根目录/DLsite，不用在网页里点；退出本页也会继续下"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (!web && owned) {
-                TextButton(onClick = { web = true }) { Text("网页") }
-            } else if (web && owned && startUrl == null) {
-                TextButton(onClick = { web = false; vm.downloadDlsiteOwned(code) }) { Text("应用内") }
-            }
-            TextButton(onClick = onBack) { Text("完成") }
-        }
+        com.kiite.player.ui.components.SubPageTopBar(
+            title = heading ?: if (owned) "下载 " + code else "DLsite · " + code,
+            subtitle = hint ?: when {
+                !owned -> "未购买作品从作品页进入；购买后点「下载」会直接存到 " + saveDir
+                web -> "在页面里点 DLsite 的下载按钮，会自动保存到 " + saveDir
+                else -> "直接存到 " + saveDir + "，不用在网页里点；退出本页也会继续下"
+            },
+            onBack = onBack,
+            actions = {
+                if (!web && owned) {
+                    TextButton(onClick = { web = true }) { Text("网页") }
+                } else if (web && owned && startUrl == null) {
+                    TextButton(onClick = { web = false; vm.downloadDlsiteOwned(code) }) { Text("应用内") }
+                }
+                TextButton(onClick = onBack) { Text("完成") }
+            },
+        )
 
         if (web) {
-            if (loading && !done) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (loading && !completed) LinearProgressIndicator(Modifier.fillMaxWidth())
             error?.let {
                 Text(
                     it,
@@ -181,160 +177,235 @@ fun DlsiteDownloadScreen(
             }
         }
 
-        // ---------- 下载进度（不遮挡 WebView，可以边下边继续浏览） ----------
-        st?.takeIf { it.running }?.let { s ->
-            Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.itemGap)) {
-                if (s.hasTotal) {
-                    DownloadProgressBar(
-                        progress = s.progress,
-                        modifier = Modifier.padding(vertical = Spacing.xs),
-                        height = DownloadDim.height5,
+        // ---------- 任务状态（统一读任务看板，不遮挡 WebView） ----------
+        val t = task
+        if (t != null) {
+            when (t.status) {
+                DownloadTaskStatus.QUEUED -> Column(
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.itemGap),
+                ) {
+                    Text(
+                        DownloadTaskUi.headline(t),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
                     )
-                } else {
-                    // 服务端没给 Content-Length（或还在解析地址）：画无限进度，别让用户以为卡住了
-                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = Spacing.xs))
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        // 还没拿到 Content-Length 时（正在要地址 / 刚连上）没有百分比可展示，
-                        // 这时显示状态本身（「正在向 DLsite 请求下载地址…」），别给一行 0 B
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            if (s.hasTotal) s.progressText else s.status,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            "可以退出本页或切后台，下载会继续；通知栏可看进度、也能取消",
+                            "轮到它时会自动开始；可退出本页或切后台等待",
+                            Modifier.weight(1f),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    }
-                    TextButton(onClick = { vm.cancelDlsiteDownload() }) {
-                        Text("取消", color = MaterialTheme.colorScheme.error)
+                        TextAction(
+                            text = "取消",
+                            onClick = { vm.cancelDownloadTask(t.id) },
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     }
                 }
-            }
-        }
-        // 失败 / 已暂停：给一句能照着做的提示，并且给两条出路（重试 / 网页）
-        st?.takeIf { !it.running && !it.completed }?.let { s ->
-            Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.itemGap)) {
-                Text(
-                    s.status,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                if (s.cancelled) {
+                DownloadTaskStatus.RUNNING -> Column(
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.itemGap),
+                ) {
+                    val progress = DownloadTaskUi.progress(t)
+                    if (progress != null) {
+                        DownloadProgressBar(
+                            progress = progress,
+                            modifier = Modifier.padding(vertical = Spacing.xs),
+                            height = DownloadDim.height5,
+                        )
+                    } else {
+                        // 服务端没给 Content-Length（或还在解析地址）：画不确定进度条
+                        LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = Spacing.xs))
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                DownloadTaskUi.headline(t),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            DownloadTaskUi.detail(t)?.let { detail ->
+                                Text(
+                                    detail,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text(
+                                "可以退出本页或切后台，下载会继续；通知栏可看进度、也能取消",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextAction(
+                            text = "取消",
+                            onClick = { vm.cancelDownloadTask(t.id) },
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+                DownloadTaskStatus.PAUSED -> Column(
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.itemGap),
+                ) {
                     Text(
-                        "已取消，半截文件已删除；需要的话可从头重下",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        DownloadTaskUi.headline(t),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
                     )
-                } else if (s.paused) {
                     Text(
                         "已保留已下载的部分：点「继续」从断点接着下",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    TextButton(onClick = { vm.downloadDlsiteOwned(code); web = false }) {
-                        Text(if (s.paused) "继续" else "重试")
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                        TextAction(text = "继续", onClick = { vm.resumeDownloadTask(t.id) })
+                        if (!web) {
+                            TextAction(text = "在网页里打开", onClick = { web = true })
+                        }
+                        TextAction(
+                            text = "取消",
+                            onClick = { vm.cancelDownloadTask(t.id) },
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     }
-                    if (!web) {
-                        TextButton(onClick = { web = true }) { Text("在网页里打开") }
-                    }
                 }
-            }
-        }
-
-        if (done) {
-            val savedList = st.savedPaths.takeIf { it.isNotEmpty() }
-                ?: listOfNotNull(st.savedPath)
-            val saved = savedList.firstOrNull().orEmpty()
-            Column(Modifier.weight(1f).fillMaxWidth().padding(Spacing.section)) {
-                Text(
-                    if (savedList.size > 1) "下载完成（" + savedList.size + " 个文件）" else "下载完成",
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                Spacer(Modifier.height(Spacing.sm))
-                Text(st.status, style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(Spacing.itemGap))
-                savedList.take(8).forEach {
-                    Text(
-                        File(it).name,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (savedList.size > 8) {
-                    Text(
-                        "（共 " + savedList.size + " 个，只列出前 8 个）",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.height(Spacing.itemGap))
-                Text(
-                    saved,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(Spacing.lg))
-                if (saved.endsWith(".zip", ignoreCase = true) ||
-                    saved.endsWith(".rar", ignoreCase = true) ||
-                    saved.endsWith(".7z", ignoreCase = true)
+                DownloadTaskStatus.FAILED, DownloadTaskStatus.CANCELLED -> Column(
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.itemGap),
                 ) {
-                    // 下载完成后的下一步做成操作条：一句短提示 + 一个明确主操作，rar/7z 给替代动作
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(com.kiite.player.ui.asmrShape(com.kiite.player.ui.theme.Radius.md))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                            .padding(start = Spacing.md, end = Spacing.xs, top = Spacing.xs, bottom = Spacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Text(
+                        DownloadTaskUi.headline(t),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    if (t.status == DownloadTaskStatus.CANCELLED) {
                         Text(
-                            if (saved.endsWith(".zip", ignoreCase = true)) {
-                                "下载的是 zip 压缩包，解压后即可被曲库识别"
-                            } else {
-                                "rar / 7z 请用外部工具解压后回曲库扫描"
-                            },
-                            Modifier.weight(1f),
+                            "已取消，半截文件已删除；需要的话可从头重下",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        if (saved.endsWith(".zip", ignoreCase = true)) {
-                            com.kiite.player.ui.components.PrimaryAction(
-                                text = "立即解压",
-                                onClick = { vm.extractDownloaded() },
+                    } else {
+                        t.error?.takeIf { it.isNotBlank() }?.let { message ->
+                            Text(
+                                message,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        t.errorHint?.takeIf { it.isNotBlank() }?.let { hintText ->
+                            Text(
+                                hintText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
-                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                        TextAction(text = "重试", onClick = { vm.resumeDownloadTask(t.id) })
+                        if (!web) {
+                            TextAction(text = "在网页里打开", onClick = { web = true })
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+
+        if (completed && t != null) {
+            val savedList = t.savedPaths
+            val saved = savedList.firstOrNull().orEmpty()
+            Column(Modifier.weight(1f).fillMaxWidth().padding(Spacing.section)) {
+                Text(
+                    DownloadTaskUi.headline(t),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Spacer(Modifier.height(Spacing.sm))
+                if (saved.isBlank()) {
                     Text(
-                        "不是压缩包，已放到 曲库根目录/DLsite 下，回曲库刷新即可。",
+                        "任务已完成，但记录里没有保存路径；可到下载管理查看。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-                Spacer(Modifier.height(Spacing.sm))
-                Row {
-                    TextButton(onClick = {
-                        runCatching {
-                            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
-                            intent.setDataAndType(
-                                androidx.core.content.FileProvider.getUriForFile(
-                                    ctx(),
-                                    ctx().packageName + ".fileprovider",
-                                    File(saved),
-                                ),
-                                "application/zip",
+                    Spacer(Modifier.height(Spacing.md))
+                    TextButton(onClick = onBack) { Text("返回") }
+                } else {
+                    savedList.take(8).forEach {
+                        Text(
+                            File(it).name,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (savedList.size > 8) {
+                        Text(
+                            "（共 " + savedList.size + " 个，只列出前 8 个）",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.height(Spacing.itemGap))
+                    Text(
+                        saved,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(Spacing.lg))
+                    if (saved.endsWith(".zip", ignoreCase = true) ||
+                        saved.endsWith(".rar", ignoreCase = true) ||
+                        saved.endsWith(".7z", ignoreCase = true)
+                    ) {
+                        // 下载完成后的下一步做成操作条：一句短提示 + 一个明确主操作，rar/7z 给替代动作
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(com.kiite.player.ui.asmrShape(com.kiite.player.ui.theme.Radius.md))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                                .padding(start = Spacing.md, end = Spacing.xs, top = Spacing.xs, bottom = Spacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                if (saved.endsWith(".zip", ignoreCase = true)) {
+                                    "下载的是 zip 压缩包，解压后即可被曲库识别"
+                                } else {
+                                    "rar / 7z 请用外部工具解压后回曲库扫描"
+                                },
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            ctx().startActivity(intent)
-                        }.onFailure { vm.say("没有可用的解压应用，请手动打开：" + saved) }
-                    }) { Text("用其他应用打开") }
-                    TextButton(onClick = { vm.clearDownloadStatus(); onBack() }) { Text("返回曲库") }
+                            if (saved.endsWith(".zip", ignoreCase = true)) {
+                                com.kiite.player.ui.components.PrimaryAction(
+                                    text = "立即解压",
+                                    // 只解压当前作品对应的任务，避免无参调用落回旧状态里别的文件
+                                    onClick = { vm.extractDownloaded(t.id) },
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            "不是压缩包，已放到 " + saveDir + " 下，回曲库刷新即可。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.height(Spacing.sm))
+                    Row {
+                        TextButton(onClick = {
+                            runCatching {
+                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                                intent.setDataAndType(
+                                    androidx.core.content.FileProvider.getUriForFile(
+                                        ctx(),
+                                        ctx().packageName + ".fileprovider",
+                                        File(saved),
+                                    ),
+                                    "application/zip",
+                                )
+                                intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                ctx().startActivity(intent)
+                            }.onFailure { vm.say("没有可用的解压应用，请手动打开：" + saved) }
+                        }) { Text("用其他应用打开") }
+                        TextButton(onClick = onBack) { Text("返回曲库") }
+                    }
                 }
             }
         } else if (web) AndroidView(
@@ -443,11 +514,11 @@ fun DlsiteDownloadScreen(
         ) {
             // 原生路径的「还没开始」状态：解析地址期间这里什么都不用做，
             // 进度块在上面；解析失败会在上面给出原因与两条出路。
-            if (st == null) {
+            if (task == null) {
                 Text("准备下载 " + code, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(Spacing.itemGap))
                 Text(
-                    "应用会直接向 DLsite 请求下载地址并保存到 曲库根目录/DLsite，" +
+                    "应用会直接向 DLsite 请求下载地址并保存到 " + saveDir + "，" +
                         "不需要在网页里点按钮。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -50,7 +50,7 @@ private object CloudShelfDim {
     val sectionTickHeight = 13.dp
 }
 
-/** 曲库「在线收藏」区的一项：asmr.one 喜欢 / 本机收藏（云端）或 DLsite 已购未下载。 */
+/** 曲库「云端待下载」区的一项：asmr.one 喜欢 / 本机收藏（云端）或 DLsite 已购未下载。 */
 internal data class CloudShelfItem(
     val work: CloudWork,
     val badge: String,
@@ -73,10 +73,10 @@ internal fun CloudShelfHeader(count: Int) {
                 .background(MaterialTheme.colorScheme.primary),
         )
         Spacer(Modifier.width(Spacing.sm))
-        MiuixText("在线收藏　" + count + " 部", style = MaterialTheme.typography.titleSmall)
+        MiuixText("云端待下载　" + count + " 部", style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.weight(1f))
         Text(
-            "kikoeru 收藏 / DLsite 已购",
+            "asmr.one 喜欢 / 本机收藏 / DLsite 已购未下载",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,

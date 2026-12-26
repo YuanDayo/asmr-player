@@ -51,6 +51,8 @@ import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kiite.player.core.AsmrOneTreeNode
+import com.kiite.player.core.DownloadTaskStatus
+import com.kiite.player.core.DownloadTaskUi
 import com.kiite.player.core.AsmrOneTree
 import com.kiite.player.ui.theme.Containers
 import com.kiite.player.ui.theme.IconSize
@@ -85,7 +87,9 @@ fun AsmrOnePickerScreen(
     work: com.kiite.player.core.AsmrOneWork,
     onBack: () -> Unit,
 ) {
-    val dl by vm.asmrDownload.collectAsStateWithLifecycle()
+    // 统一读任务看板：按 asmr.one 作品 id 找当前任务（排队 / 运行 / 暂停 / 失败 / 完成）
+    val tasks by vm.downloadTasks.collectAsStateWithLifecycle()
+    val task = remember(tasks, work.id) { DownloadTaskUi.findAsmrTask(tasks, work.id) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var tree by remember { mutableStateOf<AsmrOneTreeNode?>(null) }
@@ -122,20 +126,11 @@ fun AsmrOnePickerScreen(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "返回") }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "选择要下载的文件",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    (work.code ?: ("#" + work.id)) + " · 默认勾选推荐音频 · v" + appVersion,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        com.kiite.player.ui.components.SubPageTopBar(
+            title = "选择要下载的文件",
+            subtitle = (work.code ?: ("#" + work.id)) + " · 默认勾选推荐音频 · v" + appVersion,
+            onBack = onBack,
+        )
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let {
             Text(
@@ -341,29 +336,36 @@ fun AsmrOnePickerScreen(
                 }
             }
 
-            // 底部操作条
-            val thisDl = dl?.takeIf { it.workId == work.id }
-            thisDl?.let { s ->
-                if (s.running || s.completed || s.okCount > 0) {
+            // 底部操作条：统一读任务看板（排队 / 运行 / 暂停 / 失败 / 完成）
+            task?.let { t ->
+                val showBar = t.status == DownloadTaskStatus.QUEUED ||
+                    t.status == DownloadTaskStatus.RUNNING ||
+                    t.status == DownloadTaskStatus.PAUSED ||
+                    t.status == DownloadTaskStatus.COMPLETED
+                if (showBar) {
+                    val progress = when (t.status) {
+                        DownloadTaskStatus.COMPLETED -> 1f
+                        else -> DownloadTaskUi.progress(t) ?: 0f
+                    }
                     DownloadProgressBar(
-                        progress = when {
-                            s.running -> s.progress
-                            s.completed -> 1f
-                            else -> 0f
-                        },
+                        progress = progress,
                         modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs),
                         height = PickerDim.height5,
-                        bar = if (s.failed) MaterialTheme.colorScheme.error
+                        bar = if (t.status == DownloadTaskStatus.FAILED) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.primary,
                     )
                 }
                 Text(
-                    downloadDetailText(s),
+                    listOfNotNull(DownloadTaskUi.headline(t), DownloadTaskUi.detail(t)).joinToString(" · "),
                     Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (s.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    color = if (t.status == DownloadTaskStatus.FAILED || t.status == DownloadTaskStatus.CANCELLED) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
                 )
-                if (s.running) {
+                if (t.status == DownloadTaskStatus.RUNNING) {
                     Text(
                         "可以退出本页，下载会继续；通知栏可看进度、也能取消",
                         Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xxs),
@@ -430,30 +432,32 @@ fun AsmrOnePickerScreen(
                 TextButton(onClick = { selected = allSources(t) }) { Text("全选") }
                 TextButton(onClick = { selected = emptySet() }) { Text("清空") }
                 TextButton(onClick = { showRaw = true }) { Text("数据") }
-                when {
-                    thisDl?.running == true -> TextButton(onClick = { vm.cancelAsmrDownload() }) {
+                val submit = DownloadTaskUi.submitButton(task, "下载所选")
+                if (task?.status == DownloadTaskStatus.RUNNING) {
+                    TextButton(onClick = { task?.id?.let { vm.cancelDownloadTask(it) } }) {
                         Text("取消", color = MaterialTheme.colorScheme.error)
                     }
-                    else -> TextButton(
-                        onClick = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                ContextCompat.checkSelfPermission(
-                                    ctx, Manifest.permission.POST_NOTIFICATIONS,
-                                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
-                            ) {
-                                runCatching { notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                            }
-                            vm.clearAsmrDownload()
-                            val files = collectSelected(t, selected)
-                            if (files.isEmpty()) {
-                                vm.say("没有勾选任何文件")
-                            } else {
-                                vm.downloadAsmrOne(work, files, t.name)
-                            }
-                        },
-                        enabled = dl?.running != true,
-                    ) { Text(if (dl?.running == true) "下载中…" else "下载所选") }
                 }
+                TextButton(
+                    onClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(
+                                ctx, Manifest.permission.POST_NOTIFICATIONS,
+                            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                        ) {
+                            runCatching { notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                        }
+                        vm.clearAsmrDownload()
+                        val files = collectSelected(t, selected)
+                        if (files.isEmpty()) {
+                            vm.say("没有勾选任何文件")
+                        } else {
+                            vm.downloadAsmrOne(work, files, t.name)
+                        }
+                    },
+                    // 只在「本作品」已排队/下载中时禁用；别的任务在跑时仍可提交，由队列排队
+                    enabled = submit.enabled,
+                ) { Text(submit.label) }
             }
         }
         Spacer(Modifier.height(Spacing.itemGap))

@@ -147,7 +147,7 @@ object CloudKeys {
     }
 
     fun asmrWork(numericId: Long): String {
-        require(numericId > 0) { "kikoeru 作品 id 必须为正数" }
+        require(numericId > 0) { "asmr.one 作品 id 必须为正数" }
         return "work:asmr:$numericId"
     }
 
@@ -158,8 +158,8 @@ object CloudKeys {
 
     fun asmrTrack(workId: Long, fileId: String): String {
         val clean = fileId.trim().trim('/')
-        require(workId > 0) { "kikoeru 作品 id 必须为正数" }
-        require(clean.isNotEmpty() && ':' !in clean) { "非法 kikoeru 文件标识：$fileId" }
+        require(workId > 0) { "asmr.one 作品 id 必须为正数" }
+        require(clean.isNotEmpty() && ':' !in clean) { "非法 asmr.one 文件标识：$fileId" }
         return "remote:asmr:$workId:$clean"
     }
 

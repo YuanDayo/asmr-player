@@ -281,6 +281,12 @@ private fun SendSetupPanel(
         }
         Spacer(Modifier.height(Spacing.md))
         Text(
+            "应用数据含自定义封面与背景、导入台本、本机云端收藏与播放队列，以及 DLsite 登录状态（Cookie）；不含其他账号凭证与日志。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(Spacing.xs))
+        Text(
             "点下方按钮后，本机会显示一个 6 位配对码和可连接地址；请保持本页在前台，等新手机来连。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -18,7 +18,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 class AsmrOneHttpException(val status: Int, val bodySnippet: String) :
-    IOException("kikoeru HTTP $status" + if (bodySnippet.isBlank()) "" else "：$bodySnippet")
+    IOException("asmr.one HTTP $status" + if (bodySnippet.isBlank()) "" else "：$bodySnippet")
 
 /**
  * asmr.one（Kikoeru）API：镜像池测活、guest / 正式 token 显式传入、同源才附 Bearer。
@@ -82,7 +82,7 @@ class AsmrOneApi(
                 return base
             }
         }
-        throw IOException("所有 kikoeru 镜像当前都不可用")
+        throw IOException("所有 asmr.one 镜像当前都不可用")
     }
 
     private fun isCachedHealthy(base: String): Boolean =

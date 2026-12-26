@@ -48,7 +48,7 @@ data class AppSettings(
     val playMode: String = "sequence",
     /** 曲库作品显示方式：list 列表 / medium 中图标 / large 大图标。 */
     val projectLayout: String = "list",
-    /** 作品详情页：new 新版（头图+简介，选集二级页）/ old 旧版（等同改动前的布局）。 */
+    /** 旧版详情布局开关：已统一为新版，字段只为兼容旧备份保留，不暴露 UI、不影响渲染。 */
     val detailLayout: String = "new",
     /** 上次的播放队列（换行分隔的绝对路径），空串表示没有。 */
     val playQueue: String = "",
@@ -333,7 +333,6 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setProjectLayout(value: String) = context.dataStore.edit { it[Keys.PROJECT_LAYOUT] = value }
 
-    suspend fun setDetailLayout(value: String) = context.dataStore.edit { it[Keys.DETAIL_LAYOUT] = value }
 
     /** 保存播放队列（换行分隔路径 + 当前曲目），下次启动恢复。 */
     suspend fun setPlayQueue(paths: List<String>, current: String?) {

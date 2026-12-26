@@ -78,7 +78,7 @@ private fun tourIcon(id: String): ImageVector = when (id) {
  * core/[FEATURE_TOUR_STEPS]（纯数据，有单测）。触发时机见 core/featureTourTrigger：
  * 老用户升级后弹一次，新装用户走完首启引导不会再叠这一份。
  *
- * 「跳过」直接结束并记已看；设置 → 关于 → 新功能教程可随时重看。
+ * 「跳过」直接结束并记已看；设置 → 关于 → 功能介绍与教程可随时重看。
  */
 @Composable
 fun FeatureTourScreen(onDone: () -> Unit) {
