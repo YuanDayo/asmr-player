@@ -34,6 +34,8 @@ data class CloudFavoritesUiState(
     val asmrPlaylists: List<AsmrPlaylist> = emptyList(),
     val asmrSelectedPlaylistId: String? = null,
     val asmrWorks: List<CloudWork> = emptyList(),
+    /** asmr.one「喜欢」歌单的完整作品列表（曲库页的在线收藏用）。 */
+    val asmrFavoriteWorks: List<CloudWork> = emptyList(),
     val asmrLikedKeys: Set<String> = emptySet(),
     val asmrBusy: Boolean = false,
     val dlsiteLoggedIn: Boolean = false,
@@ -68,6 +70,7 @@ class CloudFavoritesController(
         _state.value = _state.value.copy(
             dlsiteWorks = cache.dlsiteWorks,
             dlsiteSavedAtMs = cache.dlsiteSavedAtMs,
+            asmrFavoriteWorks = cache.asmrLikedWorks,
         )
     }
 
@@ -84,6 +87,7 @@ class CloudFavoritesController(
                 asmrLoading = false,
                 asmrPlaylists = emptyList(),
                 asmrWorks = emptyList(),
+                asmrFavoriteWorks = emptyList(),
                 asmrSelectedPlaylistId = null,
                 asmrLikedKeys = emptySet(),
                 asmrError = "asmr.one 登录已过期，请重新登录",
@@ -139,11 +143,14 @@ class CloudFavoritesController(
             asmrAccountKey = "asmr:guest",
             asmrPlaylists = emptyList(),
             asmrWorks = emptyList(),
+            asmrFavoriteWorks = emptyList(),
             asmrSelectedPlaylistId = null,
             asmrLikedKeys = emptySet(),
             asmrError = null,
             asmrLoading = false,
         )
+        cache = cache.copy(asmrLikedWorks = emptyList())
+        cacheStore.save(cache)
         notify("已退出 asmr.one 账号")
     }
 
@@ -177,11 +184,12 @@ class CloudFavoritesController(
                 val selectedId = prevSelected?.takeIf { id -> playlists.any { it.id == id } }
                     ?: likedId ?: playlists.firstOrNull()?.id
                 val works = selectedId?.let { loadPlaylistWorks(token, it) } ?: emptyList()
-                val likedKeys = if (likedId != null && likedId != selectedId) {
-                    loadPlaylistWorks(token, likedId).map { it.key }.toSet()
-                } else {
-                    if (selectedId == likedId) works.map { it.key }.toSet() else emptySet()
+                val likedWorks = when {
+                    likedId == null -> emptyList()
+                    selectedId == likedId -> works
+                    else -> loadPlaylistWorks(token, likedId)
                 }
+                val likedKeys = likedWorks.map { it.key }.toSet()
                 _state.value = _state.value.copy(
                     asmrLoggedIn = true,
                     asmrAccountName = user?.name ?: record?.name,
@@ -190,10 +198,11 @@ class CloudFavoritesController(
                     asmrPlaylists = playlists,
                     asmrSelectedPlaylistId = selectedId,
                     asmrWorks = works,
+                    asmrFavoriteWorks = likedWorks,
                     asmrLikedKeys = likedKeys,
                     asmrError = null,
                 )
-                saveAsmrCache(accountKey, playlists, selectedId, works)
+                saveAsmrCache(accountKey, playlists, selectedId, works, likedWorks)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -214,7 +223,13 @@ class CloudFavoritesController(
         return if (hideR18()) list.filter { !it.isR18 } else list
     }
 
-    private fun saveAsmrCache(accountKey: String, playlists: List<AsmrPlaylist>, selectedId: String?, works: List<CloudWork>) {
+    private fun saveAsmrCache(
+        accountKey: String,
+        playlists: List<AsmrPlaylist>,
+        selectedId: String?,
+        works: List<CloudWork>,
+        likedWorks: List<CloudWork>,
+    ) {
         cache = cache.copy(
             asmrByAccount = cache.asmrByAccount + (accountKey to AsmrFavoritesCache(
                 accountKey = accountKey,
@@ -222,6 +237,7 @@ class CloudFavoritesController(
                 selectedPlaylistId = selectedId,
                 works = works,
             )),
+            asmrLikedWorks = likedWorks,
         )
         cacheStore.save(cache)
     }
@@ -239,7 +255,7 @@ class CloudFavoritesController(
                     asmrSelectedPlaylistId = playlistId,
                 )
                 val st = _state.value
-                saveAsmrCache(st.asmrAccountKey, st.asmrPlaylists, playlistId, works)
+                saveAsmrCache(st.asmrAccountKey, st.asmrPlaylists, playlistId, works, st.asmrFavoriteWorks)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -274,7 +290,18 @@ class CloudFavoritesController(
         val optimisticWorks = if (selectedIsLiked) {
             if (wasLiked) st.asmrWorks.filterNot { it.key == work.key } else (listOf(work) + st.asmrWorks).distinctBy { it.key }
         } else st.asmrWorks
-        _state.value = st.copy(asmrLikedKeys = optimisticKeys, asmrWorks = optimisticWorks, asmrBusy = true, asmrError = null)
+        val optimisticFavorites = if (wasLiked) {
+            st.asmrFavoriteWorks.filterNot { it.key == work.key }
+        } else {
+            (listOf(work) + st.asmrFavoriteWorks).distinctBy { it.key }
+        }
+        _state.value = st.copy(
+            asmrLikedKeys = optimisticKeys,
+            asmrWorks = optimisticWorks,
+            asmrFavoriteWorks = optimisticFavorites,
+            asmrBusy = true,
+            asmrError = null,
+        )
         scope.launch {
             try {
                 if (wasLiked) {
@@ -285,6 +312,8 @@ class CloudFavoritesController(
                     api.addToPlaylist(token, likedId, listOf(code))
                 }
                 _state.value = _state.value.copy(asmrBusy = false)
+                cache = cache.copy(asmrLikedWorks = optimisticFavorites)
+                cacheStore.save(cache)
                 notify(if (wasLiked) "已取消喜欢" else "已添加到喜欢")
             } catch (e: CancellationException) {
                 throw e
@@ -292,6 +321,7 @@ class CloudFavoritesController(
                 _state.value = _state.value.copy(
                     asmrLikedKeys = st.asmrLikedKeys,
                     asmrWorks = st.asmrWorks,
+                    asmrFavoriteWorks = st.asmrFavoriteWorks,
                     asmrBusy = false,
                     asmrError = "更新喜欢失败：" + readable(e),
                 )
@@ -361,7 +391,13 @@ class CloudFavoritesController(
             try {
                 api.removeFromPlaylist(token, playlistId, listOf(numericId))
                 if (playlistId == _state.value.asmrLikedPlaylistId) {
-                    _state.value = _state.value.copy(asmrLikedKeys = _state.value.asmrLikedKeys - work.key)
+                    val favs = _state.value.asmrFavoriteWorks.filterNot { it.key == work.key }
+                    _state.value = _state.value.copy(
+                        asmrLikedKeys = _state.value.asmrLikedKeys - work.key,
+                        asmrFavoriteWorks = favs,
+                    )
+                    cache = cache.copy(asmrLikedWorks = favs)
+                    cacheStore.save(cache)
                 }
                 if (_state.value.asmrSelectedPlaylistId == playlistId) {
                     _state.value = _state.value.copy(asmrWorks = _state.value.asmrWorks.filterNot { it.key == work.key })

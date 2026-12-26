@@ -2100,6 +2100,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshAsmrFavorites() = cloudFavorites.refreshAsmr()
 
+    /** 曲库页的在线收藏静默刷新（asmr.one 喜欢歌单；无登录态时直接返回）。 */
+    fun refreshCloudShelf() = cloudFavorites.refreshAsmr()
+
     fun loginAsmrAccount(name: String, password: String) = cloudFavorites.loginAsmr(name, password)
 
     fun logoutAsmrAccount() = cloudFavorites.logoutAsmr()
@@ -2321,6 +2324,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setChromeHidden(v: Boolean) {
         _chromeHidden.value = v
+    }
+
+    /**
+     * 在线作品详情页专用：顶栏/导航胶囊仍按 chromeHidden 隐藏，
+     * 但底部迷你播放条要在页面内继续可见（只出迷你条，不出导航胶囊）。
+     */
+    private val _miniBarOverlay = MutableStateFlow(false)
+    val miniBarOverlay: StateFlow<Boolean> = _miniBarOverlay.asStateFlow()
+
+    fun setMiniBarOverlay(v: Boolean) {
+        _miniBarOverlay.value = v
     }
 
     /**

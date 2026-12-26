@@ -21,6 +21,8 @@ data class CloudFavoritesCache(
     val asmrByAccount: Map<String, AsmrFavoritesCache> = emptyMap(),
     val dlsiteWorks: List<WishlistEntry> = emptyList(),
     val dlsiteSavedAtMs: Long = 0L,
+    /** asmr.one「喜欢」歌单缓存：曲库页的在线收藏在离线/冷启动时也能直接显示。 */
+    val asmrLikedWorks: List<CloudWork> = emptyList(),
 )
 
 /** 云端平台收藏缓存（`cloud-favorites-cache.json`）：个人数据，不进备份白名单；不含 token / Cookie。 */

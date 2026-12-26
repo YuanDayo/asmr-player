@@ -66,7 +66,13 @@ Debug 构建在设置主页有「云端播放调试」入口（仅 debug）。
 `LocalFavoriteStore` 存 `cloud-local-favorites.json` 本机收藏）；DLsite 搜索结果行进入同一详情的
 基础信息视图。云端详情版式与本地 `ProjectDetail` 统一：全宽头图 + 标题元信息胶囊、主操作区、
 可折叠简介（`CloudWork.synopsis`，DLsite 取自 `DlsiteWork.synopsis`）与 `AsmrCard` 作品信息卡、
-统一 `TrackListItem` 曲目行；DLsite Play 面板也走卡片容器。播放页在 `currentRemote != null` 时通过
+统一 `TrackListItem` 曲目行；DLsite Play 面板也走卡片容器；页面进入时通过 `miniBarOverlay`
+让 AppRoot 在底部继续展示迷你播放条（只出迷你条，不出导航胶囊）。曲库页在本地作品前有「在线收藏」区：
+合并 asmr.one 喜欢歌单（`CloudFavoritesUiState.asmrFavoriteWorks`，缓存 `asmrLikedWorks`）、
+本机收藏（云端来源）与 `missingPurchases()` 的 DLsite 已购未下载，和本地作品同级显示，已下载/本地已有
+同编号作品自动隐藏；卡片直接调用 `downloadAsmrOne` / `downloadDlsiteOwned` 复用既有下载与入库链路
+（DLsite zip 完成后自动解压入库一次）。封面显示统一走 `ui/CoverModels.kt` 的 `coverModel()`，
+本地路径走 `File`、远端 URL 直接交给 Coil；`PlayerArtwork` 始终有不透明渐变兜底。播放页在 `currentRemote != null` 时通过
 `RemoteTrackDescriptor.toDisplayTrackEntry()` 复用原始 `PlayerScreen`（封面 / 进度 / 倍速 / 睡眠定时 /
 音效 / 在线字幕），本地专属入口按远端状态隐藏：选择台本、写入标签、校准、资源诊断、书签（走带按钮与
 逐句书签）、换封面、返回本地作品详情与本地收藏；「作品详细」改为展示远端曲目信息，字幕加载失败可在

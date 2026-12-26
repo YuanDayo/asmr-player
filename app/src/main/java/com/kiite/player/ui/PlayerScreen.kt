@@ -397,6 +397,9 @@ private fun PlayerArtwork(cover: String?, progress: () -> Float, tint: Color?) {
     Box(
         Modifier
             .fillMaxSize()
+            // 兜底底图必须不透明：远端封面还在加载 / 加载失败 / 没有封面时，
+            // 这一层若透明，就会直接透出下层详情页，玻璃卡片上的文字几乎读不清。
+            .background(Brush.verticalGradient(listOf(scheme.primaryContainer, scheme.background)))
             .graphicsLayer {
                 val p = progress()
                 // 展开后封面**保持不透明**：它是整页玻璃的模糊源，透出下层就是一团
@@ -411,7 +414,7 @@ private fun PlayerArtwork(cover: String?, progress: () -> Float, tint: Color?) {
         if (cover != null) {
             AsyncImage(
                 // 提一点饱和：同一张封面在深色底上「糊开了」会显得灰，拉回来才有环境光的感觉
-                model = ImageRequest.Builder(context).data(File(cover)).build(),
+                model = ImageRequest.Builder(context).data(coverModel(cover)).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 colorFilter = ColorFilter.colorMatrix(
@@ -419,8 +422,6 @@ private fun PlayerArtwork(cover: String?, progress: () -> Float, tint: Color?) {
                 ),
                 modifier = Modifier.fillMaxSize(),
             )
-        } else {
-            Box(Modifier.fillMaxSize().background(scheme.surfaceVariant))
         }
         // 顶部暗角：状态栏与 ⌄ 直接压在封面上，没有这道渐隐的话，
         // 封面顶上那行字（很多作品封面自带标题）会被状态栏切得很难看。
@@ -1657,9 +1658,12 @@ fun PlayerScreen(
                 }
             }
         }
+        // 进入播放页前的 chrome 状态：从云端详情页的迷你条进来时它是隐藏的，
+        // 退出播放页要还原成进入前的状态，而不是无条件显示顶栏。
+        val chromeHiddenBeforePlayer = remember { vm.chromeHidden.value }
         androidx.compose.runtime.DisposableEffect(Unit) {
             onDispose {
-                vm.setChromeHidden(false)
+                vm.setChromeHidden(chromeHiddenBeforePlayer || vm.miniBarOverlay.value)
                 vm.setReaderMode(false)
             }
         }
@@ -3116,7 +3120,7 @@ private fun FlyingCover(
             .clip(asmrShape(Radius.xs)),
     ) {
         AsyncImage(
-            model = java.io.File(cover),
+            model = coverModel(cover),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
@@ -3164,7 +3168,7 @@ private fun CoverBox(
         if (cover == null || px <= 0) {
             null
         } else {
-            ImageRequest.Builder(ctx).data(File(cover)).size(px, px).build()
+            ImageRequest.Builder(ctx).data(coverModel(cover)).size(px, px).build()
         }
     }
     Box(
@@ -3177,7 +3181,7 @@ private fun CoverBox(
     ) {
         if (cover != null) {
             AsyncImage(
-                model = fixedRequest ?: File(cover),
+                model = fixedRequest ?: coverModel(cover),
                 contentDescription = "专辑封面",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().let {

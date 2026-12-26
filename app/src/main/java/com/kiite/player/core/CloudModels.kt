@@ -231,6 +231,28 @@ object CloudKeys {
 }
 
 
+/**
+ * 云端统一模型 → asmr.one 旧接口模型。
+ *
+ * 曲库在线收藏里点下载 / 打开详情仍走既有 asmr.one 下载器与详情页，
+ * 它们需要 AsmrOneWork；asmr.one 来源才带数值作品 id，其余来源返回 null。
+ */
+fun CloudWork.toAsmrOneWork(): AsmrOneWork? {
+    if (source != CloudSource.ASMR_ONE) return null
+    val id = numericId ?: return null
+    return AsmrOneWork(
+        id = id,
+        title = title.takeIf { it.isNotBlank() },
+        name = circleName,
+        sourceId = sourceId.takeIf { it.isNotBlank() },
+        ageCategory = ageCategory,
+        nsfw = isR18,
+        hasSubtitle = hasSubtitle,
+        mainCoverUrl = coverUrl,
+        thumbnailCoverUrl = coverUrl,
+    )
+}
+
 /** 远端曲目在原生播放页里的展示适配（不落盘、不代表本地文件）；path 只放稳定 key。 */
 fun RemoteTrackDescriptor.toDisplayTrackEntry(): TrackEntry {
     val ext = fileName?.substringAfterLast('.', "")?.takeIf { it.isNotBlank() }

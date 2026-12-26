@@ -89,8 +89,10 @@ class CloudFavoritesControllerTest {
             assertEquals("alice", loaded.asmrAccountName)
             assertEquals("asmr:7", loaded.asmrAccountKey)
             assertEquals(listOf("Work A"), loaded.asmrWorks.map { it.title })
+            assertEquals(listOf("Work A"), loaded.asmrFavoriteWorks.map { it.title })
             assertTrue(loaded.asmrPlaylists.any { it.name == "__SYS_PLAYLIST_LIKED" && it.displayName == "喜欢" })
             assertEquals("ut", accountStore.load()?.token)
+            assertEquals(listOf("Work A"), cacheStore.load()?.asmrLikedWorks?.map { it.title })
 
             val work = loaded.asmrWorks.single()
             controller.toggleLiked(work)
@@ -99,17 +101,43 @@ class CloudFavoritesControllerTest {
             }
             assertTrue(work.key in rolledBack.asmrLikedKeys)
             assertEquals(listOf("Work A"), rolledBack.asmrWorks.map { it.title })
+            assertEquals(listOf("Work A"), rolledBack.asmrFavoriteWorks.map { it.title })
 
             controller.logoutAsmr()
             val out = controller.state.value
             assertFalse(out.asmrLoggedIn)
             assertTrue(out.asmrWorks.isEmpty())
+            assertTrue(out.asmrFavoriteWorks.isEmpty())
             assertTrue(out.asmrPlaylists.isEmpty())
             assertTrue(out.asmrLikedKeys.isEmpty())
             assertNull(accountStore.load()?.token)
             assertEquals("alice", out.asmrAccountName)
+            assertTrue(cacheStore.load()?.asmrLikedWorks.isNullOrEmpty())
         } finally {
             srv.close()
         }
+    }
+
+    @Test
+    fun `cached liked works restore on init for library shelf`() {
+        val cacheStore = CloudFavoritesCacheStore(File(tmp.root, "fav-cache.json"))
+        cacheStore.save(
+            CloudFavoritesCache(
+                asmrLikedWorks = listOf(
+                    CloudWork("work:asmr:55", CloudSource.ASMR_ONE, numericId = 55, sourceId = "RJ123456", title = "缓存喜欢"),
+                ),
+            ),
+        )
+        val api = AsmrOneApi(bases = listOf("http://127.0.0.1:1"))
+        val controller = CloudFavoritesController(
+            api = api,
+            accountStore = AsmrOneAccountStore(File(tmp.root, "creds.enc"), FakeCipher()),
+            cacheStore = cacheStore,
+            dlsiteWishlist = DlsiteWishlistClient(cookieProvider = { null }),
+            scope = CoroutineScope(Dispatchers.Unconfined),
+            hideR18 = { true },
+            notify = {},
+        )
+        assertEquals(listOf("缓存喜欢"), controller.state.value.asmrFavoriteWorks.map { it.title })
     }
 }

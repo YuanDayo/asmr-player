@@ -67,6 +67,34 @@ class CloudModelsTest {
     }
 
     @Test
+    fun `cloud work converts to asmr one work only for asmr source`() {
+        val asmr = CloudWork(
+            key = "work:asmr:42",
+            source = CloudSource.ASMR_ONE,
+            numericId = 42,
+            sourceId = "RJ123456",
+            title = "T",
+            circleName = "C",
+            isR18 = true,
+            coverUrl = "https://example.com/cover.jpg",
+        )
+        val converted = asmr.toAsmrOneWork()
+        assertNotNull(converted)
+        assertEquals(42L, converted!!.id)
+        assertEquals("RJ123456", converted.code)
+        assertEquals("T", converted.title)
+        assertEquals("C", converted.circleName)
+        assertEquals(true, converted.nsfw)
+        val dlsite = CloudWork(
+            key = "work:dlsite:RJ123456",
+            source = CloudSource.DLSITE,
+            sourceId = "RJ123456",
+            title = "D",
+        )
+        assertNull(dlsite.toAsmrOneWork())
+    }
+
+    @Test
     fun `remote uri roundtrip encodes special characters`() {
         val key = CloudKeys.dlsiteTrack("RJ01688387", "file name#1.mp3")
         val uri = CloudKeys.encodeRemoteUri(key)

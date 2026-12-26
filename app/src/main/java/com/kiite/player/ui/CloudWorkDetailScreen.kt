@@ -136,13 +136,17 @@ fun CloudWorkDetailScreen(
             }
         }
     }
+    // 在线详情页保持顶部 chrome 隐藏（页面自带返回/刷新），但底部迷你播放条要继续可见；
+    // 打开 DLsite 登录页时暂时收起迷你条，避免压在 WebView 上。
     DisposableEffect(Unit) {
         vm.setChromeHidden(true)
         onDispose {
             vm.setChromeHidden(false)
+            vm.setMiniBarOverlay(false)
             vm.closeCloudDetail()
         }
     }
+    LaunchedEffect(showDlsiteLogin) { vm.setMiniBarOverlay(!showDlsiteLogin) }
     BackHandler { onBack() }
     if (showDlsiteLogin) {
         DlsiteLoginScreen(startUrl = dlsiteLoginStartUrl) {
@@ -313,7 +317,8 @@ private fun CloudDetailBody(
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = Spacing.xl),
+        // 底部留出迷你播放条（详情页的悬浮迷你条会盖在列表上）
+        contentPadding = PaddingValues(bottom = Spacing.xl + com.kiite.player.ui.theme.LocalBottomBarInset.current),
     ) {
         item(key = "hero") {
             CloudDetailHero(

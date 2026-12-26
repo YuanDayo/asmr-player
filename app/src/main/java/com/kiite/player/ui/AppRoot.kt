@@ -420,6 +420,7 @@ private fun MainScaffold(vm: MainViewModel) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val videoFull by vm.videoFullscreen.collectAsStateWithLifecycle()
     val chromeHidden by vm.chromeHidden.collectAsStateWithLifecycle()
+    val miniBarOverlay by vm.miniBarOverlay.collectAsStateWithLifecycle()
     // 台本全屏阅读时顶部由 ReadModeBar 自己管；外层这颗 ⌄ 不能再显示，
     // 否则会和阅读条左侧的退出箭头叠在一起。
     val readerMode by vm.readerMode.collectAsStateWithLifecycle()
@@ -529,7 +530,8 @@ private fun MainScaffold(vm: MainViewModel) {
             vm.setVideoFullscreen(false)
             // 播放页折叠态会把 App 的顶栏/底栏一起藏掉（沉浸封面）。收起来时必须还原，
             // 否则曲库会留在一个没有导航栏的状态里 —— 那个状态下没有出口。
-            vm.setChromeHidden(false)
+            // 但底下若是云端详情页（miniBarOverlay=true），它本来就要求顶栏保持隐藏。
+            vm.setChromeHidden(vm.miniBarOverlay.value)
         }
     }
     val current by vm.currentTrack.collectAsStateWithLifecycle()
@@ -605,10 +607,16 @@ private fun MainScaffold(vm: MainViewModel) {
     // 的操作条，也挡住它自己那颗「完成」，所以整条一起让位（不只是导航胶囊）。
     // 拖拽期间这条栏必须留在组合里：手势的 pointerInput 就挂在迷你条上，
     // 一退出组合，drag 回调当场被取消 —— 卡片会僵在半路，松手也收不到。
-    val showFloatingBar = (!videoFull && !videoMode && !chromeHidden && !playerOpen && !libraryOverlay) || lifting
-    val miniBarShown = (!playerOpen && !libraryOverlay && hasNowPlaying) || (lifting && hasNowPlaying)
+    // 在线作品详情页：顶栏/导航胶囊按 chromeHidden 隐藏，但迷你播放条要显示（只有迷你条）
+    val overlayMiniBar = miniBarOverlay && !videoFull && !videoMode && !playerOpen && hasNowPlaying
+    val showFloatingBar = (!videoFull && !videoMode && !chromeHidden && !playerOpen && !libraryOverlay) ||
+        overlayMiniBar || lifting
+    val miniBarShown = (!playerOpen && !libraryOverlay && hasNowPlaying) ||
+        (overlayMiniBar && hasNowPlaying) || (lifting && hasNowPlaying)
+    val showNavCapsule = !playerOpen && !libraryOverlay && !miniBarOverlay
     val gapPx = with(density) { Spacing.sm.roundToPx() }
-    val barHeightPx = navBarPx + gapPx + if (miniBarShown) miniBarPx + gapPx else 0
+    val barHeightPx = (if (showNavCapsule) navBarPx else 0) + gapPx +
+        if (miniBarShown) miniBarPx + gapPx else 0
     // 悬浮栏的实际占位 = 栏本身 + 系统手势条 + 栏与内容之间的视觉间隙。
     //
     // 旧算法是 `栏高 + RootDim.box14`，把「系统手势条」用 14dp 顶替了：手势条在多数机型上
@@ -948,7 +956,7 @@ private fun MainScaffold(vm: MainViewModel) {
                 // 这里改成 AnimatedVisibility：只做 alpha + 少量下沉（不裁切尺寸），退场结束自动移除。
                 // 高度只记非零值：退场被移除时高度归 0，不能把 LocalBottomBarInset 拖着小一截。
                 AnimatedVisibility(
-                    visible = !playerOpen && !libraryOverlay,
+                    visible = showNavCapsule,
                     enter = fadeIn(Motion.enter(Motion.SHORT)) +
                         slideInVertically(Motion.enter(Motion.SHORT)) { it / 8 },
                     exit = fadeOut(Motion.exit(Motion.FLASH)) +
@@ -1577,7 +1585,7 @@ private fun MiniPlayer(
                 ) {
                     if (cover != null && !LocalBarCoverHidden.current) {
                         AsyncImage(
-                            model = java.io.File(cover),
+                            model = coverModel(cover),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             // 共享元素的 key 与播放页封面一致，两边配对后封面会「飞」过去

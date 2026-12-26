@@ -155,6 +155,7 @@ import com.kiite.player.core.ProjectTexts
 import com.kiite.player.core.ScanResult
 import com.kiite.player.core.TrackEntry
 import com.kiite.player.core.TimeFormat
+import com.kiite.player.core.toAsmrOneWork
 import com.kiite.player.data.AppSettings
 import com.kiite.player.ui.components.AppBottomSheet
 import com.kiite.player.ui.components.AppDialog
@@ -309,6 +310,8 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
     var scriptPickerTrack by remember { mutableStateOf<TrackEntry?>(null) }
     // 台本匹配报告的开关放在这一层：曲库顶栏与筛选弹窗都能打开它
     var scriptReportOpen by remember { mutableStateOf(false) }
+    // 进入曲库时静默刷新一次在线收藏（asmr.one 喜欢）；无登录态时控制器直接返回
+    LaunchedEffect(Unit) { vm.refreshCloudShelf() }
 
     // 重复点「曲库」标签：先退掉二级页面（下载页/作品页/选文件页），都没有才滚回列表顶部。
     // 这是 iOS 上「再点一次当前 Tab」的通用语义，用户不用去找返回按钮。
@@ -507,7 +510,7 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
                         searchOpen = searchOpen,
                         onToggleSearch = { searchPageOpen = true },
                         onOpenOnline = { onlineLibraryOpen = true },
-                        onRescan = { vm.rescan() },
+                        onRescan = { vm.refreshCloudShelf(); vm.rescan() },
                         onChangeRoot = { showRootPicker = true },
                         onOpenReport = { scriptReportOpen = true },
                     )
@@ -641,7 +644,7 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
                                         searchOpen = searchOpen,
                                         onToggleSearch = { searchPageOpen = true },
                         onOpenOnline = { onlineLibraryOpen = true },
-                                        onRescan = { vm.rescan() },
+                                        onRescan = { vm.refreshCloudShelf(); vm.rescan() },
                                         onChangeRoot = { showRootPicker = true },
                                         onOpenReport = { scriptReportOpen = true },
                                     )
@@ -1113,6 +1116,24 @@ private fun ProjectList(
     val searchHistory by vm.searchHistory.collectAsStateWithLifecycle()
     // asmr.one 原生下载状态（进度显示在结果行与状态条上）
     val asmrDl by vm.asmrDownload.collectAsStateWithLifecycle()
+    // 曲库在线收藏区：asmr.one 喜欢（含缓存）+ 本机收藏（云端）+ DLsite 已购未下载
+    val cloudFav by vm.cloudFavoritesState.collectAsStateWithLifecycle()
+    val localFavs by vm.localFavorites.collectAsStateWithLifecycle()
+    val dlsiteDl by vm.dlsiteDownload.collectAsStateWithLifecycle()
+    val downloadTasks by vm.downloadTasks.collectAsStateWithLifecycle()
+    // DLsite 已购 zip 下载完成后自动解压入库（只导入一次）；用户不用再进下载管理点一次
+    LaunchedEffect(dlsiteDl?.completed, dlsiteDl?.savedPath, dlsiteDl?.savedPaths) {
+        val st = dlsiteDl ?: return@LaunchedEffect
+        if (!st.completed) return@LaunchedEffect
+        val paths = st.savedPaths.ifEmpty { listOfNotNull(st.savedPath) }
+        if (paths.none { it.endsWith(".zip", ignoreCase = true) }) return@LaunchedEffect
+        if (downloadTasks.any { t -> t.imported && t.savedPaths.any { p -> p in paths } }) return@LaunchedEffect
+        val task = downloadTasks.firstOrNull { t ->
+            t.status == com.kiite.player.core.DownloadTaskStatus.COMPLETED && !t.imported &&
+                t.savedPaths.any { p -> p in paths }
+        }
+        vm.extractDownloaded(task?.id)
+    }
     var smartSaveSheet by remember { mutableStateOf(false) }
     var smartManageSheet by remember { mutableStateOf(false) }
     // 筛选一变列表内容就变，但 LazyColumn 会按 key 锚定在原来的作品上，
@@ -1248,9 +1269,82 @@ private fun ProjectList(
         val inner = if (settings.sortAsc) ordered else ordered.reversed()
         inner.sortedByDescending { vm.isFavorite(it) }
     }
+    // 在线收藏区：asmr.one 喜欢 + 本机收藏（云端）+ DLsite 已购未下载。
+    // 已经下载成曲库本地作品（编号能在本地项目里找到）的不再重复出现在在线区。
+    val localCodes = remember(all, dlsiteMeta) {
+        all.mapNotNull { p -> (p.code ?: vm.dlsiteCodeOf(p))?.trim()?.uppercase() }.toSet()
+    }
+    val pendingPurchases = vm.missingPurchases()
+    val cloudShelfItems: List<CloudShelfItem> = buildList {
+        val seen = HashSet<String>()
+        fun addAsmr(work: com.kiite.player.core.CloudWork) {
+            if (work.source != com.kiite.player.core.CloudSource.ASMR_ONE) return
+            if (settings.hideR18 && work.isR18) return
+            val code = work.sourceId.trim().uppercase()
+            if (code.isNotEmpty() && code in localCodes) return
+            if (!seen.add(work.key)) return
+            add(CloudShelfItem(work, "asmr.one 收藏", work.toAsmrOneWork()))
+        }
+        cloudFav.asmrFavoriteWorks.forEach(::addAsmr)
+        localFavs.forEach { addAsmr(it.work) }
+        pendingPurchases.forEach { p ->
+            val code = p.code.trim().uppercase()
+            if (code.isBlank() || code in localCodes) return@forEach
+            val key = runCatching { com.kiite.player.core.CloudKeys.dlsiteWork(code) }
+                .getOrElse { "work:dlsite:" + code }
+            if (!seen.add(key)) return@forEach
+            val meta = dlsiteMeta[code]
+            if (settings.hideR18 && meta?.r18 == true) return@forEach
+            val cover = vm.dlsiteCoverOfCode(code) ?: meta?.coverUrl
+                ?: com.kiite.player.core.DlsiteParse.coverUrlsForCode(code).firstOrNull()
+            val work = com.kiite.player.core.CloudWork(
+                key = key,
+                source = com.kiite.player.core.CloudSource.DLSITE,
+                sourceId = code,
+                title = meta?.title?.takeIf { it.isNotBlank() }
+                    ?: p.title?.takeIf { it.isNotBlank() } ?: code,
+                circleName = meta?.circle,
+                vas = meta?.voiceActors.orEmpty(),
+                tags = meta?.tags.orEmpty(),
+                coverUrl = cover,
+                isR18 = meta?.r18 == true,
+                releaseDate = meta?.releaseDate,
+                purchased = true,
+            )
+            add(CloudShelfItem(work, "DLsite 已购"))
+        }
+    }.let { list ->
+        val q = query.trim()
+        if (q.isEmpty()) {
+            list
+        } else {
+            list.filter { item ->
+                val w = item.work
+                w.title.contains(q, ignoreCase = true) ||
+                    w.sourceId.contains(q, ignoreCase = true) ||
+                    w.circleName?.contains(q, ignoreCase = true) == true ||
+                    w.tags.any { it.contains(q, ignoreCase = true) } ||
+                    w.vas.any { it.contains(q, ignoreCase = true) }
+            }
+        }
+    }
+    val openShelfItem: (CloudShelfItem) -> Unit = { item ->
+        when (item.work.source) {
+            com.kiite.player.core.CloudSource.ASMR_ONE -> item.asmrWork?.let(onAsmrDetail)
+            com.kiite.player.core.CloudSource.DLSITE -> onDlsiteDetail(item.work.sourceId)
+            else -> Unit
+        }
+    }
+    val startShelfDownload: (CloudShelfItem) -> Unit = { item ->
+        when (item.work.source) {
+            com.kiite.player.core.CloudSource.ASMR_ONE -> item.asmrWork?.let { vm.downloadAsmrOne(it) }
+            com.kiite.player.core.CloudSource.DLSITE -> vm.downloadDlsiteOwned(item.work.sourceId)
+            else -> Unit
+        }
+    }
     // 已识别的作品数量变了就重建筛选项
     val q0 = vm.dlsiteCount
-    if (all.isEmpty()) {
+    if (all.isEmpty() && cloudShelfItems.isEmpty()) {
         // 空态三分：扫描中（骨架屏）/ 扫描完没找到，不让新用户在扫描期间误以为「没找到」
         if (scanning) {
             val message = buildString {
@@ -1907,7 +2001,6 @@ private fun ProjectList(
     var searchTab by remember { mutableIntStateOf(initialSourceTab) }
     // 当前列表是否处于「铺作品卡」的那一页（曲目命中 / 在线搜索页不铺）
     val showingProjects = (query.isBlank() && !searchOnly) || (searchTab == 1 && query.isNotBlank())
-    val pending = if (!searchOnly && query.isBlank() && scriptFilter == 0 && ratingFilter == 0) vm.missingPurchases() else emptyList()
     // 切到「DLsite 在线」/「asmr.one」标签（或搜索词变化后再次切回）时触发在线搜索
     LaunchedEffect(query, searchTab) {
         if (searchTab == 2 && query.isNotBlank()) vm.searchOnline(query)
@@ -1916,7 +2009,7 @@ private fun ProjectList(
     // 曲库下拉刷新：重新扫描一次。搜索页里下拉不触发（那里刷的是筛选结果，不是曲库）。
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(
         isRefreshing = scanning && !searchOnly,
-        onRefresh = { if (!searchOnly) vm.rescan() },
+        onRefresh = { if (!searchOnly) { vm.refreshCloudShelf(); vm.rescan() } },
         modifier = Modifier.fillMaxSize(),
     ) {
     LazyColumn(
@@ -2055,65 +2148,52 @@ private fun ProjectList(
                 }
             }
         }
-        if (pending.isNotEmpty()) {
-            item(key = "buy-header") {
+        // 在线收藏区：asmr.one 收藏 / DLsite 已购与本地作品同级出现在曲库里，
+        // 点卡片打开云端详情，点下载直接走既有下载链路（完成入库后自动变成普通本地作品）
+        val showCloudShelf = !searchOnly && showingProjects && !batch && !spec.hasActiveFilters
+        if (showCloudShelf && cloudShelfItems.isNotEmpty()) {
+            item(key = "cloud-shelf-header") { CloudShelfHeader(cloudShelfItems.size) }
+            if (settings.projectLayout == "list") {
+                itemsIndexed(cloudShelfItems, key = { _, item -> "cloud:" + item.work.key }) { _, item ->
+                    CloudShelfRow(
+                        item = item,
+                        downloading = shelfDownloading(item, asmrDl, dlsiteDl),
+                        onOpen = { openShelfItem(item) },
+                        onDownload = { startShelfDownload(item) },
+                    )
+                }
+            } else {
+                val cols = if (settings.projectLayout == "large") 1 else 2
+                val rows = cloudShelfItems.chunked(cols)
+                itemsIndexed(rows, key = { _, row -> "cloudg:" + row.first().work.key }) { _, rowItems ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.xs),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    ) {
+                        rowItems.forEach { item ->
+                            CloudShelfCard(
+                                item = item,
+                                downloading = shelfDownloading(item, asmrDl, dlsiteDl),
+                                large = settings.projectLayout == "large",
+                                modifier = Modifier.weight(1f),
+                                onOpen = { openShelfItem(item) },
+                                onDownload = { startShelfDownload(item) },
+                            )
+                        }
+                        repeat(cols - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+        if (all.isEmpty() && !scanning && !searchOnly && showingProjects) {
+            item(key = "local-empty-hint") {
                 Text(
-                    "已购未下载 " + pending.size + " 部（点「下载」保存到 曲库根目录/DLsite）",
-                    Modifier.fillMaxWidth().padding(horizontal = Spacing.gap18, vertical = Spacing.itemGap),
-                    style = MaterialTheme.typography.labelSmall,
+                    "本地曲库还没有作品：点上方在线收藏的下载按钮保存到曲库，或重新选择曲库目录。",
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            itemsIndexed(pending, key = { _, p -> "buy:" + p.code }) { _, item ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Spacing.md, vertical = Spacing.xs)
-                        .clip(asmrShape(Radius.md))
-                        .background(asmrRowColor())
-                        .then(asmrBorder(asmrShape(Radius.md)))
-                        .clickable { onDlsiteDetail(item.code) }
-                        .padding(horizontal = Spacing.gap14, vertical = Spacing.gap10),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // 已识别过的已购作品直接带 DLsite 封面，主页一眼认出是哪部
-                    val cover = remember(item.code) { vm.dlsiteCoverOfCode(item.code) }
-                    Box(
-                        Modifier
-                            .size(LibraryDim.box44)
-                            .clip(asmrShape(Radius.xs))
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (cover != null) {
-                            AsyncImage(
-                                model = File(cover),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            Icon(Icons.Default.LibraryMusic, null, Modifier.size(IconSize.md))
-                        }
-                    }
-                    Spacer(Modifier.width(Spacing.gap10))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            item.title ?: item.code,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Text(
-                            item.code + " · 未下载",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    TextButton(onClick = { onDownload(item.code) }) { Text("下载") }
-                }
-            }
-            item(key = "buy-divider") { HorizontalDivider(Modifier.padding(vertical = Spacing.itemGap)) }
         }
         // 搜索结果三类：曲目命中 / 作品命中 / DLsite 在线。有搜索词时都能切换。
         // 从首页「DLsite / asmr.one」进来时查询词还是空的，但这排来源选择器要先在场：
@@ -2606,6 +2686,19 @@ private fun ProjectList(
  * 用户报的「批量时顶部被挡住」就是这一行没让位。未吸顶时这 40dp 落在顶栏
  * 本来的透明区域里，不会多出一块看不出用处的空白。
  */
+private fun shelfDownloading(
+    item: CloudShelfItem,
+    asmrDl: com.kiite.player.domain.AsmrOneController.DownloadState?,
+    dlsiteDl: com.kiite.player.domain.DlsiteDownloader.State?,
+): Boolean = when (item.work.source) {
+    com.kiite.player.core.CloudSource.ASMR_ONE ->
+        asmrDl != null && asmrDl.running && asmrDl.workId == item.work.numericId
+    com.kiite.player.core.CloudSource.DLSITE ->
+        dlsiteDl != null && dlsiteDl.running &&
+            dlsiteDl.code?.equals(item.work.sourceId, ignoreCase = true) == true
+    else -> false
+}
+
 @Composable
 private fun BatchBar(
     selectedCount: Int,
