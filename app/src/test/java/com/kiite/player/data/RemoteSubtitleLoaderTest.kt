@@ -155,3 +155,42 @@ class RemoteSubtitleLoaderTest {
         }
     }
 }
+
+class RemoteSubtitleCacheTest {
+    @get:org.junit.Rule
+    val tmp = org.junit.rules.TemporaryFolder()
+
+    @Test
+    fun `second subtitle load uses disk cache without network`() = runBlocking {
+        val vtt = "WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.000\nキャッシュ\n"
+        val srv = TestHttpServer { req ->
+            when (req.path) {
+                "/api/health" -> TestResponse(200, "OK")
+                "/api/auth/me" -> TestResponse(200, """{"token":"t"}""")
+                "/sub.vtt" -> TestResponse(200, vtt)
+                else -> TestResponse(404, "no")
+            }
+        }
+        try {
+            val cacheDir = java.io.File(tmp.root, "remote-subtitles")
+            val api = AsmrOneApi(bases = listOf(srv.base))
+            val tokens = AsmrGuestTokenProvider(api)
+            val loader = RemoteSubtitleLoader(api, tokens, cacheDir = cacheDir)
+            val ref = RemoteSubtitleRef(path = "sub.vtt", url = "/sub.vtt")
+            val first = loader.load(ref)
+            assertEquals("キャッシュ", first.timedLines.first().text)
+            assertTrue(cacheDir.listFiles()!!.any { it.isFile && it.length() > 0 })
+            val reqCount = srv.requests.size
+            val second = RemoteSubtitleLoader(api, tokens, cacheDir = cacheDir).load(ref)
+            assertEquals("キャッシュ", second.timedLines.first().text)
+            // 不发起任何新网络请求（包括 health / auth）
+            assertEquals(reqCount, srv.requests.size)
+            // 目录可被整目录清理（设置页缓存清理口径）
+            assertTrue(cacheDir.deleteRecursively())
+            assertTrue(RemoteSubtitleLoader(api, tokens, cacheDir = cacheDir).load(ref).timedLines.isNotEmpty())
+            assertTrue(srv.requests.size > reqCount)
+        } finally {
+            srv.close()
+        }
+    }
+}

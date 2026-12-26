@@ -241,6 +241,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 runtime.api!!,
                 runtime.guestTokens!!,
                 dlsitePlay = runtime.dlsitePlay,
+                cacheDir = File(app.cacheDir, "remote-subtitles"),
             ),
             scope = viewModelScope,
             notify = { say(it) },

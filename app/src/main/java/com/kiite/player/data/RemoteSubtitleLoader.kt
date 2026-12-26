@@ -5,8 +5,10 @@ import com.kiite.player.core.DlsiteSubtitleVtt
 import com.kiite.player.core.ParsedScript
 import com.kiite.player.core.RemoteSubtitleRef
 import com.kiite.player.core.ScriptParser
+import java.io.File
 import java.io.IOException
 import java.net.URI
+import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -14,7 +16,8 @@ import kotlinx.coroutines.withContext
  * 远端字幕下载与解析：
  * - 大小上限 5MB（防异常大文件，失败只影响字幕不影响音频）；
  * - 仅当字幕 URL 与当前 asmr.one 镜像同源时附 Bearer，跨域不附凭证；
- * - 支持 `.vtt/.srt/.lrc/.ass/.txt`，以及 DLsite Play 的 WebVTT `.json` 包装。
+ * - 支持 `.vtt/.srt/.lrc/.ass/.txt`，以及 DLsite Play 的 WebVTT `.json` 包装；
+ * - 成功结果写入 `cacheDir/remote-subtitles`（由设置页「清理缓存」统一统计/清空）。
  */
 class RemoteSubtitleLoader(
     private val api: AsmrOneApi,
@@ -22,7 +25,38 @@ class RemoteSubtitleLoader(
     private val transport: HttpTransport = UrlConnectionTransport(),
     private val maxBytes: Int = MAX_BYTES,
     private val dlsitePlay: DlsitePlayClient? = null,
+    private val cacheDir: File? = null,
 ) {
+    private val parser = ScriptParser()
+
+    private fun cacheFile(key: String): File? {
+        val dir = cacheDir ?: return null
+        val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+        val name = digest.joinToString("") { "%02x".format(it) } + ".txt"
+        return File(dir, name)
+    }
+
+    private fun readCache(key: String): String? {
+        val file = cacheFile(key) ?: return null
+        if (!file.isFile || file.length() > maxBytes.toLong() + 4) return null
+        return runCatching { file.readText() }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
+    private fun writeCache(key: String, text: String) {
+        val file = cacheFile(key) ?: return
+        if (text.toByteArray(Charsets.UTF_8).size > maxBytes) return
+        runCatching { AtomicFiles.writeText(file, text) }
+    }
+
+    private fun parseBody(text: String, ref: RemoteSubtitleRef, fallbackName: String?): ParsedScript {
+        val pathName = ref.path?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+        return if (pathName?.endsWith(".json", true) == true || text.trimStart().startsWith("{")) {
+            parser.parseText("subtitle.vtt", DlsiteSubtitleVtt.fromJson(text))
+        } else {
+            parser.parseText(pathName ?: fallbackName ?: "subtitle.vtt", text)
+        }
+    }
+
     suspend fun load(ref: RemoteSubtitleRef): ParsedScript = withContext(Dispatchers.IO) {
         if (!ref.dlsiteCode.isNullOrBlank() && !ref.optimizedName.isNullOrBlank()) {
             return@withContext loadDlsite(ref)
@@ -36,6 +70,10 @@ class RemoteSubtitleLoader(
             else -> base.trimEnd('/') + "/" + raw.trimStart('/')
         }
         validateUrl(absolute)
+        val cacheKey = "asmr|" + (ref.path ?: "") + "|" + absolute.substringBefore('?')
+        readCache(cacheKey)?.let { cached ->
+            runCatching { parseBody(cached, ref, null) }.getOrNull()?.let { return@withContext it }
+        }
         val token = if (HttpRedirects.sameOrigin(absolute, base)) guestTokens.token(false) else null
         val headers = LinkedHashMap<String, String>()
         headers["Accept"] = "*/*"
@@ -47,16 +85,15 @@ class RemoteSubtitleLoader(
         if (resp.status !in 200..299) throw IOException("字幕 HTTP ${resp.status}")
         if (resp.body.size > maxBytes) throw IOException("字幕文件超过大小上限")
         val text = resp.body.toString(Charsets.UTF_8).removePrefix("\uFEFF")
+        writeCache(cacheKey, text)
         val declaredName = ref.path?.substringAfterLast('/')?.takeIf { it.contains('.') }
         val formatName = when {
             declaredName != null -> declaredName
             absolute.substringBefore('?').endsWith(".json", ignoreCase = true) -> "subtitle.vtt"
             else -> absolute.substringBefore('?').substringAfterLast('/').ifBlank { "subtitle.vtt" }
         }
-        val parser = ScriptParser()
         if (formatName.endsWith(".json", ignoreCase = true) || text.trimStart().startsWith("{")) {
-            val vtt = DlsiteSubtitleVtt.fromJson(text)
-            parser.parseText("subtitle.vtt", vtt)
+            parser.parseText("subtitle.vtt", DlsiteSubtitleVtt.fromJson(text))
         } else {
             parser.parseText(formatName, text)
         }
@@ -66,7 +103,10 @@ class RemoteSubtitleLoader(
         val code = ref.dlsiteCode.orEmpty()
         val optimizedName = ref.optimizedName.orEmpty()
         val play = dlsitePlay ?: throw IOException("DLsite Play 客户端未初始化")
-        var lastError: Throwable? = null
+        val cacheKey = "dlsite|$code|$optimizedName|${ref.path ?: ""}"
+        readCache(cacheKey)?.let { cached ->
+            runCatching { parseBody(cached, ref, null) }.getOrNull()?.let { return it }
+        }
         for (attempt in 0..1) {
             try {
                 val signed = play.streamUrl(code, optimizedName)
@@ -87,22 +127,15 @@ class RemoteSubtitleLoader(
                 if (resp.status !in 200..299) throw IOException("字幕 HTTP ${resp.status}")
                 if (resp.body.size > maxBytes) throw IOException("字幕文件超过大小上限")
                 val text = resp.body.toString(Charsets.UTF_8).removePrefix("\uFEFF")
-                val parser = ScriptParser()
-                val pathName = ref.path?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
-                return if (pathName?.endsWith(".json", true) == true || text.trimStart().startsWith("{")) {
-                    parser.parseText("subtitle.vtt", DlsiteSubtitleVtt.fromJson(text))
-                } else {
-                    parser.parseText(pathName ?: "subtitle.vtt", text)
-                }
+                writeCache(cacheKey, text)
+                return parseBody(text, ref, null)
             } catch (e: DlsitePlayException) {
-                lastError = e
                 throw e
             } catch (e: IOException) {
-                lastError = e
                 throw e
             }
         }
-        throw IOException(lastError?.message ?: "DLsite 字幕加载失败")
+        throw IOException("DLsite 字幕加载失败")
     }
 
     private fun validateUrl(url: String) {

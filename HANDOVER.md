@@ -675,3 +675,13 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
   `docs/MACHINE-SETUP.md` 第 1 节指向新文档。
 - 以后每次更新（修 bug / 新功能 / 文档）都跑一次 `sync_cloud.sh`，别的设备 `git pull --rebase` 即接力；
   `git status` 里不再出现 `.workbuddy/`、`.tmp/` 等未跟踪提示。
+
+## 云端接入阶段 0–5 交接（2026-12-26）
+
+- **阶段 0**：实测结论与脱敏 fixture 见 `docs/CLOUD-STAGE0-2026-12-26.md` / `app/src/test/resources/fixtures/stage0/`。
+- **阶段 1**：`CloudModels` / `CloudTrackSelector`、`AsmrOneApi`（镜像池 + 同源 Bearer）、`AsmrOneAccountStore`（Keystore AES-GCM）、`DlsitePlayClient`（v4 已购 / 签名缓存 / ziptree / 零 Cookie 媒体）、`DlsiteStore` Cookie 加密迁移、`RemoteStreamResolver`、`ControlledHttpDataSource`、`PlaybackService` ResolvingDataSource、混合队列 `CloudQueueStore`；debug 入口在设置主页。
+- **阶段 2**：`CloudCatalogController`（asmr.one 详情 + 选轨 + 字幕引用）、`RemoteSubtitleLoader` / `CloudSubtitleController`、`LocalFavoriteStore`（`cloud-local-favorites.json`）、`CloudWorkDetailScreen`、`RemotePlayerContent`（标题/封面/进度/切歌/字幕）、迷你条支持远端曲目。
+- **阶段 3**：DLsite Play 已购/可播判断（`ownedWorks`，仅 SOU/MUS）、登录 WebView 后自动续播、CF challenge 入口、未购「[试听] 打开官方页面」、优化音质与本地优先提示、401/403 重签并保留位置重试一次；已购列表/搜索/本地作品 DLsite 菜单的在线播放统一路由到云端详情。
+- **阶段 4**：首页「云端发现」楼层 + `CloudExploreScreen`、`DlsiteStoreClient`（新作/排行/折扣 + info/ajax 批量补全）、`DlsiteWishlistClient` 只读收藏、`CloudFavoritesController` + `CloudFavoritesScreen`（本机 / DLsite / asmr.one 正式账号喜欢/歌单/标记/评分，乐观回滚与账号隔离）、`cloud-local-favorites.json` 加入备份白名单。
+- **阶段 5**：远端字幕写入 `cacheDir/remote-subtitles`（纳入设置页「清理缓存」统一统计/删除）；备份白名单仅含本机云端收藏，加密凭据与平台收藏缓存/远端队列不进备份；全量单测、UI 令牌/无障碍门禁通过。
+- **仍需真机/账号侧确认**：asmr.one 正式账号写操作未在真实账号执行（请求格式与回滚由 TinyServer 单测覆盖）；DLsite 收藏夹多页 / 多文件夹与字幕作品的真实响应仍待有对应账号数据时复核。

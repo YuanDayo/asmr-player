@@ -118,4 +118,4 @@ DLsite 排行，断网只影响本楼层并保留缓存提示），「更多」�
 评分单字段 PUT，歌单加入传 RJ 字符串数组、移除传数字数组，乐观更新失败回滚；退出登录清空本账号视图）与
 DLsite 收藏夹只读缓存（`DlsiteWishlistClient`，解析失败保留旧缓存；`cloud-favorites-cache.json` 不进备份）。
 `DlsiteStoreClient` 负责新作 / 排行 / 折扣页解析与 `product/info/ajax` 每批 ≤50 的元数据补全。
-备份白名单仅新增 `cloud-local-favorites.json`。
+备份白名单仅新增 `cloud-local-favorites.json`；远端字幕缓存写 `cacheDir/remote-subtitles/`，由设置页「清理缓存」随整个 `cacheDir` 统一统计与清空。
