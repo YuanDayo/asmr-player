@@ -2072,20 +2072,25 @@ private fun ProjectList(
     // 以前是 `remember(query)`，每敲一个字就跳回「曲目」—— 从首页「DLsite」进来、
     // 输入第一个字符的那一刻就被送回本地曲目，那个入口等于白点。来源是用户选的一次
     // 意图，不属于某一次查询。
-    var searchTab by remember { mutableIntStateOf(initialSourceTab) }
-    // 当前列表是否处于「铺作品卡」的那一页（曲目命中 / 在线搜索页不铺）
-    val showingProjects = (query.isBlank() && !searchOnly) || (searchTab == 1 && query.isNotBlank())
-    // 云端探索融合进搜索页：选中 DLsite / asmr.one 时，空查询也能直接按排序浏览，
-    // 输入关键词则同步搜索；本地曲目 / 作品搜索默认页不变。
-    val cloudTab = searchTab >= 2
-    val cloudSource = if (searchTab == 3) com.kiite.player.core.CloudSource.ASMR_ONE else com.kiite.player.core.CloudSource.DLSITE
-    val cloudSort = if (cloudSource == com.kiite.player.core.CloudSource.DLSITE) cloudSortDlsite else cloudSortAsmr
-    val cloudOnlySubtitle = cloudSubtitleOnly && cloudSource == com.kiite.player.core.CloudSource.ASMR_ONE
-    val showCloudExplore = cloudTab && (searchOnly || query.isNotBlank())
-    LaunchedEffect(cloudTab, cloudSource, query, cloudSort, cloudSubtitleOnly, settings.hideR18, searchOnly) {
-        if (!cloudTab || !(searchOnly || query.isNotBlank())) return@LaunchedEffect
+    // 搜索不再区分「本地/云端」两套界面：默认只显示本地结果，云端结果折叠在下方按需展开。
+    var localTab by rememberSaveable { mutableIntStateOf(if (initialSourceTab == 1) 1 else 0) }
+    var cloudExpanded by rememberSaveable { mutableStateOf(initialSourceTab >= 2) }
+    var cloudSourceKey by rememberSaveable { mutableStateOf(if (initialSourceTab == 3) "asmrone" else "dlsite") }
+    // 当前列表是否处于「铺作品卡」的那一页（本地曲目命中 / 作品命中；云端结果另在下方折叠区）
+    val showingProjects = (query.isBlank() && !searchOnly) || (localTab == 1 && query.isNotBlank())
+    val activeCloudSource = if (cloudSourceKey == "asmrone") {
+        com.kiite.player.core.CloudSource.ASMR_ONE
+    } else {
+        com.kiite.player.core.CloudSource.DLSITE
+    }
+    val activeCloudSort = if (activeCloudSource == com.kiite.player.core.CloudSource.DLSITE) cloudSortDlsite else cloudSortAsmr
+    val cloudOnlySubtitle = cloudSubtitleOnly && activeCloudSource == com.kiite.player.core.CloudSource.ASMR_ONE
+    val searchContext = searchOnly || query.isNotBlank() || trackHits.isNotEmpty()
+    val showCloudExplore = cloudExpanded && (searchOnly || query.isNotBlank())
+    LaunchedEffect(cloudExpanded, activeCloudSource, query, activeCloudSort, cloudSubtitleOnly, settings.hideR18, searchOnly) {
+        if (!showCloudExplore) return@LaunchedEffect
         if (query.isNotBlank()) kotlinx.coroutines.delay(250L)
-        vm.openCloudExplore(cloudSource, query.trim(), cloudSort, cloudOnlySubtitle)
+        vm.openCloudExplore(activeCloudSource, query.trim(), activeCloudSort, cloudOnlySubtitle)
     }
     // 曲库下拉刷新：重新扫描一次。搜索页里下拉不触发（那里刷的是筛选结果，不是曲库）。
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(
@@ -2133,11 +2138,7 @@ private fun ProjectList(
                         // 来源已经落在云端时不能再说「切到云端再搜」—— 那是句用户已经照做的话。
                         if (searchHistory.isEmpty()) {
                             Text(
-                                if (searchTab >= 2) {
-                                    "输入作品名或 RJ 编号，直接在这里搜 DLsite / asmr.one；命中后点「下载」保存到曲库。"
-                                } else {
-                                    "输入作品名、RJ 编号或曲目名开始搜索。云端作品切到「DLsite 在线」或「asmr.one」再搜。"
-                                },
+                                "输入作品名、RJ 编号或曲目名搜索。优先显示本地结果，云端结果可在下方展开浏览或搜索。",
                                 modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2277,119 +2278,35 @@ private fun ProjectList(
                 )
             }
         }
-        // 搜索页来源选择：本地（曲目/作品）与云端（DLsite / asmr.one 探索搜索）。
-        // 本地搜索默认行为不变；搜索页空查询也显示来源切换，方便直接进云端探索。
-        if (searchOnly || query.isNotBlank() || trackHits.isNotEmpty()) {
+        // 本地曲目 / 作品切换（不再放「本地 / 云端」大分段；云端结果折叠在本地结果下方）
+        if (query.isNotBlank() || trackHits.isNotEmpty()) {
             item(key = "hits-tabs") {
-                Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.itemGap)) {
-                    val cloud = searchTab >= 2
-                    SearchSourceSegment(
-                        cloud = cloud,
-                        onLocal = {
-                            // 本地：有关键词且曲目没命中时落到作品栏，否则留在曲目栏
-                            searchTab = if (query.isNotBlank() && trackHits.isEmpty()) 1 else 0
-                        },
-                        onCloud = { searchTab = 2 },
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.itemGap),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    if (trackMatches.isNotEmpty()) {
+                        AsmrFilterChip(
+                            selected = localTab == 0,
+                            onClick = { localTab = 0 },
+                            label = {
+                                Text(
+                                    "曲目 " + trackMatches.size +
+                                        (if (trackMatches.size > trackHits.size) "（前 " + trackHits.size + "）" else ""),
+                                )
+                            },
+                        )
+                    }
+                    AsmrFilterChip(
+                        selected = localTab == 1,
+                        onClick = { localTab = 1 },
+                        label = { Text("作品 " + projects.size) },
                     )
-                    Spacer(Modifier.height(Spacing.sm))
-                    // 二级：当前来源下的具体栏目
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (!cloud) {
-                            if (trackMatches.isNotEmpty()) {
-                                AsmrFilterChip(
-                                    selected = searchTab == 0,
-                                    onClick = { searchTab = 0 },
-                                    label = {
-                                        // 命中超过上限被截断时，显示真实总数并提示细化关键词
-                                        Text(
-                                            "曲目 " + trackMatches.size +
-                                                (if (trackMatches.size > trackHits.size) "（前 " + trackHits.size + "）" else ""),
-                                        )
-                                    },
-                                )
-                                Spacer(Modifier.width(Spacing.sm))
-                            }
-                            AsmrFilterChip(
-                                selected = searchTab == 1,
-                                onClick = { searchTab = 1 },
-                                label = { Text("作品 " + projects.size) },
-                            )
-                        } else {
-                            AsmrFilterChip(
-                                selected = searchTab == 2,
-                                onClick = { searchTab = 2 },
-                                label = {
-                                    Text(
-                                        "DLsite" + when {
-                                            cloudExploreState.source == com.kiite.player.core.CloudSource.DLSITE &&
-                                                cloudExploreState.loading -> "…"
-                                            cloudExploreState.source == com.kiite.player.core.CloudSource.DLSITE &&
-                                                cloudExploreState.items.isNotEmpty() -> " " + cloudExploreState.items.size
-                                            else -> ""
-                                        },
-                                    )
-                                },
-                            )
-                            Spacer(Modifier.width(Spacing.sm))
-                            AsmrFilterChip(
-                                selected = searchTab == 3,
-                                onClick = { searchTab = 3 },
-                                label = {
-                                    Text(
-                                        "asmr.one" + when {
-                                            cloudExploreState.source == com.kiite.player.core.CloudSource.ASMR_ONE &&
-                                                cloudExploreState.loading -> "…"
-                                            cloudExploreState.source == com.kiite.player.core.CloudSource.ASMR_ONE &&
-                                                cloudExploreState.items.isNotEmpty() -> " " + cloudExploreState.items.size
-                                            else -> ""
-                                        },
-                                    )
-                                },
-                            )
-                        }
-                    }
-                    // 云端排序与分类（热门/最新/高分/发售/有字幕；DLsite 已购/免费/新作/排行/折扣）
-                    if (cloud) {
-                        Spacer(Modifier.height(Spacing.xs))
-                        Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            val sorts = if (cloudSource == com.kiite.player.core.CloudSource.DLSITE) {
-                                DLSITE_SEARCH_SORTS
-                            } else {
-                                ASMR_SEARCH_SORTS
-                            }
-                            sorts.forEach { (id, label) ->
-                                AsmrFilterChip(
-                                    selected = cloudSort == id,
-                                    onClick = {
-                                        if (cloudSource == com.kiite.player.core.CloudSource.DLSITE) {
-                                            cloudSortDlsite = id
-                                        } else {
-                                            cloudSortAsmr = id
-                                        }
-                                    },
-                                    label = { Text(label) },
-                                )
-                            }
-                            if (cloudSource == com.kiite.player.core.CloudSource.ASMR_ONE) {
-                                AsmrFilterChip(
-                                    selected = cloudSubtitleOnly,
-                                    onClick = { cloudSubtitleOnly = !cloudSubtitleOnly },
-                                    label = { Text("有字幕") },
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }
-        if (trackHits.isNotEmpty() && searchTab == 0) {
+        if (trackHits.isNotEmpty() && localTab == 0) {
             itemsIndexed(trackHits, key = { _, t -> "hit:" + t.path }) { index, track ->
                 TrackRow(
                     track = track,
@@ -2403,23 +2320,264 @@ private fun ProjectList(
             }
         }
         // 曲目没命中时不要留一片空白：给一句指引，把人导到「作品命中 / DLsite 在线」
-        if (query.isNotBlank() && searchTab == 0 && trackHits.isEmpty()) {
+        if (query.isNotBlank() && localTab == 0 && trackHits.isEmpty()) {
             item(key = "hit-empty") {
                 Text(
-                    "没有匹配的曲目。可以切到上方的「作品」，或把来源切到「云端」搜 DLsite / asmr.one。",
+                    "没有匹配的本地曲目。可以切到上方的「作品」，或在下方展开云端搜索结果。",
                     Modifier.fillMaxWidth().padding(horizontal = Spacing.gap18, vertical = Spacing.lg),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
+        // 搜索/筛选把作品筛空时给明确空态：列出生效条件，并给一键清除（不是一片空白）。
+        if (showingProjects && projects.isEmpty() && all.isNotEmpty()) {
+            item(key = "no-result", contentType = "empty") {
+                val conditionText = buildString {
+                    if (query.isNotBlank()) append("搜索「").append(query.trim()).append("」")
+                    if (spec.hasActiveFilters) {
+                        if (isNotEmpty()) append("；")
+                        append("筛选：")
+                        append(spec.activeFilters().joinToString(" / ") { it.label })
+                    }
+                }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Spacing.xxl, vertical = Spacing.xl),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(
+                        Icons.Default.FilterList,
+                        null,
+                        Modifier.size(IconSize.hero),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(Spacing.md))
+                    Text(
+                        "没有符合条件的作品",
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (conditionText.isNotBlank()) {
+                        Spacer(Modifier.height(Spacing.sm))
+                        Text(
+                            conditionText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    Spacer(Modifier.height(Spacing.lg))
+                    if (spec.hasActiveFilters) {
+                        PrimaryAction(
+                            text = "清除筛选",
+                            onClick = {
+                                applySpec(spec.clearedFilters())
+                                scrollListToTop()
+                            },
+                        )
+                        if (query.isNotBlank()) {
+                            Spacer(Modifier.height(Spacing.xs))
+                            TextAction(
+                                text = "同时清空搜索",
+                                onClick = {
+                                    applySpec(spec.clearedFilters().copy(query = ""))
+                                    scrollListToTop()
+                                },
+                            )
+                        }
+                    } else {
+                        PrimaryAction(
+                            text = "清空搜索",
+                            onClick = {
+                                query = ""
+                                scrollListToTop()
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        // 搜索中不再把整个曲库铺在结果下面（§5）：只有「作品命中」这一页才铺作品卡，
+        // 曲目命中 / 在线 / asmr.one 各页只显示自己的结果，列表不会被作品卡淹掉。
+        if (showingProjects) {
+            val toggle: (ProjectEntry) -> Unit = { project ->
+                // 从搜索结果里打开作品 = 用户确实用了这次搜索，记进历史
+                if (query.isNotBlank()) vm.recordSearch(query)
+                if (batch) {
+                    selected = if (selected.contains(project.path)) {
+                        selected - project.path
+                    } else {
+                        selected + project.path
+                    }
+                } else {
+                    onOpen(project.path)
+                }
+            }
+            // 长按任意作品直接进入批量并勾选它——不用去「筛选」里找批量开关
+            val longPress: (ProjectEntry) -> Unit = { project ->
+                batch = true
+                selected = selected + project.path
+            }
+            if (settings.projectLayout == "list") {
+                itemsIndexed(projects, key = { _, p -> p.path }) { index, project ->
+                    LibraryItemAppear(index = index, generation = projects) {
+                        ProjectListRow(
+                            vm = vm,
+                            project = project,
+                            cover = coverOf(project.path) ?: project.coverPath,
+                            batch = batch,
+                            checked = selected.contains(project.path),
+                            favorite = vm.isFavorite(project),
+                            meta = ProjectTexts.projectMeta(project, vm.ratingOf(project)),
+                            originBadges = localOrigins[project.path]?.map { LibraryOrigin.label(it) }.orEmpty(),
+                            onToggle = { toggle(project) },
+                            onLongPress = { longPress(project) },
+                        )
+                    }
+                }
+            } else {
+                val cols = if (settings.projectLayout == "large") 1 else 2
+                val rows = projects.chunked(cols)
+                itemsIndexed(rows, key = { _, c -> "g:" + c.first().path }) { index, rowItems ->
+                    LibraryItemAppear(index = index, generation = projects) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.xs),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        ) {
+                            rowItems.forEach { project ->
+                                ProjectCard(
+                                    vm = vm,
+                                    project = project,
+                                    cover = coverOf(project.path) ?: project.coverPath,
+                                    batch = batch,
+                                    checked = selected.contains(project.path),
+                                    favorite = vm.isFavorite(project),
+                                    meta = ProjectTexts.projectMeta(project, vm.ratingOf(project)),
+                                    originBadges = localOrigins[project.path]?.map { LibraryOrigin.label(it) }.orEmpty(),
+                                    large = settings.projectLayout == "large",
+                                    modifier = Modifier.weight(1f),
+                                    onToggle = { toggle(project) },
+                                    onLongPress = { longPress(project) },
+                                )
+                            }
+                            repeat(cols - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
+        }
         // 云端探索搜索（融合进曲库搜索）：空查询也能按排序浏览，输入关键词则搜索。
         // asmr.one 行支持浏览作品页 / 原生下载（走文件选择页）；DLsite 行已购直接下载、未购进购买页。
+        // 云端结果：默认折叠在本地结果下方，点击展开后才加载并显示；空查询展开时是云端探索浏览。
+        if (searchContext) {
+            item(key = "cloud-expand-header") {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Spacing.md, vertical = Spacing.xs)
+                        .clip(asmrShape(Radius.md))
+                        .background(asmrRowColor())
+                        .then(asmrBorder(asmrShape(Radius.md)))
+                        .clickable { cloudExpanded = !cloudExpanded }
+                        .padding(horizontal = Spacing.gap14, vertical = Spacing.gap10),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Default.Cloud,
+                        null,
+                        Modifier.size(IconSize.md),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.width(Spacing.gap10))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (query.isBlank()) "云端探索" else "云端搜索",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            if (cloudExpanded) {
+                                "DLsite / asmr.one · 点击收起"
+                            } else if (query.isBlank()) {
+                                "DLsite 已购 / asmr.one 热门与分类浏览 · 点击展开"
+                            } else {
+                                "在 DLsite / asmr.one 搜索「" + query.trim() + "」· 点击展开"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        if (cloudExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        if (cloudExpanded) "收起云端结果" else "展开云端结果",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(IconSize.md),
+                    )
+                }
+            }
+        }
+        if (cloudExpanded && (searchOnly || query.isNotBlank())) {
+            item(key = "cloud-controls") {
+                Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.xs)) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AsmrFilterChip(
+                            selected = activeCloudSource == com.kiite.player.core.CloudSource.DLSITE,
+                            onClick = { cloudSourceKey = "dlsite" },
+                            label = { Text("DLsite") },
+                        )
+                        AsmrFilterChip(
+                            selected = activeCloudSource == com.kiite.player.core.CloudSource.ASMR_ONE,
+                            onClick = { cloudSourceKey = "asmrone" },
+                            label = { Text("asmr.one") },
+                        )
+                    }
+                    Spacer(Modifier.height(Spacing.xs))
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val sorts = if (activeCloudSource == com.kiite.player.core.CloudSource.DLSITE) {
+                            DLSITE_SEARCH_SORTS
+                        } else {
+                            ASMR_SEARCH_SORTS
+                        }
+                        sorts.forEach { (id, label) ->
+                            AsmrFilterChip(
+                                selected = activeCloudSort == id,
+                                onClick = {
+                                    if (activeCloudSource == com.kiite.player.core.CloudSource.DLSITE) {
+                                        cloudSortDlsite = id
+                                    } else {
+                                        cloudSortAsmr = id
+                                    }
+                                },
+                                label = { Text(label) },
+                            )
+                        }
+                        if (activeCloudSource == com.kiite.player.core.CloudSource.ASMR_ONE) {
+                            AsmrFilterChip(
+                                selected = cloudSubtitleOnly,
+                                onClick = { cloudSubtitleOnly = !cloudSubtitleOnly },
+                                label = { Text("有字幕") },
+                            )
+                        }
+                    }
+                }
+            }
+        }
         if (showCloudExplore) {
             item(key = "cloud-status") {
                 when {
                     cloudExploreState.loading && cloudExploreState.items.isEmpty() -> InlineLoading(
-                        text = if (cloudSource == com.kiite.player.core.CloudSource.DLSITE) "正在加载 DLsite 作品…" else "正在加载 asmr.one 作品…",
+                        text = if (activeCloudSource == com.kiite.player.core.CloudSource.DLSITE) "正在加载 DLsite 作品…" else "正在加载 asmr.one 作品…",
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = Spacing.gap18, vertical = Spacing.sm),
@@ -2439,7 +2597,7 @@ private fun ProjectList(
                         )
                         TextAction(
                             text = "重试",
-                            onClick = { vm.openCloudExplore(cloudSource, query.trim(), cloudSort, cloudOnlySubtitle) },
+                            onClick = { vm.openCloudExplore(activeCloudSource, query.trim(), activeCloudSort, cloudOnlySubtitle) },
                         )
                     }
                     settings.hideR18 -> Text(
@@ -2597,144 +2755,6 @@ private fun ProjectList(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                        }
-                    }
-                }
-            }
-        }
-        // 搜索/筛选把作品筛空时给明确空态：列出生效条件，并给一键清除（不是一片空白）。
-        if (showingProjects && projects.isEmpty() && all.isNotEmpty()) {
-            item(key = "no-result", contentType = "empty") {
-                val conditionText = buildString {
-                    if (query.isNotBlank()) append("搜索「").append(query.trim()).append("」")
-                    if (spec.hasActiveFilters) {
-                        if (isNotEmpty()) append("；")
-                        append("筛选：")
-                        append(spec.activeFilters().joinToString(" / ") { it.label })
-                    }
-                }
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Spacing.xxl, vertical = Spacing.xl),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(
-                        Icons.Default.FilterList,
-                        null,
-                        Modifier.size(IconSize.hero),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(Spacing.md))
-                    Text(
-                        "没有符合条件的作品",
-                        style = MaterialTheme.typography.titleMedium,
-                        textAlign = TextAlign.Center,
-                    )
-                    if (conditionText.isNotBlank()) {
-                        Spacer(Modifier.height(Spacing.sm))
-                        Text(
-                            conditionText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                    Spacer(Modifier.height(Spacing.lg))
-                    if (spec.hasActiveFilters) {
-                        PrimaryAction(
-                            text = "清除筛选",
-                            onClick = {
-                                applySpec(spec.clearedFilters())
-                                scrollListToTop()
-                            },
-                        )
-                        if (query.isNotBlank()) {
-                            Spacer(Modifier.height(Spacing.xs))
-                            TextAction(
-                                text = "同时清空搜索",
-                                onClick = {
-                                    applySpec(spec.clearedFilters().copy(query = ""))
-                                    scrollListToTop()
-                                },
-                            )
-                        }
-                    } else {
-                        PrimaryAction(
-                            text = "清空搜索",
-                            onClick = {
-                                query = ""
-                                scrollListToTop()
-                            },
-                        )
-                    }
-                }
-            }
-        }
-        // 搜索中不再把整个曲库铺在结果下面（§5）：只有「作品命中」这一页才铺作品卡，
-        // 曲目命中 / 在线 / asmr.one 各页只显示自己的结果，列表不会被作品卡淹掉。
-        if (showingProjects) {
-            val toggle: (ProjectEntry) -> Unit = { project ->
-                // 从搜索结果里打开作品 = 用户确实用了这次搜索，记进历史
-                if (query.isNotBlank()) vm.recordSearch(query)
-                if (batch) {
-                    selected = if (selected.contains(project.path)) {
-                        selected - project.path
-                    } else {
-                        selected + project.path
-                    }
-                } else {
-                    onOpen(project.path)
-                }
-            }
-            // 长按任意作品直接进入批量并勾选它——不用去「筛选」里找批量开关
-            val longPress: (ProjectEntry) -> Unit = { project ->
-                batch = true
-                selected = selected + project.path
-            }
-            if (settings.projectLayout == "list") {
-                itemsIndexed(projects, key = { _, p -> p.path }) { index, project ->
-                    LibraryItemAppear(index = index, generation = projects) {
-                        ProjectListRow(
-                            vm = vm,
-                            project = project,
-                            cover = coverOf(project.path) ?: project.coverPath,
-                            batch = batch,
-                            checked = selected.contains(project.path),
-                            favorite = vm.isFavorite(project),
-                            meta = ProjectTexts.projectMeta(project, vm.ratingOf(project)),
-                            originBadges = localOrigins[project.path]?.map { LibraryOrigin.label(it) }.orEmpty(),
-                            onToggle = { toggle(project) },
-                            onLongPress = { longPress(project) },
-                        )
-                    }
-                }
-            } else {
-                val cols = if (settings.projectLayout == "large") 1 else 2
-                val rows = projects.chunked(cols)
-                itemsIndexed(rows, key = { _, c -> "g:" + c.first().path }) { index, rowItems ->
-                    LibraryItemAppear(index = index, generation = projects) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.xs),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                        ) {
-                            rowItems.forEach { project ->
-                                ProjectCard(
-                                    vm = vm,
-                                    project = project,
-                                    cover = coverOf(project.path) ?: project.coverPath,
-                                    batch = batch,
-                                    checked = selected.contains(project.path),
-                                    favorite = vm.isFavorite(project),
-                                    meta = ProjectTexts.projectMeta(project, vm.ratingOf(project)),
-                                    originBadges = localOrigins[project.path]?.map { LibraryOrigin.label(it) }.orEmpty(),
-                                    large = settings.projectLayout == "large",
-                                    modifier = Modifier.weight(1f),
-                                    onToggle = { toggle(project) },
-                                    onLongPress = { longPress(project) },
-                                )
-                            }
-                            repeat(cols - rowItems.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }

@@ -41,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,6 +71,7 @@ import com.kiite.player.core.HistoryMath
 import com.kiite.player.core.HistoryRecord
 import com.kiite.player.core.MediaSourceTag
 import com.kiite.player.ui.theme.AccentFill
+import com.kiite.player.ui.theme.ControlSize
 import com.kiite.player.ui.theme.IconSize
 import com.kiite.player.ui.theme.Radius
 import com.kiite.player.ui.theme.Spacing
@@ -98,6 +101,32 @@ fun BookmarksPanel(vm: MainViewModel, onDismiss: () -> Unit) {
         // 否则上下两条会露出后面播放页的画面，看着像没盖全
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        val dialogView = androidx.compose.ui.platform.LocalView.current
+        val darkBg = MaterialTheme.colorScheme.background.luminance() < 0.5f
+        DisposableEffect(Unit) {
+            val window = (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            if (window != null) {
+                window.setLayout(
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                )
+                window.addFlags(
+                    android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                        android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS,
+                )
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                window.setBackgroundDrawable(
+                    android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT),
+                )
+                window.statusBarColor = android.graphics.Color.TRANSPARENT
+                window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+                val bars = androidx.core.view.WindowCompat.getInsetsController(window, dialogView)
+                bars.isAppearanceLightStatusBars = !darkBg
+                bars.isAppearanceLightNavigationBars = !darkBg
+            }
+            onDispose {}
+        }
         Column(
             Modifier
                 .fillMaxSize()
@@ -106,28 +135,22 @@ fun BookmarksPanel(vm: MainViewModel, onDismiss: () -> Unit) {
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-        // 顶部与其它二级页同一套：← + 大标题 + 英文小标（下载管理 / 外观与皮肤都是这个头）
+        // 顶部与其它二级页统一：← + 中文大标题（不再叠英文小标，避免像另一套页面）
         Row(
             Modifier
                 .fillMaxWidth()
                 .padding(start = Spacing.sm, end = Spacing.lg, top = Spacing.xs, bottom = Spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onDismiss) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
+            IconButton(onClick = onDismiss, modifier = Modifier.size(ControlSize.action)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", Modifier.size(ControlSize.bar))
             }
-            Column(Modifier.padding(start = Spacing.xs)) {
-                Text(
-                    "书签与历史",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    "BOOKMARKS & HISTORY",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                "书签与历史",
+                modifier = Modifier.padding(start = Spacing.xs),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
         }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),

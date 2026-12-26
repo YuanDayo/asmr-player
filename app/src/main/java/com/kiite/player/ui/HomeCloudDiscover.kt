@@ -19,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.kiite.player.core.CloudSource
 import com.kiite.player.core.CloudWork
+import com.kiite.player.ui.components.AsmrFilterChip
 import com.kiite.player.ui.components.TextAction
 import com.kiite.player.ui.theme.IconSize
 import com.kiite.player.ui.theme.Radius
@@ -90,15 +90,15 @@ fun CloudDiscoverSection(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
-                FilterChip(
+                AsmrFilterChip(
                     selected = source == CloudSource.ASMR_ONE,
                     onClick = { source = CloudSource.ASMR_ONE },
-                    label = { Text("asmr.one") },
+                    label = { Text("asmr.one", style = MaterialTheme.typography.labelMedium) },
                 )
-                FilterChip(
+                AsmrFilterChip(
                     selected = source == CloudSource.DLSITE,
                     onClick = { source = CloudSource.DLSITE },
-                    label = { Text("DLsite 音声") },
+                    label = { Text("DLsite 音声", style = MaterialTheme.typography.labelMedium) },
                 )
                 if (state.stale) {
                     Text(

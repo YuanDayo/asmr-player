@@ -604,6 +604,7 @@ private fun LegalSettingsGroup(onOpenPage: (SettingsPage) -> Unit) {
 
 @Composable
 private fun OtherSettingsGroup(vm: MainViewModel, onOpenPage: (SettingsPage) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val logLines by com.kiite.player.data.AppLog.lines.collectAsStateWithLifecycle()
     var showClearCache by remember { mutableStateOf(false) }
     val cacheBytes by vm.cacheBytes.collectAsStateWithLifecycle()
@@ -622,6 +623,12 @@ private fun OtherSettingsGroup(vm: MainViewModel, onOpenPage: (SettingsPage) -> 
             title = SettingsPage.DEBUG.label,
             summary = logLines.size.toString() + " 行记录",
         ) { onOpenPage(SettingsPage.DEBUG) }
+        MiuixDivider()
+        MiuixSettingsRow(
+            icon = Icons.Default.BugReport,
+            title = "反馈 Bug（GitHub）",
+            summary = "打开 GitHub 新建 Issue，自动附带版本与设备信息",
+        ) { openGithubBugReport(context, vm) }
         MiuixDivider()
         MiuixSettingsRow(
             icon = Icons.Default.Refresh,
@@ -2266,6 +2273,33 @@ private fun shareLogFile(context: android.content.Context, vm: MainViewModel) {
     }
 }
 
+private fun openGithubBugReport(context: android.content.Context, vm: MainViewModel) {
+    val body = buildString {
+        appendLine("### 问题描述")
+        appendLine("（请描述发生了什么，以及你期望的结果）")
+        appendLine()
+        appendLine("### 复现步骤")
+        appendLine("1. ")
+        appendLine("2. ")
+        appendLine()
+        appendLine("### 环境")
+        appendLine("- 应用版本: v" + AppInfo.VERSION_NAME + " (" + AppInfo.VERSION_CODE + ") " + AppInfo.BUILD_TYPE)
+        appendLine("- 设备: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL)
+        appendLine("- Android: " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + ")")
+        appendLine("- 语言/地区: " + java.util.Locale.getDefault())
+        appendLine()
+        appendLine("### 日志")
+        appendLine("可在「设置 → 其他 → 调试日志 → 分享日志文件」导出日志后，把文件直接拖到本 Issue 中。")
+    }
+    val url = AppInfo.REPO_URL + "/issues/new?title=" +
+        java.net.URLEncoder.encode("[Bug] ", "UTF-8") + "&body=" + java.net.URLEncoder.encode(body, "UTF-8")
+    runCatching {
+        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+    }.onFailure {
+        vm.say("无法打开浏览器：" + url)
+    }
+}
+
 /** 调试日志：不用连电脑抓 logcat，直接把现场导出成文件发给作者。 */
 @Composable
 private fun DebugPage(vm: MainViewModel) {
@@ -2300,6 +2334,12 @@ private fun DebugPage(vm: MainViewModel) {
             )
         }
     }
+    Spacer(Modifier.height(Spacing.itemGap))
+    SecondaryAction(
+        text = "在 GitHub 提交 Issue",
+        icon = Icons.Default.BugReport,
+        onClick = { openGithubBugReport(context, vm) },
+    )
     SectionCard("最近记录（内存里最多 2000 行）") {
         if (lines.isEmpty()) {
             Text("暂无记录", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2365,6 +2405,7 @@ private fun AboutPage(vm: MainViewModel) {
         TextButton(onClick = { vm.say("邮件地址已复制") ; copyEmail(context) }) { Text("复制联系邮箱") }
 
         TextButton(onClick = { uriHandler.openUri(AppInfo.REPO_URL) }) { Text("开源页（GitHub）") }
+        TextButton(onClick = { openGithubBugReport(context, vm) }) { Text("反馈 Bug（GitHub Issues）") }
         TextButton(onClick = { uriHandler.openUri(AppInfo.BILIBILI_URL) }) {
             Text("B 站主页（UID " + AppInfo.BILIBILI_UID + "）")
         }

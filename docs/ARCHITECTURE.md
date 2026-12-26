@@ -62,8 +62,11 @@ DLsite Play 签名后返回真实流地址；`ControlledHttpDataSource` 负责�
 供 `RemoteStreamResolver` 选择 `streamUrl` / 同轨低码率流（目标节点没有低码率流时按 `variantGroup` 查找同轨其他格式节点）；
 `CloudTrackSelector` 选轨不受省流开关影响。远端播放页「查看作品详情」通过
 `LibraryIntent(cloudSource, cloudId)` 交给曲库打开的云端详情页。
-云端探索搜索融合进曲库搜索页的云端来源（`ProjectList` 消费 `vm.cloudExplore`，支持排序/分类/空查询浏览/分页），
-独立 `CloudExploreScreen` 已删除，首页云端发现入口改为带 `LibraryIntent.source` 打开曲库搜索页。
+云端探索融合进曲库搜索页：搜索页不再区分「本地/云端」，先显示本地曲目/作品结果，云端结果折叠在
+下方可展开卡片里（展开后消费 `vm.cloudExplore`，支持 DLsite/asmr.one 来源切换、排序/分类、空查询浏览、分页）；
+独立 `CloudExploreScreen` 已删除，首页云端发现入口改为带 `LibraryIntent.source` 打开曲库搜索页并自动展开云端。
+`BookmarksPanel` 的 Dialog 窗口手动配置透明系统栏与 edge-to-edge 布局，避免状态栏黑条；
+`HomeCloudDiscover` 来源切换复用 `AsmrFilterChip`；设置页提供 `openGithubBugReport` 预填 GitHub Issue 模板。
 播放历史与书签对云端曲目使用 `RemoteTrackDescriptor.toDisplayTrackEntry()` 合成记录，`HistoryController` /
 `BookmarkController` 通过远端播放回调按 stableKey 重建描述继续播放；`MediaSourceTag` 区分本地 / asmr.one / DLsite。
 `FloatingNavBar` 的选中块按像素位置连续跟手，可跨多格拖动并在松手时吸附到最近格子。
