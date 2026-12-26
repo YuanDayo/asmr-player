@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -169,6 +170,9 @@ internal val WideScreenMinWidth = RootDim.box600
 
 /** 左右划切页的触发距离（手指横向位移）。 */
 private val SwipeTabThreshold = 72.dp
+
+/** 在底部导航胶囊上左右拖动切页的触发距离。 */
+private val NavSwipeThreshold = 40.dp
 
 // 页面下标：0 首页 / 1 曲库 / 2 播放页（虚拟，不进底栏）/ 3 设置。
 private const val TAB_HOME = 0
@@ -421,6 +425,7 @@ private fun MainScaffold(vm: MainViewModel) {
     val videoFull by vm.videoFullscreen.collectAsStateWithLifecycle()
     val chromeHidden by vm.chromeHidden.collectAsStateWithLifecycle()
     val miniBarOverlay by vm.miniBarOverlay.collectAsStateWithLifecycle()
+    val miniBarOnly by vm.miniBarOnly.collectAsStateWithLifecycle()
     // 台本全屏阅读时顶部由 ReadModeBar 自己管；外层这颗 ⌄ 不能再显示，
     // 否则会和阅读条左侧的退出箭头叠在一起。
     val readerMode by vm.readerMode.collectAsStateWithLifecycle()
@@ -609,11 +614,16 @@ private fun MainScaffold(vm: MainViewModel) {
     // 一退出组合，drag 回调当场被取消 —— 卡片会僵在半路，松手也收不到。
     // 在线作品详情页：顶栏/导航胶囊按 chromeHidden 隐藏，但迷你播放条要显示（只有迷你条）
     val overlayMiniBar = miniBarOverlay && !videoFull && !videoMode && !playerOpen && hasNowPlaying
-    val showFloatingBar = (!videoFull && !videoMode && !chromeHidden && !playerOpen && !libraryOverlay) ||
-        overlayMiniBar || lifting
+    // 本地作品详情页：底部只保留迷你条（没有在播曲目时整条底栏都不出场）
+    val localDetailMiniBar = miniBarOnly && !videoFull && !videoMode && !playerOpen && hasNowPlaying
+    val showFloatingBar = (
+        !videoFull && !videoMode && !playerOpen &&
+            ((!chromeHidden && !libraryOverlay && (!miniBarOnly || hasNowPlaying)) || overlayMiniBar || localDetailMiniBar)
+        ) || lifting
     val miniBarShown = (!playerOpen && !libraryOverlay && hasNowPlaying) ||
         (overlayMiniBar && hasNowPlaying) || (lifting && hasNowPlaying)
-    val showNavCapsule = !playerOpen && !libraryOverlay && !miniBarOverlay
+    // 本地/云端作品详情页都不显示页面切换胶囊
+    val showNavCapsule = !playerOpen && !libraryOverlay && !miniBarOverlay && !miniBarOnly
     val gapPx = with(density) { Spacing.sm.roundToPx() }
     val barHeightPx = (if (showNavCapsule) navBarPx else 0) + gapPx +
         if (miniBarShown) miniBarPx + gapPx else 0
@@ -627,10 +637,11 @@ private fun MainScaffold(vm: MainViewModel) {
     val navBarsInset = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
     // 内容滚动区的最小底部留白 = 迷你条 + 导航胶囊 + 系统手势条 + 24dp 呼吸；
     // 最后一项（主按钮 / 列表末尾）要能完整滚出悬浮栏，而不是贴着栏沿。
-    val bottomBarInset = if (showFloatingBar) {
-        with(density) { barHeightPx.toDp() } + navBarsInset + Spacing.xl
-    } else {
-        0.dp
+    val bottomBarInset = when {
+        showFloatingBar -> with(density) { barHeightPx.toDp() } + navBarsInset + Spacing.xl
+        // 本地详情页没有在播曲目时底栏隐藏，但内容仍要让开系统手势条与底部呼吸
+        miniBarOnly && !playerOpen -> navBarsInset + Spacing.xl
+        else -> 0.dp
     }
     // 沉浸播放：整页交给封面和台词，系统栏也藏起来（边缘侧滑可临时唤出）。
     // 视频全屏自己管理系统栏，这里让位，避免两边打架。
@@ -846,12 +857,15 @@ private fun MainScaffold(vm: MainViewModel) {
                 // 条里这颗必须让位，否则同一张封面会一静一动两个。
                 LocalBarCoverHidden provides (lifting || liftDriven),
             ) {
+            // 有的机型（无手势横条 / 全屏手势被隐藏 / 物理导航键）navigationBars 底部 inset 为 0，
+            // 只留 Spacing.sm 会让迷你条贴到屏幕底边；底部至少保底 Spacing.xl 再叠 Spacing.sm。
+            val navBottomExtra = maxOf(navBarsInset, Spacing.xl) - navBarsInset
             Column(
                 Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(horizontal = Spacing.lg)
-                    .padding(bottom = Spacing.sm),
+                    .padding(bottom = Spacing.sm + navBottomExtra),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 // 迷你条的进出场：只做「淡 + 下沉」，不做尺寸动画。
@@ -1347,6 +1361,8 @@ private fun FloatingNavBar(tab: Int, onSelect: (Int) -> Unit) {
     )
     // 播放页（tab = TAB_PLAYER）不属于这三格，胶囊停在「首页」那一格（播放页整页都看不到它）
     val slot = slotOf(tab)
+    // 横向拖动时选中块跟手的临时位移（px）：松手后归零，由 pillX 动画接管到新格子
+    var dragPx by remember { mutableFloatStateOf(0f) }
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
@@ -1361,7 +1377,33 @@ private fun FloatingNavBar(tab: Int, onSelect: (Int) -> Unit) {
             .clip(shape)
             .background(asmrBarColor())
             .asmrFrost()
-            .glassEdge(shape),
+            .glassEdge(shape)
+            .pointerInput(slot) {
+                // 在胶囊上左右拖动直接切页：松手时超过阈值就切到相邻页；拖动过程中选中块跟手
+                val thresholdPx = NavSwipeThreshold.toPx()
+                val maxDragPx = (size.width - RootDim.pillPad.toPx() * 2) / items.size
+                detectHorizontalDragGestures(
+                    onDragStart = { dragPx = 0f },
+                    onDragCancel = { dragPx = 0f },
+                    onDragEnd = {
+                        val direction = when {
+                            dragPx <= -thresholdPx -> 1
+                            dragPx >= thresholdPx -> -1
+                            else -> 0
+                        }
+                        val current = slot
+                        dragPx = 0f
+                        if (direction != 0) {
+                            val next = (current + direction).coerceIn(0, items.lastIndex)
+                            if (next != current) onSelect(next)
+                        }
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        dragPx = (dragPx + dragAmount).coerceIn(-maxDragPx, maxDragPx)
+                    },
+                )
+            },
     ) {
         val pillPad = RootDim.pillPad
         val itemWidth = (maxWidth - pillPad * 2) / items.size
@@ -1375,6 +1417,7 @@ private fun FloatingNavBar(tab: Int, onSelect: (Int) -> Unit) {
         Box(
             Modifier
                 .offset(x = pillX, y = pillPad)
+                .graphicsLayer { translationX = dragPx }
                 .size(width = itemWidth, height = RootDim.height54 - pillPad * 2)
                 // 同心圆角：胶囊贴在底栏内侧（内边距 pillPad），内层 R = 24 − 4 = 20，
                 // 两层弧才同心。原先写死 Radius.lg(16)，角上差 4dp，看着像没对齐。

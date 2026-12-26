@@ -496,6 +496,12 @@ private fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit
         // 页面自己让出「状态栏 / 刘海」的那一截，列表再让出「栏高」。
         val topBar = LocalTopBarMetrics.current
         val project = selectedProject
+        // 本地作品详情页与云端详情统一：进入详情后底部只保留迷你播放条，隐藏页面切换胶囊
+        val localDetailOpen = project != null
+        androidx.compose.runtime.DisposableEffect(localDetailOpen) {
+            if (localDetailOpen) vm.setMiniBarOnly(true)
+            onDispose { if (localDetailOpen) vm.setMiniBarOnly(false) }
+        }
         Box(Modifier.fillMaxSize()) {
         if (wide) {
             // 宽屏（横屏/平板）：列表与详情并排，避免上下卡片挤在一起

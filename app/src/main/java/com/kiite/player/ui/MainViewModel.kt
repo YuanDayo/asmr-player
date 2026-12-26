@@ -2338,6 +2338,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * 本地作品详情页：底部只保留迷你播放条，隐藏页面切换胶囊（不隐藏顶栏、也不改变 chromeHidden）。
+     */
+    private val _miniBarOnly = MutableStateFlow(false)
+    val miniBarOnly: StateFlow<Boolean> = _miniBarOnly.asStateFlow()
+
+    fun setMiniBarOnly(v: Boolean) {
+        _miniBarOnly.value = v
+    }
+
+    /**
      * 播放页的两档：`false` = 折叠（沉浸封面 + 底部卡片），`true` = 展开（完整布局）。
      *
      * 放 ViewModel 而不是 `remember`：切到曲库再回来要还是离开时那一档。

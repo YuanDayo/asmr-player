@@ -67,7 +67,10 @@ Debug 构建在设置主页有「云端播放调试」入口（仅 debug）。
 基础信息视图。云端详情版式与本地 `ProjectDetail` 统一：全宽头图 + 标题元信息胶囊、主操作区、
 可折叠简介（`CloudWork.synopsis`，DLsite 取自 `DlsiteWork.synopsis`）与 `AsmrCard` 作品信息卡、
 统一 `TrackListItem` 曲目行；DLsite Play 面板也走卡片容器；页面进入时通过 `miniBarOverlay`
-让 AppRoot 在底部继续展示迷你播放条（只出迷你条，不出导航胶囊）。曲库页在本地作品前有「在线收藏」区：
+让 AppRoot 在底部继续展示迷你播放条（只出迷你条，不出导航胶囊）；本地 `ProjectDetail` 对应
+`miniBarOnly`，两种详情页底部统一只保留迷你条。`AppRoot` 的 `FloatingNavBar` 支持在胶囊上
+左右拖动切换首页 / 曲库 / 设置，且底部悬浮栏在 `navigationBars` inset 为 0 的机型上也保底
+`Spacing.xl + Spacing.sm` 的底部间距。曲库页在本地作品前有「在线收藏」区：
 合并 asmr.one 喜欢歌单（`CloudFavoritesUiState.asmrFavoriteWorks`，缓存 `asmrLikedWorks`）、
 本机收藏（云端来源）与 `missingPurchases()` 的 DLsite 已购未下载，和本地作品同级显示，已下载/本地已有
 同编号作品自动隐藏；卡片直接调用 `downloadAsmrOne` / `downloadDlsiteOwned` 复用既有下载与入库链路

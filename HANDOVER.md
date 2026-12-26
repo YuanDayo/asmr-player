@@ -712,6 +712,12 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 - **曲库在线收藏区**：`CloudFavoritesController` 新增 `asmrFavoriteWorks`（asmr.one「喜欢」歌单）与缓存 `asmrLikedWorks`（离线/冷启动可显示）；`LibraryScreen` 在本地作品列表前新增「在线收藏」区，混排 asmr.one 喜欢 / 本机收藏（云端）与 `missingPurchases()` 的 DLsite 已购未下载，卡片与本地列表同款（列表/两列/大图布局都适配），已下载 / 本地已有同编号作品自动隐藏，点卡片进云端详情、点下载直接复用既有下载链路：asmr.one 走 `downloadAsmrOne(work, files=null)`（自动选推荐音频），DLsite 走 `downloadDlsiteOwned(code)` 并在 zip 下载完成后自动解压入库（只导入一次）。进入曲库 / 下拉刷新 / 重新扫描时静默刷新云端收藏。
 - 真机 WLZ-AN00（HBX4C19B28008294，Android 12）验证：安装 debug 包后曲库页出现「在线收藏 2 部」（2 部 asmr.one 收藏，封面 URL 正常加载）；点开在线详情页底部显示迷你条且顶部 chrome 隐藏；点播放全部开始远端播放，点迷你条进入统一播放页封面正常显示不透底、底部状态为「本曲无在线字幕」；返回云端详情后迷你条恢复、顶栏不重新出现；远端「更多」抽屉隐藏本地专属项。截图在 `.verify/cloud-shelf/`（本地忽略）。未在真机实际点下载（避免写入用户曲库）；DLsite 已购区真机当前无待下载项（已购 2 部音声均已在本地，另 2 部非音声被设置过滤），该分支由编译 + 既有下载链路单测覆盖。
 
+### 2026-12-26 晚：详情页底部统一 / 导航胶囊拖动切页 / 无手势条底部留白
+- **详情页底部统一只留迷你条**：`MainViewModel` 新增 `miniBarOnly`；`LibraryContent` 在 `selectedProject != null`（本地详情，窄屏/宽屏一致）时置真，退出详情复位；`AppRoot` 的 `showNavCapsule` 同时排除 `miniBarOnly` / `miniBarOverlay`，本地与云端详情都只显示迷你播放条；本地详情无在播曲目时整条悬浮栏隐藏，但 `bottomBarInset` 仍给系统导航条 + 呼吸留白。
+- **底部导航胶囊支持左右拖动切页**：`FloatingNavBar` 在胶囊上增加横向拖动（`NavSwipeThreshold = 40.dp`），拖动时选中块跟手平移，松手超过阈值切到相邻页（首页 ⇄ 曲库 ⇄ 设置），边界不越界；原有单击切换与重复点回顶部保留。
+- **无手势横条机型的底部留白**：底部悬浮栏在 `navigationBars` 底部 inset 小于 `Spacing.xl` 时自动补足到 `Spacing.xl` 再叠 `Spacing.sm`（有手势条机型观感不变，inset=0 时迷你条距屏幕底边约 32dp）。
+- 真机 WLZ-AN00（HBX4C19B28008294，Android 12）验证：本地详情页无 `kiite_nav_capsule`、迷你条保留（`.verify/cloud-shelf/05_local_detail_minibar_only.png`）；返回曲库后胶囊恢复；在胶囊上左滑 首页→曲库、曲库→设置均生效；云端详情页迷你条行为保持不变。
+
 ### 尚未完成 / 下一步优先
 1. 在线收藏区真机下载完成链路（asmr.one 直接下载 → 自动消失并变成本地作品；DLsite zip 自动解压 → 本地作品）尚未在真机点过，需在方便时用一部小体量作品复核。
 2. asmr.one 正式账号写操作未在真实账号执行（请求体/回滚/退出隔离由单测覆盖）；DLsite 收藏多页/多文件夹与带真实字幕作品待账号数据复核（当前有 fixture/开源 fixture 覆盖）。
