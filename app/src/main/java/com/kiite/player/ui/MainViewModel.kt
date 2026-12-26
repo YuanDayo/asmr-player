@@ -249,16 +249,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     val remoteSubtitle: StateFlow<com.kiite.player.domain.RemoteSubtitleUi> = cloudSubtitles.state
 
-    init {
-        viewModelScope.launch {
-            playback.currentRemote.collect { remote ->
-                cloudSubtitles.onTrackChanged(remote?.stableKey)
-                if (remote != null) _currentCover.value = remote.coverUrl
-                else if (playback.currentTrack.value == null) _currentCover.value = null
-            }
-        }
-    }
-
     /**
      * DLsite：识别、封面、登录态、已购、应用内下载。
      * 这一块与播放/台本/曲库结构无关，只对外部网络和几个回调负责，见 [DlsiteController]。
@@ -303,6 +293,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 当前曲目的封面：优先项目文件夹里的封面图，其次音频内嵌封面。 */
     private val _currentCover = MutableStateFlow<String?>(null)
     val currentCover: StateFlow<String?> = _currentCover.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            playback.currentRemote.collect { remote ->
+                cloudSubtitles.onTrackChanged(remote?.stableKey)
+                if (remote != null) _currentCover.value = remote.coverUrl
+                else if (playback.currentTrack.value == null) _currentCover.value = null
+            }
+        }
+    }
+
 
     /**
      * 封面色驱动的主题色：有在播作品（暂停也算）时是封面主色，没播时为 null。
