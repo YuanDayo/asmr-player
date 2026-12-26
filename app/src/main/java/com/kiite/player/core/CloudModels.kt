@@ -79,6 +79,8 @@ data class CloudWork(
     val hasSubtitle: Boolean = false,
     val dlsitePlaySupported: Boolean? = null,
     val purchased: Boolean? = null,
+    /** 作品简介（DLsite 详情页可提供；asmr.one 列表接口暂无此字段）。 */
+    val synopsis: String? = null,
 )
 
 /**

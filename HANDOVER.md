@@ -689,7 +689,7 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 ## 最新交接（2026-12-26，接新对话前先看这里）
 
 ### 当前仓库状态
-- 分支 `main`，最新提交 `ebfd187`（修复启动闪退）；此前：`954c1a3`（在线作品已购/免费优先、曲库在线视图、复用原始播放页）、`7e25525`（阶段 5 字幕磁盘缓存/文档）、`90bc14a`（阶段 4 云端发现与统一收藏）、`c99e86a`（阶段 3 DLsite Play 在线播放）、`b2892c4`（阶段 2 asmr.one 详情/字幕/本机收藏）、阶段 0/1 更早。
+- 分支 `main`，最新提交 `903739a`（更新交接说明）；此前：`ebfd187`（修复启动闪退）、`954c1a3`（在线作品已购/免费优先、曲库在线视图、复用原始播放页）、`7e25525`（阶段 5 字幕磁盘缓存/文档）、`90bc14a`（阶段 4 云端发现与统一收藏）、`c99e86a`（阶段 3 DLsite Play 在线播放）、`b2892c4`（阶段 2 asmr.one 详情/字幕/本机收藏）、阶段 0/1 更早。
 - 版本仍是 `2.6.3 / 113`，未改 `version.json`、CHANGELOG 未发版。
 - 全量 JVM 单测、`check_ui_tokens.py`、`check_a11y.py`、`assembleDebug` 通过。
 
@@ -701,12 +701,15 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 - 远端字幕写 `cacheDir/remote-subtitles/`，纳入设置页「清理缓存」；备份白名单仅加 `cloud-local-favorites.json`，加密凭据/平台收藏缓存不入备份。
 - 启动闪退（`_currentCover` 初始化前被订阅写入）已在 `ebfd187` 修复。
 
+### 2026-12-26 下午补充：详情页统一 + 远端播放页菜单适配
+- **云端详情视觉统一**：`CloudWorkDetailScreen` 重做为与本地 `ProjectDetail` 同款版式 —— 全宽头图（封面/首字占位 + 底部渐变 + 标题 + `MetaPill`：曲目数/总时长/分级）、返回/刷新圆钮、`PrimaryAction` 播放全部 + 下载 + 圆形收藏、三段折叠简介、`AsmrCard` 可折叠「作品信息」卡（`InfoRow`）、竖条分区标题、`TrackListItem` 曲目行（主曲目/特典/DLsite Play 分卡）。`CloudWork` 新增 `synopsis` 字段，`fetchDlsiteDetail` 从 `DlsiteWork.synopsis` 填充；`MetaPill`/`DetailRoundButton`/`InfoRow` 改为 `internal` 复用。`onDownloadAsmr` 改可空，未传回调的来源不再显示无落点的下载按钮。
+- **远端播放页菜单适配**：`PlayerScreen` 在 `isRemote` 下隐藏本地专属入口 —— 选择台本、写入标签、校准、资源诊断、换封面、返回本地作品详情、收藏、走带书签按钮与逐句书签、长按校准（`ScriptPanel/TimedScript` 增 `allowLineActions`）；台本空态改为「本曲没有在线字幕」，加载失败可「重新加载字幕」（`CloudSubtitleController.retry()` / `vm.retryRemoteSubtitle()`）；曲目卡底部改为只读 `RemoteSubtitleStrip`；「作品详细」弹层新增远端分支展示在线曲目信息；`ImageViewer` 支持 http(s) 封面 URL（远端「全屏看封面」可用）。
+- 验证：`compileDebugKotlin`、`testReleaseUnitTest`（99 suites / 805 tests / 0 fail；新增 DLsite synopsis 映射断言）、`assembleDebug`、`check_ui_tokens.py`、`check_a11y.py` 均通过。真机 HBX4C19B28008294 已装新 debug 包，但当时手机锁屏无法解锁，界面回归未做。
+
 ### 尚未完成 / 下一步优先
-1. **云端作品详情页与本地曲库详情页视觉统一**（用户明确提出）：`CloudWorkDetailScreen` 目前仍是独立自定义布局，未套用本地 `ProjectDetail` 的 Miuix 卡片/头图/作品信息折叠/操作区样式；建议重做头部、信息区与曲目行样式，并补齐简介（`CloudWork` 可加 `synopsis` 字段，DLsite `DlsiteWork.synopsis` 已有）。
-2. 远端曲目进入原 `PlayerScreen` 后，本地专属菜单（选择台本/书签/校准/作品信息等）未按远端状态隐藏，需要逐一适配（当前点击可能无效果或写出无意义键）。
-3. 真机回归未逐项覆盖最新 UI（在线作品视图、统一播放页、DLsite 已购/免费筛选）；DLsite 已购详情与播放曾在真机验证通过。
-4. asmr.one 正式账号写操作未在真实账号执行（单测覆盖请求体/回滚/退出隔离）；DLsite 收藏多页/多文件夹与带真实字幕作品待账号数据复核（当前有 fixture/开源 fixture 覆盖）。
-5. 发布 beta 时按 AGENTS.md：走预发布通道、不动 `version.json`、先 `extract_changelog --check` / `sync_changelog --check`。
+1. 真机 UI 回归未逐项覆盖最新界面（云端详情统一版式、在线作品视图、统一播放页、DLsite 已购/免费筛选；本轮手机锁屏未做界面截图回归，仅编译/单测/门禁通过）；DLsite 已购详情与播放曾在真机验证通过。
+2. asmr.one 正式账号写操作未在真实账号执行（请求体/回滚/退出隔离由单测覆盖）；DLsite 收藏多页/多文件夹与带真实字幕作品待账号数据复核（当前有 fixture/开源 fixture 覆盖）。
+3. 发布 beta 时按 AGENTS.md：走预发布通道、不动 `version.json`、先 `extract_changelog --check` / `sync_changelog --check`。
 
 ### 本机设备 / 环境备忘
 - 手机 `HBX4C19B28008294`（Android 12）当前装的是最新 debug 包（`com.kiite.player` 2.6.3/113，与发布同签名，保留原数据），应用内 DLsite 已登录。

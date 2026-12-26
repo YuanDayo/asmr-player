@@ -99,6 +99,7 @@ import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Shuffle
@@ -687,7 +688,7 @@ fun PlayerScreen(
         showDiagnostics = false
     }
 
-    if (showScriptPicker) {
+    if (showScriptPicker && !isRemote) {
         ScriptPickerDialog(
             start = File(current.folderPath).takeIf { it.isDirectory } ?: Permissions.storageRoot(),
             hasManual = manualLinks.containsKey(current.path),
@@ -949,14 +950,16 @@ fun PlayerScreen(
             // 常用区里内容类操作排在一起（选择台本 / 查看图片），其后是显示与声音开关。
             // 打开子弹层的项不收起抽屉（见 MoreItem.dismissOnClick），关掉子弹层就回到原位。
             val common = buildList {
-                add(
-                    MoreItem(
-                        Icons.Default.Description,
-                        "选择台本",
-                        dismissOnClick = false,
-                        onClick = { showScriptPicker = true },
-                    ),
-                )
+                if (!isRemote) {
+                    add(
+                        MoreItem(
+                            Icons.Default.Description,
+                            "选择台本",
+                            dismissOnClick = false,
+                            onClick = { showScriptPicker = true },
+                        ),
+                    )
+                }
                 if (images.isNotEmpty()) {
                     add(
                         MoreItem(
@@ -987,7 +990,9 @@ fun PlayerScreen(
                 )
             }
             val advanced = buildList {
-                add(MoreItem(Icons.Default.Save, "写入标签", dismissOnClick = false, onClick = { confirmEmbed = true }))
+                if (!isRemote) {
+                    add(MoreItem(Icons.Default.Save, "写入标签", dismissOnClick = false, onClick = { confirmEmbed = true }))
+                }
                 // 其它档位台本卡头本身就有全屏入口；「大封面」档没有那条头，留在这里兜底
                 if (!wide && readableScript && layout == "big") {
                     add(
@@ -1025,7 +1030,9 @@ fun PlayerScreen(
                 }
                 // 查看图片已挪到「常用」区（图片是高频查看项，不该埋在折叠的高级里）
                 add(MoreItem(Icons.Default.Info, "作品详细", dismissOnClick = false, onClick = { showWorkInfo = true }))
-                add(MoreItem(Icons.Default.Warning, "资源诊断", dismissOnClick = false, onClick = { showDiagnostics = true }))
+                if (!isRemote) {
+                    add(MoreItem(Icons.Default.Warning, "资源诊断", dismissOnClick = false, onClick = { showDiagnostics = true }))
+                }
                 add(
                     MoreItem(
                         Icons.Default.Repeat,
@@ -1035,17 +1042,19 @@ fun PlayerScreen(
                         onClick = { abSheet = true },
                     ),
                 )
-                add(
-                    MoreItem(
-                        Icons.Default.Tune,
-                        "校准",
-                        selected = showCalibration,
-                        onClick = {
-                            vm.setPlayerExpanded(true)
-                            showCalibration = true
-                        },
-                    ),
-                )
+                if (!isRemote) {
+                    add(
+                        MoreItem(
+                            Icons.Default.Tune,
+                            "校准",
+                            selected = showCalibration,
+                            onClick = {
+                                vm.setPlayerExpanded(true)
+                                showCalibration = true
+                            },
+                        ),
+                    )
+                }
                 if (cover != null) {
                     add(MoreItem(Icons.Default.Fullscreen, "全屏看封面", onClick = { coverViewer = true }))
                 }
@@ -1099,6 +1108,27 @@ fun PlayerScreen(
         }
 
         val header: @Composable (Boolean) -> Unit = { bigCover ->
+            // 远端曲目没有本地作品 / 书签体系：收藏与「回作品详情」不再给可点入口
+            val cardFavoriteAction: (() -> Unit)? = if (isRemote) {
+                null
+            } else {
+                { workProject?.let { vm.setFavorite(it, !favorite) } }
+            }
+            val cardOpenDetail: (() -> Unit)? = if (isRemote) {
+                null
+            } else {
+                {
+                    val path = workProject?.path
+                    if (path != null) {
+                        // 走曲库的跨页通道：关掉播放页后曲库会消费一次 intent 并直接打开详情，
+                        // 不依赖「用户自己去列表里翻」。
+                        vm.requestLibrary(LibraryIntent(projectPath = path))
+                        onExit()
+                    } else {
+                        vm.say("这一集没有归属作品，无法打开详情")
+                    }
+                }
+            }
             TrackCard(
                 bigCover = bigCover,
                 onCoverBounds = { cardCoverRect = it },
@@ -1109,9 +1139,7 @@ fun PlayerScreen(
                 cover = cover,
                 subtitle = workCode,
                 favorite = favorite,
-                onToggleFavorite = {
-                    workProject?.let { vm.setFavorite(it, !favorite) }
-                },
+                onToggleFavorite = cardFavoriteAction,
                 playing = ui.isPlaying,
                 isVideo = vm.currentIsVideo(),
                 videoPlayer = vm.playerForView,
@@ -1129,28 +1157,28 @@ fun PlayerScreen(
                 },
                 onVideoFullscreen = { vm.setVideoFullscreen(true) },
                 onMore = { moreSheet = true },
-                onOpenDetail = {
-                    val path = workProject?.path
-                    if (path != null) {
-                        // 走曲库的跨页通道：关掉播放页后曲库会消费一次 intent 并直接打开详情，
-                        // 不依赖「用户自己去列表里翻」。
-                        vm.requestLibrary(LibraryIntent(projectPath = path))
-                        onExit()
-                    } else {
-                        vm.say("这一集没有归属作品，无法打开详情")
+                onOpenDetail = cardOpenDetail,
+                // 本地台本显示匹配/校准信息；远端字幕只展示在线加载状态，不提供本地台本/校准入口
+                calibration = if (isRemote) {
+                    {
+                        RemoteSubtitleStrip(
+                            ui = remoteSubtitle,
+                            loading = script.loading,
+                            error = script.error,
+                        )
                     }
-                },
-                // 台本状态胶囊贴在曲目卡底部：只说人话状态，点开才是来源/格式/校准/更换台本
-                calibration = {
-                    ScriptCalibrationStrip(
-                        ui = script,
-                        vm = vm,
-                        expanded = showCalibration,
-                        onToggle = { showCalibration = !showCalibration },
-                        onOpenBatch = { batchCalibration = true },
-                        onPickScript = { showScriptPicker = true },
-                        onCopyOffset = { copyOffsetDialog = true },
-                    )
+                } else {
+                    {
+                        ScriptCalibrationStrip(
+                            ui = script,
+                            vm = vm,
+                            expanded = showCalibration,
+                            onToggle = { showCalibration = !showCalibration },
+                            onOpenBatch = { batchCalibration = true },
+                            onPickScript = { showScriptPicker = true },
+                            onCopyOffset = { copyOffsetDialog = true },
+                        )
+                    }
                 },
             )
         }
@@ -1218,7 +1246,7 @@ fun PlayerScreen(
                 )
             }
         }
-        if (confirmEmbed) {
+        if (confirmEmbed && !isRemote) {
             com.kiite.player.ui.components.ConfirmDialog(
                 title = "写入标签到音频文件？",
                 text = "会把当前台本写进这首音频的内嵌标签（支持 mp3 / flac / m4a）。" +
@@ -1241,6 +1269,8 @@ fun PlayerScreen(
                 dlsite = workProject?.path?.let { vm.dlsiteOf(it) },
                 project = workProject,
                 track = current,
+                remote = if (isRemote) remoteTrack else null,
+                remoteSubtitleState = if (isRemote) remoteSubtitle else null,
                 onDismiss = { showWorkInfo = false },
             )
         }
@@ -1260,24 +1290,24 @@ fun PlayerScreen(
                 onDismiss = { showAddToQueue = false },
             )
         }
-        if (showBookmarks) {
+        if (showBookmarks && !isRemote) {
             BookmarksPanel(vm = vm, onDismiss = { showBookmarks = false })
         }
-        if (batchCalibration) {
+        if (batchCalibration && !isRemote) {
             ScriptBatchCalibrationDialog(
                 ui = script,
                 vm = vm,
                 onDismiss = { batchCalibration = false },
             )
         }
-        if (copyOffsetDialog) {
+        if (copyOffsetDialog && !isRemote) {
             ScriptOffsetCopyDialog(
                 ui = script,
                 vm = vm,
                 onDismiss = { copyOffsetDialog = false },
             )
         }
-        if (showDiagnostics) {
+        if (showDiagnostics && !isRemote) {
             ResourceDiagnosticsDialog(
                 workName = workProject?.name ?: current.folderName,
                 onDismiss = { showDiagnostics = false },
@@ -1285,7 +1315,7 @@ fun PlayerScreen(
             )
         }
         calibrateLine?.let { idx ->
-            if (idx < (script.parsed?.timedLines?.size ?: 0)) {
+            if (!isRemote && idx < (script.parsed?.timedLines?.size ?: 0)) {
                 ScriptLineCalibrationDialog(
                     ui = script,
                     index = idx,
@@ -1312,7 +1342,7 @@ fun PlayerScreen(
         val scriptContent: @Composable () -> Unit = {
             when {
                 script.loading -> {
-                    LoadingState(message = "正在解析台本…", rows = 4)
+                    LoadingState(message = if (isRemote) "正在加载在线字幕…" else "正在解析台本…", rows = 4)
                 }
                 script.parsed != null && !script.parsed!!.isEmpty -> {
                     // 台本区不再有常驻状态条与底部偏移面板，整块高度都留给台词本身
@@ -1324,10 +1354,11 @@ fun PlayerScreen(
                         speed = settings.scrollSpeed,
                         fontScale = settings.scriptFontScale,
                         onSeek = { vm.seekTo(it) },
-                        onLongPressLine = { calibrateLine = it },
-                        // 只在当前这一集里找，别集的行号没有意义
-                        bookmarkedLines = bookmarkedLines,
-                        onToggleLineBookmark = { vm.toggleLineBookmark(it) },
+                        onLongPressLine = { if (!isRemote) calibrateLine = it },
+                        // 只在当前这一集里找，别集的行号没有意义；远端字幕没有本地书签
+                        bookmarkedLines = if (isRemote) emptySet() else bookmarkedLines,
+                        onToggleLineBookmark = { if (!isRemote) vm.toggleLineBookmark(it) },
+                        allowLineActions = !isRemote,
                         lineHeightScale = settings.scriptLineHeight,
                         fontFamily = when (settings.scriptFontFamily) {
                             "serif" -> FontFamily.Serif
@@ -1341,24 +1372,34 @@ fun PlayerScreen(
                     )
                 }
                 else -> {
-                    // 台本空态：直接给出「选择台本」的出路，而不是只留一句话
+                    // 台本空态：本地给出「选择台本」出路；远端只提示无字幕，加载失败时允许重试
                     Column(
                         Modifier.fillMaxSize().padding(Spacing.xl),
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            script.error ?: "没有可显示的台本",
+                            script.error ?: if (isRemote) "本曲没有在线字幕" else "没有可显示的台本",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                         )
                         Spacer(Modifier.height(Spacing.md))
-                        PrimaryAction(
-                            text = "选择台本",
-                            onClick = { showScriptPicker = true },
-                            icon = Icons.Default.Description,
-                        )
+                        if (isRemote) {
+                            if (script.error != null) {
+                                PrimaryAction(
+                                    text = "重新加载字幕",
+                                    onClick = { vm.retryRemoteSubtitle() },
+                                    icon = Icons.Default.Refresh,
+                                )
+                            }
+                        } else {
+                            PrimaryAction(
+                                text = "选择台本",
+                                onClick = { showScriptPicker = true },
+                                icon = Icons.Default.Description,
+                            )
+                        }
                     }
                 }
             }
@@ -1427,11 +1468,14 @@ fun PlayerScreen(
                 },
                 playMode = playMode,
                 onCyclePlayMode = { vm.cyclePlayMode() },
-                bookmarkCount = com.kiite.player.core.BookmarkMath.ofTrack(bookmarks, current.path).size,
-                bookmarkMarks = com.kiite.player.core.BookmarkMath.ofTrack(bookmarks, current.path)
-                    .map {
-                        if (ui.durationMs > 0) (it.positionMs.toFloat() / ui.durationMs).coerceIn(0f, 1f) else 0f
-                    },
+                bookmarkCount = if (isRemote) 0 else com.kiite.player.core.BookmarkMath.ofTrack(bookmarks, current.path).size,
+                bookmarkMarks = if (isRemote) emptyList() else {
+                    com.kiite.player.core.BookmarkMath.ofTrack(bookmarks, current.path)
+                        .map {
+                            if (ui.durationMs > 0) (it.positionMs.toFloat() / ui.durationMs).coerceIn(0f, 1f) else 0f
+                        }
+                },
+                showBookmarkButton = !isRemote,
                 onOpenBookmarks = { showBookmarks = true },
             )
         }
@@ -2758,7 +2802,8 @@ private fun TrackCard(
     cover: String?,
     subtitle: String,
     favorite: Boolean,
-    onToggleFavorite: () -> Unit,
+    /** 远端曲目没有本地作品收藏，传 null 时隐藏收藏钮。 */
+    onToggleFavorite: (() -> Unit)?,
     playing: Boolean,
     isVideo: Boolean,
     videoPlayer: androidx.media3.common.Player?,
@@ -2766,8 +2811,8 @@ private fun TrackCard(
     onVideoFullscreen: () -> Unit,
     /** 点「⋯」：打开页面级的「更多」抽屉（菜单内容只有一份，见 PlayerMoreSheet）。 */
     onMore: () -> Unit,
-    /** 回作品详情：从播放页直接落到「这一集属于哪部作品」的详情页。 */
-    onOpenDetail: () -> Unit,
+    /** 回作品详情：从播放页直接落到「这一集属于哪部作品」的详情页；远端曲目传 null 隐藏入口。 */
+    onOpenDetail: (() -> Unit)?,
     calibration: (@Composable () -> Unit)? = null,
     /**
      * 这张卡的封面是否作为「迷你条封面」的共享元素。
@@ -2842,31 +2887,35 @@ private fun TrackCard(
                         Spacer(Modifier.weight(1f))
                         // 回作品详情：听某一集时想看看整部作品（简介 / 其它集 / 社团），
                         // 以前只能「⌄ 收起 → 回曲库 → 搜到作品」，四步。现在一步。
-                        IconButton(
-                            onClick = onOpenDetail,
-                            modifier = Modifier.size(ControlSize.inline),
-                        ) {
-                            Icon(
-                                Icons.Default.LibraryMusic,
-                                "返回作品详情",
-                                Modifier.size(IconSize.md),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        onOpenDetail?.let { openDetail ->
+                            IconButton(
+                                onClick = openDetail,
+                                modifier = Modifier.size(ControlSize.inline),
+                            ) {
+                                Icon(
+                                    Icons.Default.LibraryMusic,
+                                    "返回作品详情",
+                                    Modifier.size(IconSize.md),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
-                        IconButton(
-                            onClick = onToggleFavorite,
-                            modifier = Modifier.size(ControlSize.inline),
-                        ) {
-                            Icon(
-                                if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                if (favorite) "取消收藏" else "收藏这个作品",
-                                Modifier.size(PlayerDim.box19),
-                                tint = if (favorite) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
+                        onToggleFavorite?.let { toggleFavorite ->
+                            IconButton(
+                                onClick = toggleFavorite,
+                                modifier = Modifier.size(ControlSize.inline),
+                            ) {
+                                Icon(
+                                    if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                    if (favorite) "取消收藏" else "收藏这个作品",
+                                    Modifier.size(PlayerDim.box19),
+                                    tint = if (favorite) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
                         }
                         IconButton(onClick = onMore, modifier = Modifier.size(ControlSize.inline)) {
                             Icon(Icons.Default.MoreHoriz, "更多", Modifier.size(IconSize.md))
@@ -3183,6 +3232,8 @@ private fun WorkInfoSheet(
     dlsite: com.kiite.player.core.DlsiteWork?,
     project: ProjectEntry?,
     track: TrackEntry,
+    remote: com.kiite.player.core.RemoteTrackDescriptor? = null,
+    remoteSubtitleState: com.kiite.player.domain.RemoteSubtitleUi? = null,
     onDismiss: () -> Unit,
 ) {
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
@@ -3196,6 +3247,49 @@ private fun WorkInfoSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = Spacing.lg),
         ) {
+            if (remote != null) {
+                Text(
+                    remote.title.ifBlank { track.baseName },
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Spacer(Modifier.height(Spacing.xs))
+                InfoLine(
+                    "来源",
+                    when (remote.source) {
+                        com.kiite.player.core.CloudSource.ASMR_ONE -> "asmr.one 在线流"
+                        com.kiite.player.core.CloudSource.DLSITE -> "DLsite Play 在线流"
+                        com.kiite.player.core.CloudSource.LOCAL -> "在线流"
+                    },
+                )
+                remote.workCode?.takeIf { it.isNotBlank() }?.let { InfoLine("编号", it) }
+                InfoLine("作品", remote.workKey)
+                remote.artist?.takeIf { it.isNotBlank() }?.let { InfoLine("歌手 / 社团", it) }
+                InfoLine("曲目", track.name)
+                remote.durationHintMs?.takeIf { it > 0 }?.let { InfoLine("时长", TimeFormat.clock(it)) }
+                remote.fileName?.takeIf { it.isNotBlank() }?.let { InfoLine("文件", it) }
+                val subtitleText = when {
+                    remoteSubtitleState?.loading == true -> "加载中…"
+                    !remoteSubtitleState?.error.isNullOrBlank() -> remoteSubtitleState?.error.orEmpty()
+                    remoteSubtitleState?.parsed != null -> {
+                        val parsed = remoteSubtitleState?.parsed
+                        when {
+                            parsed?.timedLines?.isNotEmpty() == true -> "在线字幕（" + parsed.timedLines.size + " 句时间轴）"
+                            !parsed?.plainText.isNullOrBlank() -> "在线字幕（纯文本）"
+                            else -> "在线字幕为空"
+                        }
+                    }
+                    else -> "无在线字幕"
+                }
+                InfoLine("字幕", subtitleText)
+                Spacer(Modifier.height(Spacing.xs))
+                Text(
+                    "在线曲目直接从云端串流播放，不写入本地曲库；修改台本、书签、校准与写入标签仅适用于本地曲目。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(Spacing.lg))
+                return@Column
+            }
             Text(
                 dlsite?.title ?: project?.name ?: track.folderName,
                 style = MaterialTheme.typography.titleMedium,
@@ -3264,6 +3358,49 @@ private fun WorkInfoSheet(
                 TextButton(onClick = { uriHandler.openUri(dlsite.productUrl) }) { Text("在浏览器打开作品页") }
             }
             Spacer(Modifier.height(Spacing.lg))
+        }
+    }
+}
+
+/** 远端字幕状态胶囊：只展示在线字幕加载状态，不提供本地台本 / 校准入口。 */
+@Composable
+private fun RemoteSubtitleStrip(
+    ui: com.kiite.player.domain.RemoteSubtitleUi,
+    loading: Boolean,
+    error: String?,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val failed = !error.isNullOrBlank()
+    val parsed = ui.parsed
+    val text = when {
+        failed -> "在线字幕加载失败"
+        ui.loading || loading -> "在线字幕加载中…"
+        parsed != null && (parsed.timedLines.isNotEmpty() || parsed.plainText.isNotBlank()) ->
+            if (parsed.timedLines.isNotEmpty()) "在线字幕 · 已同步" else "在线字幕 · 纯文本"
+        else -> "本曲无在线字幕"
+    }
+    val fg = if (failed) scheme.error else scheme.onSurfaceVariant
+    Column(Modifier.fillMaxWidth().padding(top = Spacing.xxs)) {
+        Row(
+            Modifier
+                .clip(asmrShape(Radius.pill))
+                .background(if (failed) scheme.error.copy(alpha = 0.12f) else scheme.surfaceVariant)
+                .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                if (failed) Icons.Default.Warning else Icons.Default.Subtitles,
+                null,
+                Modifier.size(IconSize.xs),
+                tint = fg,
+            )
+            Spacer(Modifier.width(Spacing.xs))
+            Text(
+                text,
+                style = MaterialTheme.typography.labelSmall,
+                color = fg,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -4664,6 +4801,17 @@ private fun ImagePanel(images: List<String>, onOpen: (Int) -> Unit) {
     }
 }
 
+/** 图片查看器既吃本地文件路径，也吃远端封面 URL。 */
+private fun imageModel(path: String): Any =
+    if (path.startsWith("http://") || path.startsWith("https://")) path else File(path)
+
+private fun imageDisplayName(path: String): String =
+    if (path.startsWith("http://") || path.startsWith("https://")) {
+        path.substringAfterLast('/').substringBefore('?').ifBlank { "图片" }
+    } else {
+        File(path).name
+    }
+
 /** 全屏看图。 */
 @Composable
 internal fun ImageViewer(
@@ -4727,7 +4875,7 @@ internal fun ImageViewer(
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
             key(index, imageRetry) {
                 SubcomposeAsyncImage(
-                    model = File(images[index]),
+                    model = imageModel(images[index]),
                     contentDescription = "图片，双击放大，上滑关闭",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
@@ -4774,7 +4922,7 @@ internal fun ImageViewer(
                     error = {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             ImageLoadError(
-                                name = File(images[index]).name,
+                                name = imageDisplayName(images[index]),
                                 onRetry = { imageRetry++ },
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -5304,6 +5452,8 @@ private fun PlayerControls(
     bookmarkCount: Int,
     /** 当前这一集的书签在走带上的位置（0–1）：进度条上的刻度点。 */
     bookmarkMarks: List<Float> = emptyList(),
+    /** 远端曲目没有本地书签：隐藏书签入口。 */
+    showBookmarkButton: Boolean = true,
     onOpenBookmarks: () -> Unit,
 ) {
     var dragging by remember { mutableStateOf<Float?>(null) }
@@ -5355,30 +5505,32 @@ private fun PlayerControls(
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             }
-            Row(
-                Modifier
-                    .heightIn(min = ControlSize.inline)
-                    .clip(asmrShape(Radius.pill))
-                    .background(
-                        if (hasBookmarks) MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
-                        else MaterialTheme.colorScheme.surfaceVariant,
+            if (showBookmarkButton) {
+                Row(
+                    Modifier
+                        .heightIn(min = ControlSize.inline)
+                        .clip(asmrShape(Radius.pill))
+                        .background(
+                            if (hasBookmarks) MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
+                            else MaterialTheme.colorScheme.surfaceVariant,
+                        )
+                        .clickable(onClick = onOpenBookmarks)
+                        .padding(horizontal = Spacing.md, vertical = Spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        if (hasBookmarks) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
+                        null,
+                        Modifier.size(IconSize.xs),
+                        tint = bookmarkTint,
                     )
-                    .clickable(onClick = onOpenBookmarks)
-                    .padding(horizontal = Spacing.md, vertical = Spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    if (hasBookmarks) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
-                    null,
-                    Modifier.size(IconSize.xs),
-                    tint = bookmarkTint,
-                )
-                Spacer(Modifier.width(Spacing.xs))
-                Text(
-                    if (hasBookmarks) "书签 " + bookmarkCount else "书签",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = bookmarkTint,
-                )
+                    Spacer(Modifier.width(Spacing.xs))
+                    Text(
+                        if (hasBookmarks) "书签 " + bookmarkCount else "书签",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = bookmarkTint,
+                    )
+                }
             }
             Text(
                 TimeFormat.clock(if (durationMs > 0) durationMs else 0L),
@@ -5570,6 +5722,8 @@ private fun ScriptPanel(
     onLongPressLine: (Int) -> Unit = {},
     bookmarkedLines: Set<Int> = emptySet(),
     onToggleLineBookmark: (Int) -> Unit = {},
+    /** 本地台本才有逐句书签与长按校准；远端字幕传 false 只保留点按跳转。 */
+    allowLineActions: Boolean = true,
     lineHeightScale: Float = 1f,
     fontFamily: FontFamily = FontFamily.SansSerif,
     theme: ScriptReadTheme = ScriptReadTheme.FOLLOW,
@@ -5597,6 +5751,7 @@ private fun ScriptPanel(
                 readingKey,
                 savedReading,
                 onSaveReading,
+                allowLineActions,
             )
         }
     } else {
@@ -5736,6 +5891,7 @@ private fun TimedScript(
     readingKey: String? = null,
     savedReading: ReadingPosition? = null,
     onSaveReading: (ReadingPosition) -> Unit = {},
+    allowLineActions: Boolean = true,
 ) {
     val lineFingerprint = remember(lines) { ReadingState.fingerprintTimed(lines) }
     // 只在进入这个台本时取一次「上次位置」：之后播放 tick / 自动保存会不断传新的 savedReading，
@@ -5843,29 +5999,35 @@ private fun TimedScript(
                             // 点按跳转、长按校准这一句——两个手势分工明确，不互相抢
                             .combinedClickable(
                                 onClick = { onSeek(line.startMs) },
-                                onLongClick = { onLongPressLine(i) },
+                                onLongClick = if (allowLineActions) {
+                                    { onLongPressLine(i) }
+                                } else {
+                                    null
+                                },
                             ),
                     )
                     // 书签位：标过的行常亮；没标过的只给当前句一个淡色入口，
-                    // 否则每一行都挂个图标，台本会变得很吵
-                    if (marked || active) {
-                        Box(
-                            Modifier
-                                .size(PlayerDim.box28)
-                                .clip(asmrShape(Radius.xs))
-                                .clickable { onToggleLineBookmark(i) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                if (marked) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
-                                if (marked) "取消这一句的书签" else "给这一句加书签",
-                                Modifier.size(IconSize.xs),
-                                tint = if (marked) activeColor else idleColor.copy(alpha = 0.35f),
-                            )
+                    // 否则每一行都挂个图标，台本会变得很吵。远端字幕没有本地书签，不占位
+                    if (allowLineActions) {
+                        if (marked || active) {
+                            Box(
+                                Modifier
+                                    .size(PlayerDim.box28)
+                                    .clip(asmrShape(Radius.xs))
+                                    .clickable { onToggleLineBookmark(i) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    if (marked) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
+                                    if (marked) "取消这一句的书签" else "给这一句加书签",
+                                    Modifier.size(IconSize.xs),
+                                    tint = if (marked) activeColor else idleColor.copy(alpha = 0.35f),
+                                )
+                            }
+                        } else {
+                            // 占位，保持行高与有无书签时一致，避免整段台本随滚动轻微跳动
+                            Spacer(Modifier.size(PlayerDim.gap28))
                         }
-                    } else {
-                        // 占位，保持行高与有无书签时一致，避免整段台本随滚动轻微跳动
-                        Spacer(Modifier.size(PlayerDim.gap28))
                     }
                 }
             }

@@ -1,11 +1,14 @@
 package com.kiite.player.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,14 +23,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Explicit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,10 +46,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,29 +63,47 @@ import coil.compose.AsyncImage
 import com.kiite.player.core.AsmrOneWork
 import com.kiite.player.core.CloudSource
 import com.kiite.player.core.CloudTrack
+import com.kiite.player.core.CloudWork
 import com.kiite.player.core.TimeFormat
-import com.kiite.player.ui.components.InlineLoading
 import com.kiite.player.domain.CloudDetailState
+import com.kiite.player.ui.components.InlineLoading
+import com.kiite.player.ui.components.PrimaryAction
+import com.kiite.player.ui.components.SecondaryAction
+import com.kiite.player.ui.components.TextAction
+import com.kiite.player.ui.components.TrackListItem
 import com.kiite.player.ui.theme.IconSize
+import com.kiite.player.ui.theme.LocalTopBarMetrics
 import com.kiite.player.ui.theme.Radius
 import com.kiite.player.ui.theme.Spacing
+import com.kiite.player.ui.theme.Stroke
+import com.kiite.player.ui.theme.asmrEnter
+import com.kiite.player.ui.theme.asmrExit
+import top.yukonga.miuix.kmp.basic.Text as MiuixText
 
+/**
+ * 云端详情页的私有尺寸。
+ *
+ * 头图 / 序号块 / 竖条与本地 ProjectDetail 对齐；这些只属于这一页，不进全局令牌。
+ */
 private object CloudDetailDim {
-    val cover = 132.dp
-    val thumb = 56.dp
+    val heroHeight = 260.dp
+    val indexBox = 38.dp
+    val sectionTickHeight = 13.dp
+    const val synopsisFoldChars = 60
 }
 
 /**
- * 云端作品详情（阶段 2）：asmr.one 完整链路（元数据、文件树选轨、在线播放、本机收藏、字幕标记），
- * DLsite 首期只展示基础元信息与官方页兜底。
+ * 云端作品详情（asmr.one 完整链路 + DLsite Play）：
+ * 版式与本地作品详情统一 —— 全宽头图 + 标题胶囊、主操作区、可折叠简介/作品信息卡、统一曲目行。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CloudWorkDetailScreen(
     vm: MainViewModel,
     source: CloudSource,
     id: String,
     onBack: () -> Unit,
-    onDownloadAsmr: (AsmrOneWork) -> Unit = {},
+    onDownloadAsmr: ((AsmrOneWork) -> Unit)? = null,
     onOpenDlsiteWeb: (code: String, url: String) -> Unit = { _, _ -> },
 ) {
     val detail by vm.cloudDetail.collectAsStateWithLifecycle()
@@ -82,6 +112,8 @@ fun CloudWorkDetailScreen(
     val currentRemote by vm.currentRemote.collectAsStateWithLifecycle()
     val dlsiteMeta by vm.dlsite.collectAsStateWithLifecycle()
     var lowQuality by remember(id) { mutableStateOf(false) }
+    var synopsisExpanded by rememberSaveable(source, id) { mutableStateOf(false) }
+    var infoExpanded by rememberSaveable(source, id) { mutableStateOf(false) }
     var showDlsiteLogin by remember { mutableStateOf(false) }
     var dlsiteLoginStartUrl by remember { mutableStateOf("https://www.dlsite.com/maniax/") }
     var pendingDlsitePlay by remember(id) { mutableStateOf(false) }
@@ -121,348 +153,562 @@ fun CloudWorkDetailScreen(
         return
     }
 
+    val scheme = MaterialTheme.colorScheme
     Column(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(scheme.background)
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Spacing.xs, vertical = Spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, "返回")
-            }
-            Text(
-                "云端详情",
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-            )
-            IconButton(onClick = { vm.retryCloudDetail(lowQuality) }) {
-                Icon(Icons.Default.Refresh, "刷新")
-            }
-        }
         val work = detail.work
         when {
-            detail.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                InlineLoading(text = "正在加载云端详情…", style = MaterialTheme.typography.bodyMedium)
+            detail.loading -> {
+                CloudStateTopBar("云端详情", onBack)
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    InlineLoading(text = "正在加载云端详情…", style = MaterialTheme.typography.bodyMedium)
+                }
             }
-            !detail.error.isNullOrBlank() -> Column(
-                Modifier.fillMaxSize().padding(Spacing.xl),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
+            !detail.error.isNullOrBlank() -> {
+                CloudStateTopBar("云端详情", onBack)
+                Column(
+                    Modifier.fillMaxSize().padding(Spacing.xl),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        detail.error!!,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(Spacing.lg))
+                    PrimaryAction(text = "重试", onClick = { vm.retryCloudDetail(lowQuality) })
+                }
+            }
+            work == null -> {
+                CloudStateTopBar("云端详情", onBack)
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("没有找到作品", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            settings.hideR18 && detail.isBlockedByR18 -> {
+                CloudStateTopBar("云端详情", onBack)
+                Column(
+                    Modifier.fillMaxSize().padding(Spacing.xl),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        "该作品为成人内容，已按「隐藏 R18」设置隐藏",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(Spacing.lg))
+                    SecondaryAction(text = "返回", onClick = onBack)
+                }
+            }
+            else -> CloudDetailBody(
+                vm = vm,
+                detail = detail,
+                work = work,
+                favorites = favorites,
+                currentRemoteKey = currentRemote?.stableKey,
+                dlsiteMeta = dlsiteMeta,
+                lowQuality = lowQuality,
+                onToggleLowQuality = {
+                    val next = !lowQuality
+                    lowQuality = next
+                    vm.reloadAsmrDetail(next)
+                },
+                synopsisExpanded = synopsisExpanded,
+                onToggleSynopsis = { synopsisExpanded = !synopsisExpanded },
+                infoExpanded = infoExpanded,
+                onToggleInfo = { infoExpanded = !infoExpanded },
+                onBack = onBack,
+                onRefresh = { vm.retryCloudDetail(lowQuality) },
+                onDownloadAsmr = onDownloadAsmr,
+                onOpenDlsiteWeb = onOpenDlsiteWeb,
+                onLogin = {
+                    pendingDlsitePlay = true
+                    dlsiteLoginStartUrl = "https://www.dlsite.com/maniax/"
+                    showDlsiteLogin = true
+                },
+                onVerify = {
+                    pendingDlsitePlay = true
+                    dlsiteLoginStartUrl = "https://play.dlsite.com/"
+                    showDlsiteLogin = true
+                },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CloudDetailBody(
+    vm: MainViewModel,
+    detail: CloudDetailState,
+    work: CloudWork,
+    favorites: List<com.kiite.player.data.LocalFavorite>,
+    currentRemoteKey: String?,
+    dlsiteMeta: Map<String, com.kiite.player.core.DlsiteWork>,
+    lowQuality: Boolean,
+    onToggleLowQuality: () -> Unit,
+    synopsisExpanded: Boolean,
+    onToggleSynopsis: () -> Unit,
+    infoExpanded: Boolean,
+    onToggleInfo: () -> Unit,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onDownloadAsmr: ((AsmrOneWork) -> Unit)?,
+    onOpenDlsiteWeb: (code: String, url: String) -> Unit,
+    onLogin: () -> Unit,
+    onVerify: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val totalDurationText = remember(detail.mainTracks, work) {
+        val tracks = detail.mainTracks
+        if (tracks.isNotEmpty() && tracks.all { it.durationMs != null }) {
+            TimeFormat.duration(tracks.sumOf { it.durationMs ?: 0L })
+        } else {
+            work.durationSec?.takeIf { it > 0 }?.let { TimeFormat.duration(it * 1000L) }
+        }
+    }
+    val synopsis = work.synopsis?.trim().orEmpty()
+    val isFavorite = favorites.any { it.work.key == work.key }
+    val canPlay = detail.mainTracks.isNotEmpty() &&
+        (detail.source == CloudSource.ASMR_ONE || detail.dlsitePlayable == true)
+    val infoRows = buildList {
+        work.circleName?.takeIf { it.isNotBlank() }?.let { add("社团" to it) }
+        work.vas.takeIf { it.isNotEmpty() }?.let { add("声优" to it.joinToString("、")) }
+        work.tags.takeIf { it.isNotEmpty() }?.let { add("类别" to it.joinToString(" / ")) }
+        work.sourceId.takeIf { it.isNotBlank() }?.let { add("编号" to it) }
+        val ratingLabel = when {
+            work.isR18 -> "成人向"
+            work.ageCategory == "all" -> "全年龄"
+            !work.ageCategory.isNullOrBlank() -> work.ageCategory.orEmpty()
+            else -> ""
+        }
+        if (ratingLabel.isNotBlank()) add("分级" to ratingLabel)
+        work.releaseDate?.takeIf { it.isNotBlank() }?.let { add("发售" to it) }
+        totalDurationText?.let { add("时长" to it) }
+        work.rateAverage?.let { rate ->
+            add("评分" to ("★" + rate + (work.reviewCount?.let { "（$it 条评价）" } ?: "")))
+        }
+        work.dlCount?.let { add("下载" to it.toString()) }
+        work.priceText?.takeIf { it.isNotBlank() }?.let { price ->
+            add("价格" to (price + (work.discountRate?.let { "（-$it%）" } ?: "")))
+        }
+        work.purchased?.let { add("购买" to if (it) "已购买" else "未购买") }
+        work.dlsitePlaySupported?.let { add("应用内播放" to if (it) "支持" else "不支持") }
+        if (work.hasSubtitle) add("字幕" to "有字幕")
+        add(
+            "来源" to when (work.source) {
+                CloudSource.ASMR_ONE -> "asmr.one"
+                CloudSource.DLSITE -> "DLsite"
+                CloudSource.LOCAL -> "本地"
+            },
+        )
+    }
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = Spacing.xl),
+    ) {
+        item(key = "hero") {
+            CloudDetailHero(
+                work = work,
+                trackCount = detail.mainTracks.size,
+                totalDurationText = totalDurationText,
+                onBack = onBack,
+                onRefresh = onRefresh,
+            )
+        }
+        item(key = "actions") {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
-                Text(
-                    detail.error!!,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                PrimaryAction(
+                    text = "播放全部",
+                    icon = Icons.Default.PlayArrow,
+                    enabled = canPlay,
+                    onClick = { vm.playCloudTracks(work, detail.mainTracks, 0) },
+                    modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.height(Spacing.lg))
-                com.kiite.player.ui.components.PrimaryAction(
-                    text = "重试",
-                    onClick = { vm.retryCloudDetail(lowQuality) },
-                )
-            }
-            work == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("没有找到作品", style = MaterialTheme.typography.bodyMedium)
-            }
-            settings.hideR18 && detail.isBlockedByR18 -> Column(
-                Modifier.fillMaxSize().padding(Spacing.xl),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    "该作品为成人内容，已按「隐藏 R18」设置隐藏",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(Spacing.lg))
-                com.kiite.player.ui.components.SecondaryAction(text = "返回", onClick = onBack)
-            }
-            else -> LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.sm),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
-                item(key = "header") {
-                    Row(verticalAlignment = Alignment.Top) {
-                        Box(
-                            Modifier
-                                .size(CloudDetailDim.cover)
-                                .clip(asmrShape(Radius.lg))
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            work.coverUrl?.let { cover ->
-                                AsyncImage(
-                                    model = cover,
-                                    contentDescription = "作品封面",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(Spacing.lg))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                work.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(Modifier.height(Spacing.xs))
-                            Text(
-                                listOfNotNull(
-                                    work.circleName,
-                                    work.vas.take(3).takeIf { it.isNotEmpty() }?.joinToString("/"),
-                                ).joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            val meta = listOfNotNull(
-                                work.sourceId.takeIf { it.isNotBlank() },
-                                work.releaseDate,
-                                work.durationSec?.let { TimeFormat.clock(it * 1000L) },
-                                work.rateAverage?.let { "★" + it },
-                                work.dlCount?.let { "下载 " + it },
-                                work.priceText,
-                            ).joinToString(" · ")
-                            if (meta.isNotBlank()) {
-                                Spacer(Modifier.height(Spacing.xs))
-                                Text(
-                                    meta,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            if (work.tags.isNotEmpty()) {
-                                Spacer(Modifier.height(Spacing.xs))
-                                Text(
-                                    work.tags.take(8).joinToString(" · ") { "#" + it },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
+                if (detail.source == CloudSource.ASMR_ONE && onDownloadAsmr != null) {
+                    detail.asmrWork?.let { asmr ->
+                        SecondaryAction(
+                            text = "下载",
+                            icon = Icons.Default.Download,
+                            onClick = { onDownloadAsmr(asmr) },
+                        )
                     }
                 }
-                item(key = "actions") {
-                    val isFavorite = favorites.any { it.work.key == work.key }
+                DetailRoundButton(
+                    icon = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    contentDescription = if (isFavorite) "已收藏，点击取消" else "本机收藏",
+                    selected = isFavorite,
+                    onClick = { vm.toggleLocalFavorite(work) },
+                )
+            }
+        }
+        if (synopsis.isNotBlank()) {
+            item(key = "synopsis") {
+                Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg)) {
+                    Text(
+                        synopsis,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = if (synopsisExpanded) Int.MAX_VALUE else 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (synopsisExpanded || synopsis.length > CloudDetailDim.synopsisFoldChars) {
+                        TextAction(
+                            text = if (synopsisExpanded) "收起 ∧" else "展开 ∨",
+                            onClick = onToggleSynopsis,
+                        )
+                    }
+                }
+            }
+        }
+        item(key = "info") {
+            AsmrCard(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
+                Column(Modifier.fillMaxWidth()) {
                     Row(
-                        Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { onToggleInfo() }
+                            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        com.kiite.player.ui.components.SecondaryAction(
-                            text = if (isFavorite) "已收藏" else "本机收藏",
-                            icon = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            onClick = { vm.toggleLocalFavorite(work) },
-                        )
-                        if (detail.source == CloudSource.ASMR_ONE) {
-                            com.kiite.player.ui.components.PrimaryAction(
-                                text = "播放全部",
-                                icon = Icons.Default.PlayArrow,
-                                enabled = detail.mainTracks.isNotEmpty(),
-                                onClick = { vm.playCloudTracks(work, detail.mainTracks, 0) },
-                            )
-                            detail.asmrWork?.let { asmr ->
-                                com.kiite.player.ui.components.SecondaryAction(
-                                    text = "下载",
-                                    icon = Icons.Default.Download,
-                                    onClick = { onDownloadAsmr(asmr) },
-                                )
-                            }
-                        }
-                    }
-                }
-                if (detail.source == CloudSource.ASMR_ONE) {
-                    item(key = "quality") {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                if (lowQuality) "音质：省流优先（有低码率流时）" else "音质：默认原流",
-                                modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            com.kiite.player.ui.components.TextAction(
-                                text = if (lowQuality) "切回原流" else "省流优先",
-                                onClick = {
-                                    val next = !lowQuality
-                                    lowQuality = next
-                                    vm.reloadAsmrDetail(next)
-                                },
-                            )
-                        }
-                    }
-                    item(key = "main-header") {
-                        Text(
-                            "曲目（" + detail.mainTracks.size + "）",
+                        MiuixText(
+                            "作品信息",
+                            Modifier.weight(1f),
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (!infoExpanded) {
+                            MiuixText(
+                                work.circleName?.takeIf { it.isNotBlank() } ?: "云端作品",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.width(Spacing.xs))
+                        Icon(
+                            if (infoExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            if (infoExpanded) "收起作品信息" else "展开作品信息",
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(IconSize.md),
                         )
                     }
-                    if (detail.mainTracks.isEmpty()) {
-                        item(key = "tracks-empty") {
-                            Text(
-                                "文件树里没有可播放的音频",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    itemsIndexed(detail.mainTracks, key = { _, t -> "main:" + t.stableKey }) { index, track ->
-                        CloudTrackRow(
-                            track = track,
-                            playing = currentRemote?.stableKey == track.stableKey,
-                            onClick = { vm.playCloudTracks(work, detail.mainTracks, index) },
-                        )
-                    }
-                    if (detail.bonusTracks.isNotEmpty()) {
-                        item(key = "bonus-header") {
-                            Column(Modifier.padding(top = Spacing.md)) {
-                                HorizontalDivider()
-                                Spacer(Modifier.height(Spacing.sm))
-                                Text(
-                                    "特典 / 附赠（默认不连播，点击单曲播放）",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-                        itemsIndexed(detail.bonusTracks, key = { _, t -> "bonus:" + t.stableKey }) { _, track ->
-                            CloudTrackRow(
-                                track = track,
-                                playing = currentRemote?.stableKey == track.stableKey,
-                                onClick = { vm.playCloudTracks(work, listOf(track), 0) },
-                            )
-                        }
-                    }
-                    item(key = "source-foot") {
-                        Spacer(Modifier.height(Spacing.lg))
-                        Text(
-                            "在线流为 asmr.one 镜像提供的公开播放地址；断网或镜像异常时可重试，字幕加载失败不影响音频。",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                } else {
-                    item(key = "dlsite-play") {
-                        val code = work.sourceId
-                        val officialPlayUrl = com.kiite.player.core.DlsiteAuth.playUrl(code)
-                        val officialWorkUrl = com.kiite.player.core.DlsiteAuth.workUrl(code)
-                        val localDownloaded = dlsiteMeta.values.any { w ->
-                            w.code.equals(code, ignoreCase = true) ||
-                                w.originalCode?.equals(code, ignoreCase = true) == true
-                        }
-                        DlsitePlayPanel(
-                            detail = detail,
-                            localDownloaded = localDownloaded,
-                            onLogin = {
-                                pendingDlsitePlay = true
-                                dlsiteLoginStartUrl = "https://www.dlsite.com/maniax/"
-                                showDlsiteLogin = true
-                            },
-                            onVerify = {
-                                pendingDlsitePlay = true
-                                dlsiteLoginStartUrl = "https://play.dlsite.com/"
-                                showDlsiteLogin = true
-                            },
-                            onRetry = { vm.retryCloudDetail() },
-                            onPlayAll = { vm.playCloudTracks(work, detail.mainTracks, 0) },
-                            onOpenPlayOfficial = { onOpenDlsiteWeb(code, officialPlayUrl) },
-                            onOpenWorkOfficial = { onOpenDlsiteWeb(code, officialWorkUrl) },
-                        )
-                    }
-                    if (detail.mainTracks.isNotEmpty()) {
-                        item(key = "dlsite-tracks-header") {
-                            Text(
-                                "曲目（" + detail.mainTracks.size + "）",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                        itemsIndexed(detail.mainTracks, key = { _, t -> "dltrack:" + t.stableKey }) { index, track ->
-                            CloudTrackRow(
-                                track = track,
-                                playing = currentRemote?.stableKey == track.stableKey,
-                                onClick = { vm.playCloudTracks(work, detail.mainTracks, index) },
-                            )
-                        }
-                    }
-                    if (detail.bonusTracks.isNotEmpty()) {
-                        item(key = "dlsite-bonus-header") {
-                            Text(
-                                "特典 / 附赠（默认不连播，点击单曲播放）",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                        itemsIndexed(detail.bonusTracks, key = { _, t -> "dlbonus:" + t.stableKey }) { _, track ->
-                            CloudTrackRow(
-                                track = track,
-                                playing = currentRemote?.stableKey == track.stableKey,
-                                onClick = { vm.playCloudTracks(work, listOf(track), 0) },
-                            )
+                    AnimatedVisibility(visible = infoExpanded, enter = asmrEnter(), exit = asmrExit()) {
+                        Column(Modifier.padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.md)) {
+                            infoRows.forEach { (label, value) -> InfoRow(label, value) }
                         }
                     }
                 }
             }
         }
+        if (detail.source == CloudSource.ASMR_ONE) {
+            item(key = "quality") {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (lowQuality) "音质：省流优先（有低码率流时）" else "音质：默认原流",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    TextAction(
+                        text = if (lowQuality) "切回原流" else "省流优先",
+                        onClick = onToggleLowQuality,
+                    )
+                }
+            }
+            item(key = "main-header") {
+                CloudSectionTitle("曲目　" + detail.mainTracks.size + " 曲")
+            }
+            if (detail.mainTracks.isEmpty()) {
+                item(key = "tracks-empty") {
+                    Text(
+                        "文件树里没有可播放的音频",
+                        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+            itemsIndexed(detail.mainTracks, key = { _, t -> "main:" + t.stableKey }) { index, track ->
+                CloudTrackRow(
+                    track = track,
+                    index = index,
+                    playing = currentRemoteKey == track.stableKey,
+                    onClick = { vm.playCloudTracks(work, detail.mainTracks, index) },
+                )
+            }
+            if (detail.bonusTracks.isNotEmpty()) {
+                item(key = "bonus-header") {
+                    Column {
+                        CloudSectionTitle("特典 / 附赠　" + detail.bonusTracks.size + " 曲")
+                        Text(
+                            "默认不连播，点击单曲播放",
+                            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                itemsIndexed(detail.bonusTracks, key = { _, t -> "bonus:" + t.stableKey }) { index, track ->
+                    CloudTrackRow(
+                        track = track,
+                        index = index,
+                        playing = currentRemoteKey == track.stableKey,
+                        onClick = { vm.playCloudTracks(work, listOf(track), 0) },
+                    )
+                }
+            }
+            item(key = "source-foot") {
+                Text(
+                    "在线流为 asmr.one 镜像提供的公开播放地址；断网或镜像异常时可重试，字幕加载失败不影响音频。",
+                    modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.lg),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            item(key = "dlsite-play") {
+                val code = work.sourceId
+                val officialPlayUrl = com.kiite.player.core.DlsiteAuth.playUrl(code)
+                val officialWorkUrl = com.kiite.player.core.DlsiteAuth.workUrl(code)
+                val localDownloaded = dlsiteMeta.values.any { w ->
+                    w.code.equals(code, ignoreCase = true) ||
+                        w.originalCode?.equals(code, ignoreCase = true) == true
+                }
+                DlsitePlayPanel(
+                    detail = detail,
+                    localDownloaded = localDownloaded,
+                    onLogin = onLogin,
+                    onVerify = onVerify,
+                    onRetry = onRefresh,
+                    onOpenPlayOfficial = { onOpenDlsiteWeb(code, officialPlayUrl) },
+                    onOpenWorkOfficial = { onOpenDlsiteWeb(code, officialWorkUrl) },
+                )
+            }
+            if (detail.mainTracks.isNotEmpty()) {
+                item(key = "dlsite-tracks-header") {
+                    CloudSectionTitle("曲目　" + detail.mainTracks.size + " 曲")
+                }
+                itemsIndexed(detail.mainTracks, key = { _, t -> "dltrack:" + t.stableKey }) { index, track ->
+                    CloudTrackRow(
+                        track = track,
+                        index = index,
+                        playing = currentRemoteKey == track.stableKey,
+                        onClick = { vm.playCloudTracks(work, detail.mainTracks, index) },
+                    )
+                }
+            }
+            if (detail.bonusTracks.isNotEmpty()) {
+                item(key = "dlsite-bonus-header") {
+                    CloudSectionTitle("特典 / 附赠　" + detail.bonusTracks.size + " 曲")
+                }
+                itemsIndexed(detail.bonusTracks, key = { _, t -> "dlbonus:" + t.stableKey }) { index, track ->
+                    CloudTrackRow(
+                        track = track,
+                        index = index,
+                        playing = currentRemoteKey == track.stableKey,
+                        onClick = { vm.playCloudTracks(work, listOf(track), 0) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CloudDetailHero(
+    work: CloudWork,
+    trackCount: Int,
+    totalDurationText: String?,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(CloudDetailDim.heroHeight)
+            .clipToBounds(),
+    ) {
+        val cover = work.coverUrl?.takeIf { it.isNotBlank() }
+        if (cover != null) {
+            AsyncImage(
+                model = cover,
+                contentDescription = "作品封面",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Brush.linearGradient(listOf(scheme.primaryContainer, scheme.secondaryContainer))),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    work.title.trim().take(1).ifBlank { "♪" },
+                    style = MaterialTheme.typography.displaySmall,
+                    color = scheme.onPrimaryContainer,
+                )
+            }
+        }
+        // 与本地详情同款底部渐变：标题落在已过渡到页面背景色的一段上，封面再花也压不住字
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(CloudDetailDim.heroHeight + 1.dp)
+                .background(
+                    Brush.verticalGradient(
+                        0f to scheme.background.copy(alpha = 0.35f),
+                        0.18f to Color.Transparent,
+                        0.40f to Color.Transparent,
+                        0.66f to scheme.background.copy(alpha = 0.92f),
+                        1f to scheme.background,
+                    ),
+                ),
+        )
+        Column(
+            Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+        ) {
+            MiuixText(
+                work.title.ifBlank { "云端作品" },
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = scheme.onBackground,
+            )
+            Spacer(Modifier.height(Spacing.sm))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                MetaPill(Icons.Default.MusicNote, trackCount.toString() + " 曲")
+                totalDurationText?.let { MetaPill(Icons.Default.Schedule, it) }
+                when {
+                    work.isR18 -> MetaPill(Icons.Default.Explicit, "R18")
+                    work.ageCategory == "all" -> MetaPill(Icons.Default.ChildCare, "全年龄")
+                }
+            }
+        }
+        // 返回 / 刷新：浮在封面两角，与本地详情同一位置
+        Row(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(
+                    top = LocalTopBarMetrics.current.bar + Spacing.xs,
+                    start = Spacing.md,
+                    end = Spacing.md,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DetailRoundButton(
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "返回",
+                onClick = onBack,
+            )
+            Spacer(Modifier.weight(1f))
+            DetailRoundButton(
+                icon = Icons.Default.Refresh,
+                contentDescription = "刷新",
+                onClick = onRefresh,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CloudSectionTitle(title: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.gap14, bottom = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .width(Stroke.medium)
+                .height(CloudDetailDim.sectionTickHeight)
+                .background(MaterialTheme.colorScheme.primary),
+        )
+        Spacer(Modifier.width(Spacing.sm))
+        MiuixText(title, style = MaterialTheme.typography.titleSmall)
+    }
+}
+
+@Composable
+private fun CloudStateTopBar(title: String, onBack: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.xs, vertical = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
+        }
+        Text(
+            title,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 
 @Composable
 private fun CloudTrackRow(
     track: CloudTrack,
+    index: Int,
     playing: Boolean,
     onClick: () -> Unit,
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(asmrShape(Radius.md))
-            .background(if (playing) MaterialTheme.colorScheme.primaryContainer else asmrRowColor())
-            .clickable(onClick = onClick)
-            .padding(horizontal = Spacing.md, vertical = Spacing.gap10),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            Icons.Default.PlayArrow,
-            contentDescription = "播放 " + track.title,
-            tint = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(IconSize.md),
-        )
-        Spacer(Modifier.width(Spacing.gap10))
-        Column(Modifier.weight(1f)) {
-            Text(
-                track.title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val badges = listOfNotNull(
-                track.durationMs?.takeIf { it > 0 }?.let { TimeFormat.clock(it) },
-                track.subtitleRef?.let { "字幕" },
-                track.format?.uppercase()?.takeIf { it.isNotBlank() },
-            ).joinToString(" · ")
-            if (badges.isNotBlank()) {
+    val scheme = MaterialTheme.colorScheme
+    val badges = listOfNotNull(
+        track.durationMs?.takeIf { it > 0 }?.let { TimeFormat.clock(it) },
+        track.subtitleRef?.let { "字幕" },
+        track.format?.uppercase()?.takeIf { it.isNotBlank() },
+    ).joinToString(" · ")
+    TrackListItem(
+        title = track.title,
+        subtitle = badges.takeIf { it.isNotBlank() },
+        active = playing,
+        leadingIcon = {
+            Box(
+                Modifier
+                    .size(CloudDetailDim.indexBox)
+                    .clip(asmrShape(Radius.sm))
+                    .background(if (playing) scheme.primary else scheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
-                    badges,
+                    (index + 1).toString().padStart(2, '0'),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (playing) scheme.onPrimary else scheme.onSurfaceVariant,
                 )
             }
-        }
-    }
+        },
+        onClick = onClick,
+        modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xxs),
+    )
 }
-
 
 @Composable
 private fun DlsitePlayPanel(
@@ -471,122 +717,110 @@ private fun DlsitePlayPanel(
     onLogin: () -> Unit,
     onVerify: () -> Unit,
     onRetry: () -> Unit,
-    onPlayAll: () -> Unit,
     onOpenPlayOfficial: () -> Unit,
     onOpenWorkOfficial: () -> Unit,
 ) {
-    Column(Modifier.padding(top = Spacing.md)) {
-        HorizontalDivider()
-        Spacer(Modifier.height(Spacing.sm))
-        Text(
-            "DLsite Play",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(Modifier.height(Spacing.xs))
-        when {
-            detail.dlsiteLoginRequired -> {
-                Text(
-                    "登录 DLsite 后可检查已购状态，并在应用内播放支持 Play 的已购音声。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (!detail.dlsitePlayError.isNullOrBlank()) {
+    val scheme = MaterialTheme.colorScheme
+    AsmrCard(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
+        Column(Modifier.fillMaxWidth().padding(Spacing.lg)) {
+            MiuixText("DLsite Play", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(Spacing.xs))
+            when {
+                detail.dlsiteLoginRequired -> {
                     Text(
-                        detail.dlsitePlayError!!,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
+                        "登录 DLsite 后可检查已购状态，并在应用内播放支持 Play 的已购音声。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    if (!detail.dlsitePlayError.isNullOrBlank()) {
+                        Text(
+                            detail.dlsitePlayError!!,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.error,
+                        )
+                    }
+                    Spacer(Modifier.height(Spacing.sm))
+                    PrimaryAction(text = "登录 DLsite", onClick = onLogin)
+                }
+                detail.dlsiteCloudflareChallenge -> {
+                    Text(
+                        "DLsite Play 需要完成一次人机验证，完成后会自动继续播放。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(Spacing.sm))
+                    PrimaryAction(text = "去验证", onClick = onVerify)
+                }
+                detail.dlsiteOwned == false -> {
+                    Text(
+                        "未购买该作品：应用内不提供完整版在线播放，可在官方页面试听或购买。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(Spacing.sm))
+                    PrimaryAction(
+                        text = "[试听] 打开官方页面",
+                        icon = Icons.Default.Language,
+                        onClick = onOpenPlayOfficial,
                     )
                 }
-                Spacer(Modifier.height(Spacing.sm))
-                com.kiite.player.ui.components.PrimaryAction(text = "登录 DLsite", onClick = onLogin)
-            }
-            detail.dlsiteCloudflareChallenge -> {
-                Text(
-                    "DLsite Play 需要完成一次人机验证，完成后会自动继续播放。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(Spacing.sm))
-                com.kiite.player.ui.components.PrimaryAction(text = "去验证", onClick = onVerify)
-            }
-            detail.dlsiteOwned == false -> {
-                Text(
-                    "未购买该作品：应用内不提供完整版在线播放，可在官方页面试听或购买。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(Spacing.sm))
-                com.kiite.player.ui.components.PrimaryAction(
-                    text = "[试听] 打开官方页面",
-                    icon = Icons.Default.Language,
-                    onClick = onOpenPlayOfficial,
-                )
-            }
-            detail.dlsiteOwned == true && detail.dlsitePlayable == false -> {
-                Text(
-                    "已购，但该作品类型不支持应用内 Play 在线播放（仅音声 / 音乐支持）。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(Spacing.sm))
-                com.kiite.player.ui.components.SecondaryAction(
-                    text = "打开 DLsite Play 官方页",
-                    icon = Icons.Default.Language,
-                    onClick = onOpenPlayOfficial,
-                )
-            }
-            detail.dlsitePlayable == true -> {
-                Text(
-                    "DLsite Play 在线流为优化版音质；原始音质请下载后播放。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (localDownloaded) {
+                detail.dlsiteOwned == true && detail.dlsitePlayable == false -> {
                     Text(
-                        "本地已有该作品：建议在曲库播放本地版本。",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        "已购，但该作品类型不支持应用内 Play 在线播放（仅音声 / 音乐支持）。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(Spacing.sm))
+                    SecondaryAction(
+                        text = "打开 DLsite Play 官方页",
+                        icon = Icons.Default.Language,
+                        onClick = onOpenPlayOfficial,
                     )
                 }
-                Spacer(Modifier.height(Spacing.sm))
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    com.kiite.player.ui.components.PrimaryAction(
-                        text = "播放全部（优化版音质）",
-                        icon = Icons.Default.PlayArrow,
-                        enabled = detail.mainTracks.isNotEmpty(),
-                        onClick = onPlayAll,
+                detail.dlsitePlayable == true -> {
+                    Text(
+                        "DLsite Play 在线流为优化版音质；原始音质请下载后播放。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
                     )
-                    com.kiite.player.ui.components.SecondaryAction(
+                    if (localDownloaded) {
+                        Text(
+                            "本地已有该作品：建议在曲库播放本地版本。",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = scheme.primary,
+                        )
+                    }
+                    Spacer(Modifier.height(Spacing.sm))
+                    SecondaryAction(
                         text = "官方 Play 页",
                         icon = Icons.Default.Language,
                         onClick = onOpenPlayOfficial,
                     )
                 }
-            }
-            else -> {
-                if (!detail.dlsitePlayError.isNullOrBlank()) {
-                    Text(
-                        detail.dlsitePlayError!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    Spacer(Modifier.height(Spacing.sm))
-                    com.kiite.player.ui.components.SecondaryAction(
-                        text = "重试",
-                        icon = Icons.Default.Refresh,
-                        onClick = onRetry,
-                    )
-                } else {
-                    Text(
-                        "正在检查 DLsite Play 状态…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                else -> {
+                    if (!detail.dlsitePlayError.isNullOrBlank()) {
+                        Text(
+                            detail.dlsitePlayError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.error,
+                        )
+                        Spacer(Modifier.height(Spacing.sm))
+                        SecondaryAction(
+                            text = "重试",
+                            icon = Icons.Default.Refresh,
+                            onClick = onRetry,
+                        )
+                    } else {
+                        Text(
+                            "正在检查 DLsite Play 状态…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
+            Spacer(Modifier.height(Spacing.xs))
+            TextAction(text = "打开作品官方页面", onClick = onOpenWorkOfficial)
         }
-        Spacer(Modifier.height(Spacing.xs))
-        com.kiite.player.ui.components.TextAction(text = "打开作品官方页面", onClick = onOpenWorkOfficial)
     }
 }

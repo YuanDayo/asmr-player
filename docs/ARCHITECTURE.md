@@ -64,8 +64,13 @@ Debug 构建在设置主页有「云端播放调试」入口（仅 debug）。
 **云端详情与收藏（阶段 2）**：`LibraryScreen` 的 asmr.one 搜索结果点击行进入 `CloudWorkDetailScreen`
 （`CloudCatalogController` 拉取 `/api/work/{id}` 与文件树，经 `CloudTrackSelector` 选轨并匹配字幕；
 `LocalFavoriteStore` 存 `cloud-local-favorites.json` 本机收藏）；DLsite 搜索结果行进入同一详情的
-基础信息视图。播放页在 `currentRemote != null` 时切到 `RemotePlayerContent`（标题 / 封面 / 进度条 /
-上一首 / 播放暂停 / 下一首 / 匹配字幕），迷你播放条同步支持远端曲目。`RemoteSubtitleLoader` 负责
+基础信息视图。云端详情版式与本地 `ProjectDetail` 统一：全宽头图 + 标题元信息胶囊、主操作区、
+可折叠简介（`CloudWork.synopsis`，DLsite 取自 `DlsiteWork.synopsis`）与 `AsmrCard` 作品信息卡、
+统一 `TrackListItem` 曲目行；DLsite Play 面板也走卡片容器。播放页在 `currentRemote != null` 时通过
+`RemoteTrackDescriptor.toDisplayTrackEntry()` 复用原始 `PlayerScreen`（封面 / 进度 / 倍速 / 睡眠定时 /
+音效 / 在线字幕），本地专属入口按远端状态隐藏：选择台本、写入标签、校准、资源诊断、书签（走带按钮与
+逐句书签）、换封面、返回本地作品详情与本地收藏；「作品详细」改为展示远端曲目信息，字幕加载失败可在
+台本空态点「重新加载字幕」（`CloudSubtitleController.retry()`）。`RemoteSubtitleLoader` 负责
 字幕下载（≤5MB、同源才带 Bearer），`CloudSubtitleController` 异步加载且失败不影响音频播放。
 
 **DLsite Play 在线播放（阶段 3）**：`CloudCatalogController.fetchDlsiteDetail` 在检测到 `__DLsite_SID`

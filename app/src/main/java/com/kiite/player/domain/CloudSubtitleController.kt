@@ -71,6 +71,11 @@ class CloudSubtitleController(
         }
     }
 
+    /** 重新加载当前曲目的字幕（加载失败或用户手动重试时用）。 */
+    fun retry() {
+        if (currentKey != null) onTrackChanged(currentKey)
+    }
+
     fun clear() {
         job?.cancel()
         job = null

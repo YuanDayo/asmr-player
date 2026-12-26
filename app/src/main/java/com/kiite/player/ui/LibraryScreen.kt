@@ -5051,7 +5051,7 @@ private fun CoverReveal(
  * 深浅皮肤与「版式」皮肤各自适配，不写死任何颜色。
  */
 @Composable
-private fun MetaPill(icon: ImageVector, value: String) {
+internal fun MetaPill(icon: ImageVector, value: String) {
     val shape = asmrShape(Radius.pill)
     Row(
         Modifier
@@ -5084,7 +5084,7 @@ private fun MetaPill(icon: ImageVector, value: String) {
  * 底色仍来自 colorScheme，不写死白或黑。
  */
 @Composable
-private fun DetailRoundButton(
+internal fun DetailRoundButton(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
@@ -5112,7 +5112,7 @@ private fun DetailRoundButton(
 
 /** 作品信息卡里的一行键值（社团 / 类别 / 编号 / 分级 / 发售 / 收录）。 */
 @Composable
-private fun InfoRow(label: String, value: String) {
+internal fun InfoRow(label: String, value: String) {
     // 空值不占一行：识别不到的字段直接不画，而不是留一条只有标签的空行
     if (value.isNotBlank()) {
         Row(Modifier.fillMaxWidth().padding(vertical = Spacing.xxs)) {

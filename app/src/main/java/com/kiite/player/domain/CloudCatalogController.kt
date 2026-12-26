@@ -427,6 +427,7 @@ class CloudCatalogController(
                 releaseDate = fetched.releaseDate,
                 hasSubtitle = false,
                 purchased = fetched.owned,
+                synopsis = fetched.synopsis,
             )
         } else {
             CloudWork(

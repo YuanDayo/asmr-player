@@ -134,6 +134,7 @@ class CloudCatalogControllerTest {
                     releaseDate = "2026-01-01",
                     r18 = true,
                     owned = true,
+                    synopsis = "这是一段作品简介。",
                 )
             },
         )
@@ -141,6 +142,7 @@ class CloudCatalogControllerTest {
         assertEquals(CloudSource.DLSITE, state.source)
         assertEquals("work:dlsite:RJ01688387", state.work!!.key)
         assertEquals("DL 作品", state.work!!.title)
+        assertEquals("这是一段作品简介。", state.work!!.synopsis)
         assertTrue(state.work!!.isR18)
         assertTrue(state.mainTracks.isEmpty())
     }
