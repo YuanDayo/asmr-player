@@ -226,7 +226,7 @@ fun CloudWorkDetailScreen(
                 onToggleLowQuality = {
                     val next = !lowQuality
                     lowQuality = next
-                    vm.reloadAsmrDetail(next)
+                    vm.setAsmrLowQuality(next)
                 },
                 synopsisExpanded = synopsisExpanded,
                 onToggleSynopsis = { synopsisExpanded = !synopsisExpanded },

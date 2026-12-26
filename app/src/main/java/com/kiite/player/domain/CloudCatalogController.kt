@@ -368,7 +368,6 @@ class CloudCatalogController(
         val selection: CloudSelection = CloudTrackSelector.select(
             files = candidates,
             subtitles = subtitleCandidates,
-            lowQualityPreferred = lowQuality,
         )
         val byPath = audioLeaves.associateBy { pathOf(it) }
         fun mapSlots(slots: List<CloudTrackSlot>): List<CloudTrack> = slots.mapNotNull { slot ->

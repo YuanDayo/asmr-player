@@ -15,6 +15,7 @@ import com.kiite.player.core.DownloadJobSpec
 import com.kiite.player.core.DownloadTask
 import com.kiite.player.core.DownloadTaskKind
 import com.kiite.player.core.HistoryRecord
+import com.kiite.player.core.toDisplayTrackEntry
 import com.kiite.player.core.ParsedScript
 import com.kiite.player.core.ProjectEntry
 import com.kiite.player.core.ProjectGrouper
@@ -2164,9 +2165,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun reloadAsmrDetail(lowQuality: Boolean) {
+    /** 切换 asmr.one 播放音质：只改变播放解析时用 lowStreamUrl 还是 streamUrl，不重选音轨、不重载详情。 */
+    fun setAsmrLowQuality(lowQuality: Boolean) {
         com.kiite.player.data.AppLog.log("切换 asmr.one 音质：" + if (lowQuality) "省流优先" else "原始音质")
         com.kiite.player.playback.RemotePlaybackRuntime.lowQualityPreferred = lowQuality
+    }
+
+    fun reloadAsmrDetail(lowQuality: Boolean) {
+        setAsmrLowQuality(lowQuality)
         cloudCatalog.detail.value.id?.toLongOrNull()?.let { cloudCatalog.loadAsmr(it, lowQuality) }
     }
 
@@ -2924,13 +2930,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         mediaDuration = { playback.playerForView()?.duration ?: 0L },
         notify = { say(it) },
         emitUndo = { req -> viewModelScope.launch { _undo.emit(req) } },
+        playRemote = { record -> playRemoteFromHistory(record) },
     )
 
     val history: StateFlow<HistoryFile> = historyLog.history
 
+    private fun currentBookmarkTrack(): TrackEntry? =
+        playback.currentTrack.value ?: playback.currentRemote.value?.toDisplayTrackEntry()
+
+    private fun remoteBookmarkLines() =
+        cloudSubtitles.state.value.parsed?.timedLines?.takeIf { it.isNotEmpty() }
+
     private val marks: BookmarkController = BookmarkController(
         store = BookmarkStore(app),
-        currentTrack = { playback.currentTrack.value },
+        currentTrack = { currentBookmarkTrack() },
         playbackPosition = { playback.positionOrNull() },
         projectOfTrack = { projectOf(it) },
         trackOf = { path -> library.trackOf(path) },
@@ -2939,15 +2952,79 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         seekTo = { playback.seekTo(it) },
         notify = { say(it) },
         emitUndo = { req -> viewModelScope.launch { _undo.emit(req) } },
-        lineStartMs = { idx -> scripts.lineStartMs(idx) },
-        lineText = { idx -> scripts.lineText(idx) },
-        scriptFingerprint = { scripts.fingerprint() },
-        lineStarts = { scripts.lineStarts() },
-        linePrevText = { idx -> scripts.linePrevText(idx) },
-        lineNextText = { idx -> scripts.lineNextText(idx) },
+        lineStartMs = { idx ->
+            val remote = remoteBookmarkLines()
+            if (remote != null) remote.getOrNull(idx)?.startMs else scripts.lineStartMs(idx)
+        },
+        lineText = { idx ->
+            val remote = remoteBookmarkLines()
+            if (remote != null) remote.getOrNull(idx)?.text.orEmpty() else scripts.lineText(idx)
+        },
+        scriptFingerprint = {
+            val remote = remoteBookmarkLines()
+            if (remote != null) {
+                "remote:" + remote.size + ":" + remote.joinToString("|") { it.startMs.toString() + it.text.take(8) }.hashCode()
+            } else {
+                scripts.fingerprint()
+            }
+        },
+        lineStarts = {
+            val remote = remoteBookmarkLines()
+            remote?.map { it.startMs } ?: scripts.lineStarts()
+        },
+        linePrevText = { idx ->
+            val remote = remoteBookmarkLines()
+            if (remote != null) remote.getOrNull(idx - 1)?.text.orEmpty() else scripts.linePrevText(idx)
+        },
+        lineNextText = { idx ->
+            val remote = remoteBookmarkLines()
+            if (remote != null) remote.getOrNull(idx + 1)?.text.orEmpty() else scripts.lineNextText(idx)
+        },
+        playRemote = { bm -> playRemoteBookmark(bm) },
     )
 
     val bookmarks: StateFlow<List<Bookmark>> = marks.bookmarks
+
+    /** 云端历史 / 书签跳转：按 stableKey 重建远端曲目描述（队列恢复过则优先取已注册的）。 */
+    private fun remoteDescriptorFor(
+        stableKey: String,
+        title: String,
+        artist: String?,
+        durationMs: Long?,
+    ): com.kiite.player.core.RemoteTrackDescriptor? {
+        com.kiite.player.playback.RemotePlaybackRuntime.registry.find(stableKey)?.let { return it }
+        val parsed = com.kiite.player.core.CloudKeys.parseTrack(stableKey) ?: return null
+        return com.kiite.player.core.RemoteTrackDescriptor(
+            stableKey = stableKey,
+            source = parsed.source,
+            title = title.ifBlank { parsed.asmrFileId ?: parsed.dlsiteFileName ?: "云端曲目" },
+            artist = artist?.takeIf { it.isNotBlank() && it != "云端作品" },
+            workKey = parsed.workKey,
+            coverUrl = null,
+            durationHintMs = durationMs?.takeIf { it > 0L },
+            credentialKind = if (parsed.source == com.kiite.player.core.CloudSource.ASMR_ONE) {
+                com.kiite.player.core.CredentialKind.ASMR_GUEST_JWT
+            } else {
+                com.kiite.player.core.CredentialKind.DLSITE_SIGNED_URL
+            },
+            workCode = parsed.dlsiteCode,
+            fileName = parsed.asmrFileId ?: parsed.dlsiteFileName,
+        )
+    }
+
+    private fun playRemoteFromHistory(record: HistoryRecord): Boolean {
+        val desc = remoteDescriptorFor(record.trackPath, record.trackName, record.projectName, record.durationMs) ?: return false
+        cloudSubtitles.setRefs(emptyMap())
+        playback.playRemote(listOf(desc), 0, startAtMs = com.kiite.player.core.HistoryMath.resumePositionOf(record))
+        return true
+    }
+
+    private fun playRemoteBookmark(bm: Bookmark): Boolean {
+        val desc = remoteDescriptorFor(bm.trackPath, bm.trackName, bm.projectName, null) ?: return false
+        cloudSubtitles.setRefs(emptyMap())
+        playback.playRemote(listOf(desc), 0, startAtMs = bm.positionMs)
+        return true
+    }
 
     /**
      * 曲目所属的总项目（路径 + 名称）。
@@ -2955,6 +3032,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * 列表里仍然能显示「这是哪部作品的哪一集」。
      */
     private fun projectOf(track: TrackEntry): Pair<String, String> {
+        if (track.path.startsWith("remote:")) {
+            val parsed = com.kiite.player.core.CloudKeys.parseTrack(track.path)
+            val name = track.folderName.takeIf { it.isNotBlank() && it != "云端曲目" } ?: "云端作品"
+            return parsed?.workKey.orEmpty() to name
+        }
         val scan = library.scan.value ?: return "" to ""
         val root = ProjectGrouper.projectRootOf(scan.rootPath, track.folderPath)
         val name = scan.projects.firstOrNull { it.path == root }?.name ?: track.folderName
@@ -2984,8 +3066,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 曲库里是否还有这一集（扫描未完成时一律当作「有」）。 */
     fun isTrackAvailable(path: String): Boolean = library.isTrackAvailable(path)
 
-    /** 批量判断哪些路径已经不在曲库里（整张历史只扫一遍）。 */
-    fun unavailablePaths(paths: Collection<String>): Set<String> = library.unavailablePaths(paths)
+    /** 批量判断哪些路径已经不在曲库里（整张历史只扫一遍）；云端曲目不按本地文件判失效。 */
+    fun unavailablePaths(paths: Collection<String>): Set<String> =
+        library.unavailablePaths(paths.filterNot { it.startsWith("remote:") }).toSet()
 
     // ---------- 书签（转发到 BookmarkController） ----------
 

@@ -1301,7 +1301,7 @@ fun PlayerScreen(
                 onDismiss = { showAddToQueue = false },
             )
         }
-        if (showBookmarks && !isRemote) {
+        if (showBookmarks) {
             BookmarksPanel(vm = vm, onDismiss = { showBookmarks = false })
         }
         if (batchCalibration && !isRemote) {
@@ -1366,10 +1366,10 @@ fun PlayerScreen(
                         fontScale = settings.scriptFontScale,
                         onSeek = { vm.seekTo(it) },
                         onLongPressLine = { if (!isRemote) calibrateLine = it },
-                        // 只在当前这一集里找，别集的行号没有意义；远端字幕没有本地书签
-                        bookmarkedLines = if (isRemote) emptySet() else bookmarkedLines,
-                        onToggleLineBookmark = { if (!isRemote) vm.toggleLineBookmark(it) },
-                        allowLineActions = !isRemote,
+                        // 只在当前这一集里找，别集的行号没有意义；云端字幕同样支持逐句书签
+                        bookmarkedLines = bookmarkedLines,
+                        onToggleLineBookmark = { vm.toggleLineBookmark(it) },
+                        allowLineActions = true,
                         lineHeightScale = settings.scriptLineHeight,
                         fontFamily = when (settings.scriptFontFamily) {
                             "serif" -> FontFamily.Serif
@@ -1479,14 +1479,12 @@ fun PlayerScreen(
                 },
                 playMode = playMode,
                 onCyclePlayMode = { vm.cyclePlayMode() },
-                bookmarkCount = if (isRemote) 0 else com.kiite.player.core.BookmarkMath.ofTrack(bookmarks, current.path).size,
-                bookmarkMarks = if (isRemote) emptyList() else {
-                    com.kiite.player.core.BookmarkMath.ofTrack(bookmarks, current.path)
-                        .map {
-                            if (ui.durationMs > 0) (it.positionMs.toFloat() / ui.durationMs).coerceIn(0f, 1f) else 0f
-                        }
-                },
-                showBookmarkButton = !isRemote,
+                bookmarkCount = com.kiite.player.core.BookmarkMath.ofTrack(bookmarks, current.path).size,
+                bookmarkMarks = com.kiite.player.core.BookmarkMath.ofTrack(bookmarks, current.path)
+                    .map {
+                        if (ui.durationMs > 0) (it.positionMs.toFloat() / ui.durationMs).coerceIn(0f, 1f) else 0f
+                    },
+                showBookmarkButton = true,
                 onOpenBookmarks = { showBookmarks = true },
             )
         }
@@ -3297,7 +3295,7 @@ private fun WorkInfoSheet(
                 InfoLine("字幕", subtitleText)
                 Spacer(Modifier.height(Spacing.xs))
                 Text(
-                    "在线曲目直接从云端串流播放，不写入本地曲库；修改台本、书签、校准与写入标签仅适用于本地曲目。",
+                    "在线曲目直接从云端串流播放，不写入本地曲库；修改台本、校准与写入标签仅适用于本地曲目，书签与播放历史同样支持云端曲目。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -5481,7 +5479,7 @@ private fun PlayerControls(
     bookmarkCount: Int,
     /** 当前这一集的书签在走带上的位置（0–1）：进度条上的刻度点。 */
     bookmarkMarks: List<Float> = emptyList(),
-    /** 远端曲目没有本地书签：隐藏书签入口。 */
+    /** 是否显示走带书签入口（云端曲目已支持书签，保留该参数供布局复用）。 */
     showBookmarkButton: Boolean = true,
     onOpenBookmarks: () -> Unit,
 ) {

@@ -406,4 +406,14 @@ class BookmarkTest {
         assertEquals(listOf(10_000L, 90_000L), groups[0].second.map { it.positionMs })
         assertEquals("/a/02.mp3", groups[1].first)
     }
+
+    @Test
+    fun `历史与书签的来源标签区分本地和云端`() {
+        assertEquals("asmr.one", MediaSourceTag.label("remote:asmr:123:file"))
+        assertEquals("DLsite", MediaSourceTag.label("remote:dlsite:RJ01234567:01.mp3"))
+        assertEquals("云端", MediaSourceTag.label("remote:other:1"))
+        assertEquals("本地", MediaSourceTag.label("/storage/a/01.mp3"))
+        org.junit.Assert.assertTrue(MediaSourceTag.isRemote("remote:asmr:123:file"))
+        org.junit.Assert.assertFalse(MediaSourceTag.isRemote("/storage/a/01.mp3"))
+    }
 }

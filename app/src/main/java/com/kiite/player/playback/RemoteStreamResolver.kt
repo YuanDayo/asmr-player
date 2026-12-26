@@ -2,6 +2,7 @@ package com.kiite.player.playback
 
 import com.kiite.player.core.AsmrOneTree
 import com.kiite.player.core.CloudKeys
+import com.kiite.player.core.CloudTrackSelector
 import com.kiite.player.core.CloudSource
 import com.kiite.player.core.CredentialKind
 import com.kiite.player.core.ParsedCloudKey
@@ -99,11 +100,25 @@ class RemoteStreamResolver(
                 val (raw, _) = asmrApi.tracksRaw(workId, token)
                 val base = asmrApi.activeBase ?: asmrApi.resolveBase()
                 val tree = AsmrOneTree.parseRoot(raw, json)
-                val node = AsmrOneTree.leaves(tree).firstOrNull { it.fileId == fileId }
+                val leaves = AsmrOneTree.leaves(tree)
+                val node = leaves.firstOrNull { it.fileId == fileId }
                     ?: throw IOException("asmr.one 文件树里找不到目标音频")
                 val low = lowQualityPreferred()
+                // 省流优先：优先目标节点自己的低码率流；节点没有时找同一轨的其他格式节点
+                // （例如 MP3 是原流、WAV 节点带低码率 m4a），只换流地址、不换选中的音轨文件。
+                val lowUrl = if (!low) {
+                    null
+                } else {
+                    node.lowStreamUrl ?: run {
+                        val group = CloudTrackSelector.variantGroup(node.relPath ?: node.displayName)
+                        leaves.firstOrNull { leaf ->
+                            !leaf.lowStreamUrl.isNullOrBlank() &&
+                                CloudTrackSelector.variantGroup(leaf.relPath ?: leaf.displayName) == group
+                        }?.lowStreamUrl
+                    }
+                }
                 val rawUrl = when {
-                    low && !node.lowStreamUrl.isNullOrBlank() -> node.lowStreamUrl
+                    !lowUrl.isNullOrBlank() -> lowUrl
                     !node.streamUrl.isNullOrBlank() -> node.streamUrl
                     !node.hash.isNullOrBlank() -> base.trimEnd('/') + "/api/media/stream/" + node.hash
                     !node.downloadUrl.isNullOrBlank() -> node.downloadUrl

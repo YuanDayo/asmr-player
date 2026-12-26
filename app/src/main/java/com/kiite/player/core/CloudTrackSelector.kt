@@ -156,13 +156,12 @@ object CloudTrackSelector {
     fun select(
         files: List<CloudFileCandidate>,
         subtitles: List<CloudSubtitleCandidate> = emptyList(),
-        lowQualityPreferred: Boolean = false,
         subtitleLanguages: List<String> = DEFAULT_SUBTITLE_LANGUAGES,
     ): CloudSelection {
         val audio = files.filter { isAudioPath(it.path) }
         val slots = audio.groupBy { variantGroup(it.path) }.map { (group, list) ->
             val sorted = list.sortedWith { a, b ->
-                val byRank = formatRank(a, lowQualityPreferred).compareTo(formatRank(b, lowQualityPreferred))
+                val byRank = formatRank(a).compareTo(formatRank(b))
                 if (byRank != 0) byRank else naturalCompare(a.path, b.path)
             }
             val selected = sorted.first()
@@ -180,11 +179,12 @@ object CloudTrackSelector {
         return CloudSelection(main = slots.filter { !it.isBonus }, bonuses = slots.filter { it.isBonus })
     }
 
-    private fun formatRank(candidate: CloudFileCandidate, lowQualityPreferred: Boolean): Int {
-        val extRank = FORMAT_PRIORITY.indexOf(extensionOf(candidate.path)).let { if (it < 0) 99 else it }
-        val lowRank = if (lowQualityPreferred && !candidate.lowStreamUrl.isNullOrBlank()) 0 else 1
-        return lowRank * 100 + extRank
-    }
+    /**
+     * 选轨只看格式优先级（mp3 等小格式优先），不受「省流优先」影响：
+     * 省流只决定播放时用 streamUrl 还是 lowStreamUrl，不能因此把音轨换成体积更大的 WAV。
+     */
+    private fun formatRank(candidate: CloudFileCandidate): Int =
+        FORMAT_PRIORITY.indexOf(extensionOf(candidate.path)).let { if (it < 0) 99 else it }
 
     private fun bestSubtitle(
         group: String,

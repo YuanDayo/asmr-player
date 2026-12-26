@@ -456,3 +456,16 @@ object BookmarkMath {
             .map { group -> group.first().trackPath to group.sortedBy { it.positionMs } }
     }
 }
+
+/** 播放历史 / 书签里的媒体来源标识（本地 vs 云端；云端按 key 前缀区分来源）。 */
+object MediaSourceTag {
+    fun isRemote(path: String?): Boolean = path?.startsWith("remote:") == true
+
+    fun label(path: String?): String = when {
+        path == null || path.isBlank() -> "本地"
+        path.startsWith("remote:asmr:") -> "asmr.one"
+        path.startsWith("remote:dlsite:") -> "DLsite"
+        path.startsWith("remote:") -> "云端"
+        else -> "本地"
+    }
+}

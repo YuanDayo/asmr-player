@@ -134,15 +134,14 @@ fun HomeScreen(
     // 首页内的二级页（整屏盖上来，返回键回首页）：
     // 历史 / 统计 / 已购作品都属于「首页这一支」，不值得单独占一个底部标签。
     var subPage by remember { mutableStateOf<HomeSubPage?>(null) }
-    var cloudExplore by remember { mutableStateOf<com.kiite.player.core.CloudSource?>(null) }
     var cloudFavoritesOpen by remember { mutableStateOf(false) }
     var cloudAsmrDetail by remember { mutableStateOf<Long?>(null) }
     var cloudDlsiteDetail by remember { mutableStateOf<String?>(null) }
     val cloudCtx = androidx.compose.ui.platform.LocalContext.current
     // 二级页 / 云端覆盖页打开期间让全局悬浮栏与顶栏让位
-    LaunchedEffect(subPage, cloudExplore, cloudFavoritesOpen, cloudAsmrDetail, cloudDlsiteDetail) {
+    LaunchedEffect(subPage, cloudFavoritesOpen, cloudAsmrDetail, cloudDlsiteDetail) {
         onOverlayChange(
-            subPage != null || cloudExplore != null || cloudFavoritesOpen ||
+            subPage != null || cloudFavoritesOpen ||
                 cloudAsmrDetail != null || cloudDlsiteDetail != null,
         )
     }
@@ -159,9 +158,8 @@ fun HomeScreen(
     LaunchedEffect(tabReselect) {
         if (tabReselect == seenReselect) return@LaunchedEffect
         seenReselect = tabReselect
-        if (subPage != null || cloudExplore != null || cloudFavoritesOpen || cloudAsmrDetail != null || cloudDlsiteDetail != null) {
+        if (subPage != null || cloudFavoritesOpen || cloudAsmrDetail != null || cloudDlsiteDetail != null) {
             subPage = null
-            cloudExplore = null
             cloudFavoritesOpen = false
             cloudAsmrDetail = null
             cloudDlsiteDetail = null
@@ -261,16 +259,6 @@ fun HomeScreen(
                     cloudCtx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
                 }.onFailure { vm.say("无法打开浏览器：" + url) }
             },
-        )
-        return
-    }
-    cloudExplore?.let { source ->
-        CloudExploreScreen(
-            vm = vm,
-            initialSource = source,
-            onBack = { cloudExplore = null },
-            onOpenAsmrDetail = { cloudAsmrDetail = it },
-            onOpenDlsiteDetail = { cloudDlsiteDetail = it },
         )
         return
     }
@@ -378,7 +366,14 @@ fun HomeScreen(
             item(key = "cloud_discover") {
                 CloudDiscoverSection(
                     vm = vm,
-                    onOpenExplore = { source -> cloudExplore = source },
+                    onOpenExplore = { source ->
+                        openLibraryWith(
+                            LibraryIntent(
+                                source = if (source == com.kiite.player.core.CloudSource.ASMR_ONE) "asmrone" else "dlsite",
+                                resetFilters = true,
+                            ),
+                        )
+                    },
                     onOpenFavorites = { cloudFavoritesOpen = true },
                     onOpenAsmrDetail = { cloudAsmrDetail = it },
                     onOpenDlsiteDetail = { cloudDlsiteDetail = it },

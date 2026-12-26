@@ -21,6 +21,7 @@ import com.kiite.player.core.TrackEntry
 import com.kiite.player.core.collectProjectImages
 import com.kiite.player.core.isVideoPath
 import com.kiite.player.core.stripFormatTokens
+import com.kiite.player.core.toDisplayTrackEntry
 import com.kiite.player.data.AppSettings
 import com.kiite.player.data.CloudQueueStore
 import com.kiite.player.data.ProgressStore
@@ -181,7 +182,7 @@ class PlaybackController(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 // 队列放到底：没有下一首可切，transition 不会来，只能在这里收尾
                 if (playbackState == Player.STATE_ENDED) {
-                    _currentTrack.value?.path?.let { historyFinished(it) }
+                    (_currentTrack.value?.path ?: _currentRemote.value?.stableKey)?.let { historyFinished(it) }
                 }
                 updatePosition()
             }
@@ -189,7 +190,7 @@ class PlaybackController(
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 // 自动连播意味着上一集刚刚播完：5 秒一次的位置同步抓不到「最后一刻」，
                 // 所以「听完」要在这里补记，否则历史里的记录永远停在 90% 出头
-                val previous = _currentTrack.value?.path
+                val previous = _currentTrack.value?.path ?: _currentRemote.value?.stableKey
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
                     previous != null && previous != mediaItem?.mediaId
                 ) {
@@ -216,6 +217,11 @@ class PlaybackController(
                     _activePath.value = null
                     _currentTrack.value = null
                     _currentRemote.value = remote
+                    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                        reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
+                    ) {
+                        historyStart(remote.toDisplayTrackEntry(), 0L)
+                    }
                 } else if (id == null) {
                     _activePath.value = null
                 }
@@ -362,6 +368,7 @@ class PlaybackController(
             c.play()
             _currentTrack.value = null
             _currentRemote.value = descriptors[index]
+            historyStart(descriptors[index].toDisplayTrackEntry(), resumeAt)
             saveQueue()
         }
     }
@@ -471,7 +478,8 @@ class PlaybackController(
     private fun maybeSaveProgress() {
         val c = controller ?: return
         val localTrack = _currentTrack.value
-        val key = localTrack?.path ?: _currentRemote.value?.stableKey ?: return
+        val remoteNow = _currentRemote.value
+        val key = localTrack?.path ?: remoteNow?.stableKey ?: return
         if (c.mediaItemCount == 0) return
         val now = System.currentTimeMillis()
         if (lastProgressSave == 0L) lastProgressSave = now
@@ -497,9 +505,10 @@ class PlaybackController(
             progressStore.save(updated)
         }
 
-        if (localTrack != null) {
+        val historyTrack = localTrack ?: remoteNow?.toDisplayTrackEntry()
+        if (historyTrack != null) {
             if (c.isPlaying) historyListened(counted)
-            historySync(localTrack, pos, dur, now, reachedEnd)
+            historySync(historyTrack, pos, dur, now, reachedEnd)
         }
     }
 

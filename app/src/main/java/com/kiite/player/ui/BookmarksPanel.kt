@@ -67,6 +67,7 @@ import com.kiite.player.core.Bookmark
 import com.kiite.player.core.BookmarkMath
 import com.kiite.player.core.HistoryMath
 import com.kiite.player.core.HistoryRecord
+import com.kiite.player.core.MediaSourceTag
 import com.kiite.player.ui.theme.AccentFill
 import com.kiite.player.ui.theme.IconSize
 import com.kiite.player.ui.theme.Radius
@@ -84,6 +85,8 @@ fun BookmarksPanel(vm: MainViewModel, onDismiss: () -> Unit) {
     val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
     val history by vm.history.collectAsStateWithLifecycle()
     val current by vm.currentTrack.collectAsStateWithLifecycle()
+    val currentRemote by vm.currentRemote.collectAsStateWithLifecycle()
+    val currentPath = current?.path ?: currentRemote?.stableKey
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<Bookmark?>(null) }
 
@@ -149,7 +152,7 @@ fun BookmarksPanel(vm: MainViewModel, onDismiss: () -> Unit) {
                 BookmarkList(
                     vm = vm,
                     bookmarks = bookmarks,
-                    currentPath = current?.path,
+                    currentPath = currentPath,
                     // 只有当前在播那一集才有「现在的台本」，别的集无从判断行号是否还对得上
                     currentFingerprint = vm.scriptFingerprint(),
                     // 进度刻度用历史里记过的时长；没有就退化成按书签最远位置画
@@ -225,13 +228,18 @@ private fun BookmarkList(
                             )
                             .padding(horizontal = Spacing.lg, vertical = Spacing.itemGap),
                     ) {
-                        Text(
-                            head.trackName.ifBlank { trackPath.substringAfterLast('/') },
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                head.trackName.ifBlank { trackPath.substringAfterLast('/') },
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.width(Spacing.xs))
+                            MediaSourceBadge(trackPath)
+                        }
                         Text(
                             (if (isCurrent) "正在播放 · " else "") +
                                 (head.projectName.takeIf { it.isNotBlank() } ?: "未知作品") +
@@ -253,6 +261,7 @@ private fun BookmarkList(
                     BookmarkRow(
                         bookmark = bm,
                         stale = bm.trackPath == currentPath &&
+                            !MediaSourceTag.isRemote(bm.trackPath) &&
                             BookmarkMath.lineStale(bm, currentFingerprint),
                         onClick = {
                             vm.openBookmark(bm)
@@ -607,13 +616,18 @@ private fun HistoryRow(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(
-                    record.trackName.ifBlank { record.trackPath.substringAfterLast('/') },
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        record.trackName.ifBlank { record.trackPath.substringAfterLast('/') },
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.width(Spacing.xs))
+                    MediaSourceBadge(record.trackPath)
+                }
                 Text(
                     listOfNotNull(
                         record.projectName.takeIf { it.isNotBlank() },
@@ -675,6 +689,26 @@ private fun HistoryRow(
                 )
             }
         }
+    }
+}
+
+/** 云端 / 本地来源小标签：今天的历史与书签里混排本地文件和云端曲目，一眼区分。 */
+@Composable
+private fun MediaSourceBadge(path: String) {
+    val cloud = MediaSourceTag.isRemote(path)
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .clip(asmrShape(Radius.pill))
+            .background(if (cloud) scheme.primary.copy(alpha = AccentFill.tile) else scheme.surfaceVariant)
+            .padding(horizontal = Spacing.sm, vertical = Spacing.xxs),
+    ) {
+        Text(
+            MediaSourceTag.label(path),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (cloud) scheme.primary else scheme.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }
 

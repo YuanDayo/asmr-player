@@ -95,6 +95,50 @@ class RemoteStreamResolverTest {
     }
 
     @Test
+    fun `low quality uses sibling format low stream without changing selected track`() = runBlocking {
+        val siblingTree = """[
+          {"type":"folder","title":"MP3","children":[
+            {"type":"audio","hash":"243448/51934","title":"Tr1.mp3",
+             "mediaStreamUrl":"https://cdn.example.com/stream/Tr1.mp3"}
+          ]},
+          {"type":"folder","title":"WAV","children":[
+            {"type":"audio","hash":"243448/51936","title":"Tr1.wav",
+             "mediaStreamUrl":"https://cdn.example.com/stream/Tr1.wav",
+             "streamLowQualityUrl":"https://fast.example.com/stream/Tr1-low.m4a"}
+          ]}
+        ]"""
+        val srv = TestHttpServer { req ->
+            when {
+                req.path == "/api/health" -> TestResponse(200, "OK")
+                req.path == "/api/auth/me" -> TestResponse(200, """{"token":"t"}""")
+                req.path.startsWith("/api/tracks/") -> TestResponse(200, siblingTree)
+                else -> TestResponse(404, "no")
+            }
+        }
+        try {
+            val api = AsmrOneApi(bases = listOf(srv.base))
+            val lowResolver = RemoteStreamResolver(
+                api, null, AsmrGuestTokenProvider(api), registry = RemoteTrackRegistry(),
+                lowQualityPreferred = { true },
+            )
+            assertEquals(
+                "https://fast.example.com/stream/Tr1-low.m4a",
+                lowResolver.resolve("remote:asmr:243448:51934").url,
+            )
+            val normalResolver = RemoteStreamResolver(
+                api, null, AsmrGuestTokenProvider(api), registry = RemoteTrackRegistry(),
+                lowQualityPreferred = { false },
+            )
+            assertEquals(
+                "https://cdn.example.com/stream/Tr1.mp3",
+                normalResolver.resolve("remote:asmr:243448:51934").url,
+            )
+        } finally {
+            srv.close()
+        }
+    }
+
+    @Test
     fun `formal token 401 does not silently fall back to guest`() = runBlocking {
         var logins = 0
         val srv = TestHttpServer { req ->

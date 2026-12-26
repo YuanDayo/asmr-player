@@ -260,6 +260,14 @@ private object LibraryDim {
 }
 
 
+private val DLSITE_SEARCH_SORTS = listOf(
+    "owned" to "已购", "free" to "免费", "new" to "新作", "ranking" to "排行", "discount" to "折扣",
+)
+private val ASMR_SEARCH_SORTS = listOf(
+    "dl_count" to "热门", "new" to "最新", "rating" to "高分", "release" to "发售",
+    "review" to "评价多", "random" to "随机",
+)
+
 @Composable
 fun LibraryScreen(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit = {}) {
     // 曲库页跑在 Miuix 主题里（HyperOS 设计语言）：卡片形状、按压反馈、排版都走 Miuix。
@@ -1130,10 +1138,12 @@ private fun ProjectList(
     var originFilter by filters.originFilter
     // 智能收藏：把「关键词 + 标签 + 收藏 + 分级」存成命名集合，一键整体应用
     val smartCollections by vm.smartCollections.collectAsStateWithLifecycle()
-    // DLsite：已购列表（标记在线结果是否已购）与在线搜索状态（第三个搜索标签页）
+    // DLsite：已购列表（标记在线结果是否已购）与融合进搜索页的云端探索状态
     val purchases by vm.purchases.collectAsStateWithLifecycle()
-    val onlineSearchState by vm.onlineSearch.collectAsStateWithLifecycle()
-    val asmrSearchState by vm.asmrSearch.collectAsStateWithLifecycle()
+    val cloudExploreState by vm.cloudExplore.collectAsStateWithLifecycle()
+    var cloudSortDlsite by rememberSaveable { mutableStateOf("owned") }
+    var cloudSortAsmr by rememberSaveable { mutableStateOf("dl_count") }
+    var cloudSubtitleOnly by rememberSaveable { mutableStateOf(false) }
     // 搜索历史：只在搜索框展开、且还没输入时显示（见 SearchHistoryRow）
     val searchHistory by vm.searchHistory.collectAsStateWithLifecycle()
     // asmr.one 原生下载状态（进度显示在结果行与状态条上）
@@ -1583,6 +1593,8 @@ private fun ProjectList(
                     batch = on
                     if (!on) selected = emptySet()
                 },
+                originFilter = originFilter,
+                onOrigin = { originFilter = it; scrollListToTop() },
                 circles = circles,
                 circleFilter = circleFilter,
                 onCircle = { circleFilter = it },
@@ -1634,16 +1646,6 @@ private fun ProjectList(
                 onClick = { favoriteOnly = !favoriteOnly },
                 label = { Text("收藏") },
             )
-            LibraryOrigin.ALL.forEach { origin ->
-                AsmrFilterChip(
-                    selected = originFilter == origin,
-                    onClick = {
-                        originFilter = if (originFilter == origin) null else origin
-                        scrollListToTop()
-                    },
-                    label = { Text(LibraryOrigin.label(origin)) },
-                )
-            }
             // 每一条生效的附带条件都单独成 chip、点一下只撤掉这一条：
             // 社团 / 类别 / 声优 / 自定义标签 / 系列 不再藏在「筛选」下拉里。
             spec.activeFilters()
@@ -2073,10 +2075,17 @@ private fun ProjectList(
     var searchTab by remember { mutableIntStateOf(initialSourceTab) }
     // 当前列表是否处于「铺作品卡」的那一页（曲目命中 / 在线搜索页不铺）
     val showingProjects = (query.isBlank() && !searchOnly) || (searchTab == 1 && query.isNotBlank())
-    // 切到「DLsite 在线」/「asmr.one」标签（或搜索词变化后再次切回）时触发在线搜索
-    LaunchedEffect(query, searchTab) {
-        if (searchTab == 2 && query.isNotBlank()) vm.searchOnline(query)
-        if (searchTab == 3 && query.isNotBlank()) vm.searchAsmrOne(query, 1)
+    // 云端探索融合进搜索页：选中 DLsite / asmr.one 时，空查询也能直接按排序浏览，
+    // 输入关键词则同步搜索；本地曲目 / 作品搜索默认页不变。
+    val cloudTab = searchTab >= 2
+    val cloudSource = if (searchTab == 3) com.kiite.player.core.CloudSource.ASMR_ONE else com.kiite.player.core.CloudSource.DLSITE
+    val cloudSort = if (cloudSource == com.kiite.player.core.CloudSource.DLSITE) cloudSortDlsite else cloudSortAsmr
+    val cloudOnlySubtitle = cloudSubtitleOnly && cloudSource == com.kiite.player.core.CloudSource.ASMR_ONE
+    val showCloudExplore = cloudTab && (searchOnly || query.isNotBlank())
+    LaunchedEffect(cloudTab, cloudSource, query, cloudSort, cloudSubtitleOnly, settings.hideR18, searchOnly) {
+        if (!cloudTab || !(searchOnly || query.isNotBlank())) return@LaunchedEffect
+        if (query.isNotBlank()) kotlinx.coroutines.delay(250L)
+        vm.openCloudExplore(cloudSource, query.trim(), cloudSort, cloudOnlySubtitle)
     }
     // 曲库下拉刷新：重新扫描一次。搜索页里下拉不触发（那里刷的是筛选结果，不是曲库）。
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(
@@ -2268,25 +2277,19 @@ private fun ProjectList(
                 )
             }
         }
-        // 搜索结果三类：曲目命中 / 作品命中 / DLsite 在线。有搜索词时都能切换。
-        // 从首页「DLsite / asmr.one」进来时查询词还是空的，但这排来源选择器要先在场：
-        // 否则用户落地只看见一个空搜索框，不知道自己现在在哪个站里搜。
-        if (query.isNotBlank() || trackHits.isNotEmpty() || (searchOnly && initialSourceTab > 0)) {
+        // 搜索页来源选择：本地（曲目/作品）与云端（DLsite / asmr.one 探索搜索）。
+        // 本地搜索默认行为不变；搜索页空查询也显示来源切换，方便直接进云端探索。
+        if (searchOnly || query.isNotBlank() || trackHits.isNotEmpty()) {
             item(key = "hits-tabs") {
                 Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.itemGap)) {
-                    // 一级：本地 / 云端（参考图那排分段控件）。searchTab 仍是一份 0..3 的整数，
-                    // 这里只按它落在哪一段来呈现，行为（哪些结果上屏）不用改。
                     val cloud = searchTab >= 2
                     SearchSourceSegment(
                         cloud = cloud,
                         onLocal = {
-                            // 本地：优先切到真有命中的那一栏，别把人送到一屏空白
-                            searchTab = if (trackHits.isNotEmpty()) 0 else 1
+                            // 本地：有关键词且曲目没命中时落到作品栏，否则留在曲目栏
+                            searchTab = if (query.isNotBlank() && trackHits.isEmpty()) 1 else 0
                         },
-                        onCloud = {
-                            // 云端默认先搜 DLsite（主入口）；DLsite 没命中时再点 asmr.one
-                            searchTab = 2
-                        },
+                        onCloud = { searchTab = 2 },
                     )
                     Spacer(Modifier.height(Spacing.sm))
                     // 二级：当前来源下的具体栏目
@@ -2321,10 +2324,10 @@ private fun ProjectList(
                                 label = {
                                     Text(
                                         "DLsite" + when {
-                                            onlineSearchState.loading -> "…"
-                                            onlineSearchState.query == query &&
-                                                query.isNotBlank() &&
-                                                onlineSearchState.hits.isNotEmpty() -> " " + onlineSearchState.hits.size
+                                            cloudExploreState.source == com.kiite.player.core.CloudSource.DLSITE &&
+                                                cloudExploreState.loading -> "…"
+                                            cloudExploreState.source == com.kiite.player.core.CloudSource.DLSITE &&
+                                                cloudExploreState.items.isNotEmpty() -> " " + cloudExploreState.items.size
                                             else -> ""
                                         },
                                     )
@@ -2337,13 +2340,50 @@ private fun ProjectList(
                                 label = {
                                     Text(
                                         "asmr.one" + when {
-                                            asmrSearchState.loading -> "…"
-                                            asmrSearchState.hits.isNotEmpty() -> " " + asmrSearchState.hits.size
+                                            cloudExploreState.source == com.kiite.player.core.CloudSource.ASMR_ONE &&
+                                                cloudExploreState.loading -> "…"
+                                            cloudExploreState.source == com.kiite.player.core.CloudSource.ASMR_ONE &&
+                                                cloudExploreState.items.isNotEmpty() -> " " + cloudExploreState.items.size
                                             else -> ""
                                         },
                                     )
                                 },
                             )
+                        }
+                    }
+                    // 云端排序与分类（热门/最新/高分/发售/有字幕；DLsite 已购/免费/新作/排行/折扣）
+                    if (cloud) {
+                        Spacer(Modifier.height(Spacing.xs))
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val sorts = if (cloudSource == com.kiite.player.core.CloudSource.DLSITE) {
+                                DLSITE_SEARCH_SORTS
+                            } else {
+                                ASMR_SEARCH_SORTS
+                            }
+                            sorts.forEach { (id, label) ->
+                                AsmrFilterChip(
+                                    selected = cloudSort == id,
+                                    onClick = {
+                                        if (cloudSource == com.kiite.player.core.CloudSource.DLSITE) {
+                                            cloudSortDlsite = id
+                                        } else {
+                                            cloudSortAsmr = id
+                                        }
+                                    },
+                                    label = { Text(label) },
+                                )
+                            }
+                            if (cloudSource == com.kiite.player.core.CloudSource.ASMR_ONE) {
+                                AsmrFilterChip(
+                                    selected = cloudSubtitleOnly,
+                                    onClick = { cloudSubtitleOnly = !cloudSubtitleOnly },
+                                    label = { Text("有字幕") },
+                                )
+                            }
                         }
                     }
                 }
@@ -2373,236 +2413,192 @@ private fun ProjectList(
                 )
             }
         }
-        // DLsite 在线搜索结果：直接给下载入口（已购走下载页，未购走购买页）
-        if (searchTab == 2 && query.isNotBlank()) {
-            item(key = "online-status") {
-                if (onlineSearchState.loading) {
-                    InlineLoading(
-                        text = "正在搜索 DLsite…",
+        // 云端探索搜索（融合进曲库搜索）：空查询也能按排序浏览，输入关键词则搜索。
+        // asmr.one 行支持浏览作品页 / 原生下载（走文件选择页）；DLsite 行已购直接下载、未购进购买页。
+        if (showCloudExplore) {
+            item(key = "cloud-status") {
+                when {
+                    cloudExploreState.loading && cloudExploreState.items.isEmpty() -> InlineLoading(
+                        text = if (cloudSource == com.kiite.player.core.CloudSource.DLSITE) "正在加载 DLsite 作品…" else "正在加载 asmr.one 作品…",
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = Spacing.gap18, vertical = Spacing.sm),
                         style = MaterialTheme.typography.labelMedium,
                     )
-                } else if (!onlineSearchState.error.isNullOrBlank()) {
-                    Text(
-                        onlineSearchState.error!!,
-                        Modifier.fillMaxWidth().padding(horizontal = Spacing.gap18, vertical = Spacing.sm),
-                        style = MaterialTheme.typography.labelMedium,
+                    !cloudExploreState.error.isNullOrBlank() && cloudExploreState.items.isEmpty() -> Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.gap18, vertical = Spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            cloudExploreState.error!!,
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextAction(
+                            text = "重试",
+                            onClick = { vm.openCloudExplore(cloudSource, query.trim(), cloudSort, cloudOnlySubtitle) },
+                        )
+                    }
+                    settings.hideR18 -> Text(
+                        "已按「隐藏 R18」过滤云端结果",
+                        Modifier.padding(horizontal = Spacing.gap18, vertical = Spacing.xs),
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            itemsIndexed(onlineSearchState.hits, key = { _, h -> "online:" + h.code }) { _, hit ->
-                val owned = purchases.any { it.code == hit.code }
-                val cover = remember(hit.code) { vm.dlsiteCoverOfCode(hit.code) }
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Spacing.md, vertical = Spacing.xs)
-                        .clip(asmrShape(Radius.md))
-                        .background(asmrRowColor())
-                        .then(asmrBorder(asmrShape(Radius.md)))
-                        .clickable { onDlsiteDetail(hit.code) }
-                        .padding(horizontal = Spacing.gap14, vertical = Spacing.gap10),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
+            itemsIndexed(cloudExploreState.items, key = { _, w -> "cloudhit:" + w.key }) { _, w ->
+                if (w.source == com.kiite.player.core.CloudSource.ASMR_ONE) {
+                    val view = remember(w.key) { w.toAsmrOneWork() }
+                    val thisDl = asmrDl?.takeIf { view != null && it.workId == view.id }
+                    Row(
                         Modifier
-                            .size(LibraryDim.box44)
-                            .clip(asmrShape(Radius.xs))
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                        contentAlignment = Alignment.Center,
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.md, vertical = Spacing.xs)
+                            .clip(asmrShape(Radius.md))
+                            .background(asmrRowColor())
+                            .then(asmrBorder(asmrShape(Radius.md)))
+                            .clickable { view?.let(onAsmrDetail) }
+                            .padding(horizontal = Spacing.gap14, vertical = Spacing.gap10),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (cover != null) {
-                            AsyncImage(
-                                model = File(cover),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            Icon(Icons.Default.LibraryMusic, null, Modifier.size(IconSize.md))
-                        }
-                    }
-                    Spacer(Modifier.width(Spacing.gap10))
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        CloudSearchCover(w)
+                        Spacer(Modifier.width(Spacing.gap10))
+                        Column(Modifier.weight(1f).padding(end = Spacing.xs)) {
                             Text(
-                                hit.title ?: hit.code,
+                                w.title.ifBlank { "云端作品" },
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.titleSmall,
                             )
-                            if (owned) {
-                                Spacer(Modifier.width(Spacing.itemGap))
-                                Text(
-                                    "已购",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                        Text(
-                            hit.code +
-                                (hit.circle?.let { " · " + it } ?: "") +
-                                (hit.price?.let { " · " + it } ?: ""),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    TextButton(onClick = { if (owned) onDownload(hit.code) else onBuy(hit.code) }) {
-                        Text(if (owned) "下载" else "购买页")
-                    }
-                }
-            }
-        }
-        // asmr.one 在线搜索结果：免费资源站，「下载」直接走原生 API（不用网页那套 JS blob 下载）
-        if (searchTab == 3 && query.isNotBlank()) {
-            item(key = "asmr-status") {
-                if (asmrSearchState.loading && asmrSearchState.hits.isEmpty()) {
-                    InlineLoading(
-                        text = "正在搜索 asmr.one…",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = Spacing.gap18, vertical = Spacing.sm),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                } else if (!asmrSearchState.error.isNullOrBlank()) {
-                    Text(
-                        asmrSearchState.error!!,
-                        Modifier.fillMaxWidth().padding(horizontal = Spacing.gap18, vertical = Spacing.sm),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            val asmrHits = if (settings.hideR18) {
-                asmrSearchState.hits.filter { !com.kiite.player.core.asmrOneLooksR18(it.ageCategory) }
-            } else {
-                asmrSearchState.hits
-            }
-            itemsIndexed(asmrHits, key = { _, w -> "asmr:" + w.id }) { _, w ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Spacing.md, vertical = Spacing.xs)
-                        .clip(asmrShape(Radius.md))
-                        .background(asmrRowColor())
-                        .then(asmrBorder(asmrShape(Radius.md)))
-                        .clickable { onAsmrDetail(w) }
-                        .padding(horizontal = Spacing.gap14, vertical = Spacing.gap10),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val thisDl = asmrDl?.takeIf { it.workId == w.id }
-                    Box(
-                        Modifier
-                            .size(LibraryDim.box44)
-                            .clip(asmrShape(Radius.xs))
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        // 图标先打底，封面图片盖在上面：图片加载成功就盖住图标，
-                        // 失败（CDN 404 / 无网）时不画图，露出底下的占位图标，不会留一块白。
-                        Icon(
-                            Icons.Default.LibraryMusic,
-                            null,
-                            Modifier.size(IconSize.md),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        // coverUrl 的兜底顺序见 AsmrOneWork.coverUrl（缩略图 → 主图 → 按 RJ 编号算）。
-                        w.coverUrl?.let { cover ->
-                            AsyncImage(
-                                model = cover,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(Spacing.gap10))
-                    // 中间列右侧留一点空隙，标题再长也不会贴到按钮上
-                    Column(Modifier.weight(1f).padding(end = Spacing.xs)) {
-                        Text(
-                            w.title ?: ("#" + w.id),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Text(
-                            listOfNotNull(
-                                w.code ?: ("#" + w.id),
-                                w.circleName,
-                                w.vaNames.take(2).takeIf { it.isNotEmpty() }?.joinToString("/"),
-                                w.rateAverage?.let { "★" + it },
-                                if ((w.price ?: 0) == 0) "免费" else w.price.toString(),
-                            ).joinToString(" · "),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        thisDl?.let { dl ->
-                            if (dl.running || dl.completed || dl.okCount > 0) {
-                                DownloadProgressBar(
-                                    progress = if (dl.running) dl.progress else if (dl.completed) 1f else 0f,
-                                    modifier = Modifier.padding(top = Spacing.itemGap),
-                                    height = Stroke.medium,
-                                    bar = if (dl.failed) MaterialTheme.colorScheme.error
-                                    else MaterialTheme.colorScheme.primary,
-                                )
-                            }
                             Text(
-                                downloadDetailText(dl),
-                                maxLines = 2,
+                                listOfNotNull(
+                                    w.sourceId.takeIf { it.isNotBlank() },
+                                    w.circleName,
+                                    w.vas.take(2).takeIf { it.isNotEmpty() }?.joinToString("/"),
+                                    w.rateAverage?.let { "★" + it },
+                                    w.priceText ?: "免费",
+                                ).joinToString(" · "),
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (dl.failed) MaterialTheme.colorScheme.error
-                                else MaterialTheme.colorScheme.primary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            thisDl?.let { dl ->
+                                if (dl.running || dl.completed || dl.okCount > 0) {
+                                    DownloadProgressBar(
+                                        progress = if (dl.running) dl.progress else if (dl.completed) 1f else 0f,
+                                        modifier = Modifier.padding(top = Spacing.itemGap),
+                                        height = Stroke.medium,
+                                        bar = if (dl.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                Text(
+                                    downloadDetailText(dl),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (dl.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                        view?.let { v ->
+                            IconButton(onClick = { onAsmrBrowse(v) }) {
+                                Icon(Icons.Default.Language, "打开作品页")
+                            }
+                            when {
+                                thisDl?.running == true -> TextAction(
+                                    text = "取消",
+                                    color = MaterialTheme.colorScheme.error,
+                                    onClick = { vm.cancelAsmrDownload() },
+                                )
+                                else -> TextAction(
+                                    text = if (asmrDl?.running == true) "下载中…" else "下载",
+                                    enabled = asmrDl?.running != true,
+                                    onClick = { onAsmrPick(v) },
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    val owned = w.purchased == true ||
+                        purchases.any { it.code.equals(w.sourceId, ignoreCase = true) }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.md, vertical = Spacing.xs)
+                            .clip(asmrShape(Radius.md))
+                            .background(asmrRowColor())
+                            .then(asmrBorder(asmrShape(Radius.md)))
+                            .clickable { onDlsiteDetail(w.sourceId) }
+                            .padding(horizontal = Spacing.gap14, vertical = Spacing.gap10),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CloudSearchCover(w)
+                        Spacer(Modifier.width(Spacing.gap10))
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    w.title.ifBlank { w.sourceId },
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                if (owned) {
+                                    Spacer(Modifier.width(Spacing.itemGap))
+                                    Text(
+                                        "已购",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                            Text(
+                                listOfNotNull(
+                                    w.sourceId.takeIf { it.isNotBlank() },
+                                    w.circleName,
+                                    w.priceText,
+                                    w.discountRate?.takeIf { it > 0 }?.let { "−" + it + "%" },
+                                ).joinToString(" · "),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextAction(
+                            text = if (owned) "下载" else "购买页",
+                            onClick = { if (owned) onDownload(w.sourceId) else onBuy(w.sourceId) },
+                        )
+                    }
+                }
+            }
+            if (cloudExploreState.items.isNotEmpty()) {
+                item(key = "cloud-more") {
+                    Box(
+                        Modifier.fillMaxWidth().padding(vertical = Spacing.sm),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        when {
+                            cloudExploreState.loading -> InlineLoading(
+                                text = "正在加载更多…",
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                            cloudExploreState.hasMore -> TextAction(
+                                text = "加载更多",
+                                onClick = { vm.loadMoreCloudExplore() },
+                            )
+                            else -> Text(
+                                "已到底部",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
-                    // 「浏览」= 在 WebView 里打开作品页。原先是文字钮（「浏览」两字约 58dp），
-                    // 叠加右侧「下载 / 下载中…」的固定宽，窄屏或系统大字体下整行会被挤出屏幕，
-                    // 最右边的按钮被裁掉（真机反馈「跳转作品页按钮被挡住」）。改成 48dp 图标钮：
-                    // 宽度固定、不随文案变，语义交给 contentDescription。
-                    IconButton(onClick = { onAsmrBrowse(w) }) {
-                        Icon(Icons.Default.Language, "打开作品页")
-                    }
-                    when {
-                        thisDl?.running == true -> TextButton(onClick = { vm.cancelAsmrDownload() }) { Text("取消", color = MaterialTheme.colorScheme.error) }
-                        else -> TextButton(
-                            onClick = { onAsmrPick(w) },
-                            enabled = asmrDl?.running != true,
-                        ) {
-                            Text(if (asmrDl?.running == true) "下载中…" else "下载")
-                        }
-                    }
-                }
-            }
-            // 分页：结果没加载完时给「加载更多」
-            if (!asmrSearchState.loading &&
-                asmrSearchState.hits.isNotEmpty() &&
-                asmrSearchState.hits.size < asmrSearchState.total
-            ) {
-                item(key = "asmr-more") {
-                    androidx.compose.material3.TextButton(
-                        onClick = { vm.searchAsmrOne(query, asmrSearchState.page + 1) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("加载更多（已加载 " + asmrSearchState.hits.size + " / " + asmrSearchState.total + "）")
-                    }
-                }
-            }
-            if (asmrSearchState.loading && asmrSearchState.hits.isNotEmpty()) {
-                item(key = "asmr-more-loading") {
-                    InlineLoading(
-                        text = "正在加载更多…",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = Spacing.gap18, vertical = Spacing.sm),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
                 }
             }
         }
@@ -2775,6 +2771,32 @@ private fun shelfDownloading(
 }
 
 @Composable
+private fun CloudSearchCover(work: com.kiite.player.core.CloudWork) {
+    Box(
+        Modifier
+            .size(LibraryDim.box44)
+            .clip(asmrShape(Radius.xs))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Default.LibraryMusic,
+            null,
+            Modifier.size(IconSize.md),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        work.coverUrl?.takeIf { it.isNotBlank() }?.let { cover ->
+            AsyncImage(
+                model = coverModel(cover),
+                contentDescription = "封面 " + work.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Composable
 private fun BatchBar(
     selectedCount: Int,
     onExit: () -> Unit,
@@ -2848,6 +2870,8 @@ private fun OverflowFilterMenu(
     settings: AppSettings,
     batch: Boolean,
     onBatch: (Boolean) -> Unit,
+    originFilter: String?,
+    onOrigin: (String?) -> Unit,
     circles: List<String>,
     circleFilter: String?,
     onCircle: (String?) -> Unit,
@@ -2870,7 +2894,7 @@ private fun OverflowFilterMenu(
 ) {
     var open by remember { mutableStateOf(false) }
     var section by remember { mutableStateOf(0) }
-    val active = listOfNotNull(circleFilter, tagFilter, vaFilter, customTagFilter, seriesFilter).size
+    val active = listOfNotNull(originFilter, circleFilter, tagFilter, vaFilter, customTagFilter, seriesFilter).size
     Box {
         AsmrFilterChip(
             selected = active > 0,
@@ -2885,6 +2909,7 @@ private fun OverflowFilterMenu(
         AppBottomSheet(onDismissRequest = { open = false }) {
             val sections = buildList {
                 add("显示" to (settings.projectLayout != "list"))
+                add("来源" to (originFilter != null))
                 add("批量" to batch)
                 if (circles.isNotEmpty()) add("社团" to (circleFilter != null))
                 if (tags.isNotEmpty()) add("标签" to (tagFilter != null))
@@ -2925,6 +2950,19 @@ private fun OverflowFilterMenu(
                                 DropdownMenuItem(
                                     text = { Text((if (settings.projectLayout == id) "● " else "   ") + label) },
                                     onClick = { vm.setProjectLayout(id) },
+                                )
+                            }
+                        }
+                        "来源" -> {
+                            FilterMenuLabel("云端来源")
+                            DropdownMenuItem(
+                                text = { Text((if (originFilter == null) "● " else "   ") + "全部") },
+                                onClick = { onOrigin(null) },
+                            )
+                            LibraryOrigin.ALL.forEach { origin ->
+                                DropdownMenuItem(
+                                    text = { Text((if (originFilter == origin) "● " else "   ") + LibraryOrigin.label(origin)) },
+                                    onClick = { onOrigin(if (originFilter == origin) null else origin) },
                                 )
                             }
                         }

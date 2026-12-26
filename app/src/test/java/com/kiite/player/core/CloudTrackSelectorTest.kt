@@ -75,16 +75,14 @@ class CloudTrackSelectorTest {
     }
 
     @Test
-    fun `low quality preference chooses candidate with low stream`() {
+    fun `track selection keeps small format even when a larger variant has low stream`() {
         val files = listOf(
             file("MP3/01.mp3"),
             file("WAV/01.wav", low = "https://fast.example.com/01.m4a"),
         )
-        val normal = CloudTrackSelector.select(files)
-        assertEquals("MP3/01.mp3", normal.main.single().selected.path)
-        val low = CloudTrackSelector.select(files, lowQualityPreferred = true)
-        assertEquals("WAV/01.wav", low.main.single().selected.path)
-        assertEquals("https://fast.example.com/01.m4a", low.main.single().selected.lowStreamUrl)
+        val sel = CloudTrackSelector.select(files)
+        assertEquals("MP3/01.mp3", sel.main.single().selected.path)
+        assertNull(sel.main.single().selected.lowStreamUrl)
     }
 
     @Test

@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -70,6 +71,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -141,6 +143,8 @@ import com.kiite.player.ui.theme.tabTransition
 import com.kiite.player.ui.theme.fadeThrough
 import com.kiite.player.util.Permissions
 import dev.chrisbanes.haze.hazeSource
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /**
  * AppRoot 独有的控件尺寸。
@@ -170,9 +174,6 @@ internal val WideScreenMinWidth = RootDim.box600
 
 /** 左右划切页的触发距离（手指横向位移）。 */
 private val SwipeTabThreshold = 72.dp
-
-/** 在底部导航胶囊上左右拖动切页的触发距离。 */
-private val NavSwipeThreshold = 40.dp
 
 // 页面下标：0 首页 / 1 曲库 / 2 播放页（虚拟，不进底栏）/ 3 设置。
 private const val TAB_HOME = 0
@@ -1372,8 +1373,6 @@ private fun FloatingNavBar(tab: Int, onSelect: (Int) -> Unit) {
     )
     // 播放页（tab = TAB_PLAYER）不属于这三格，胶囊停在「首页」那一格（播放页整页都看不到它）
     val slot = slotOf(tab)
-    // 横向拖动时选中块跟手的临时位移（px）：松手后归零，由 pillX 动画接管到新格子
-    var dragPx by remember { mutableFloatStateOf(0f) }
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
@@ -1388,91 +1387,93 @@ private fun FloatingNavBar(tab: Int, onSelect: (Int) -> Unit) {
             .clip(shape)
             .background(asmrBarColor())
             .asmrFrost()
-            .glassEdge(shape)
-            .pointerInput(slot) {
-                // 在胶囊上左右拖动直接切页：松手时超过阈值就切到相邻页；拖动过程中选中块跟手
-                val thresholdPx = NavSwipeThreshold.toPx()
-                val maxDragPx = (size.width - RootDim.pillPad.toPx() * 2) / items.size
-                detectHorizontalDragGestures(
-                    onDragStart = { dragPx = 0f },
-                    onDragCancel = { dragPx = 0f },
-                    onDragEnd = {
-                        val direction = when {
-                            dragPx <= -thresholdPx -> 1
-                            dragPx >= thresholdPx -> -1
-                            else -> 0
-                        }
-                        val current = slot
-                        dragPx = 0f
-                        if (direction != 0) {
-                            val next = (current + direction).coerceIn(0, items.lastIndex)
-                            if (next != current) onSelect(next)
-                        }
-                    },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        dragPx = (dragPx + dragAmount).coerceIn(-maxDragPx, maxDragPx)
-                    },
-                )
-            },
+            .glassEdge(shape),
     ) {
         val pillPad = RootDim.pillPad
         val itemWidth = (maxWidth - pillPad * 2) / items.size
-        // 只动一层：胶囊的横向位置。静止时它只是一块已经画好的圆角矩形，
-        // 没有逐帧变化，所以不会重演「给三个图标各挂一层缩放导致掉帧」的老问题。
-        val pillX by animateDpAsState(
-            targetValue = pillPad + itemWidth * slot,
-            animationSpec = Motion.standard(Motion.MEDIUM),
-            label = "navPillX",
-        )
+        val itemWidthPx = with(LocalDensity.current) { itemWidth.toPx() }
+        // 选中块的真实像素位置：拖动时跟手连续移动，可跨多格；松手后吸附到最近的格子。
+        var pillPx by remember(itemWidthPx) { mutableFloatStateOf(slot * itemWidthPx) }
+        var animJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+        val scope = rememberCoroutineScope()
+        fun animatePillTo(targetPx: Float) {
+            animJob?.cancel()
+            animJob = scope.launch {
+                animate(
+                    initialValue = pillPx,
+                    targetValue = targetPx,
+                    animationSpec = Motion.standard(Motion.MEDIUM),
+                ) { value, _ -> pillPx = value }
+            }
+        }
+        LaunchedEffect(slot, itemWidthPx) { animatePillTo(slot * itemWidthPx) }
         Box(
             Modifier
-                .offset(x = pillX, y = pillPad)
-                .graphicsLayer { translationX = dragPx }
-                .size(width = itemWidth, height = RootDim.height54 - pillPad * 2)
-                // 同心圆角：胶囊贴在底栏内侧（内边距 pillPad），内层 R = 24 − 4 = 20，
-                // 两层弧才同心。原先写死 Radius.lg(16)，角上差 4dp，看着像没对齐。
-                .clip(asmrShape(concentricRadius(Radius.xxl, RootDim.pillPad)))
-                .background(scheme.primary.copy(alpha = if (dark) 0.22f else 0.10f)),
-        )
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            items.forEach { (index, label, icon) ->
-                val active = slot == index
-                // 颜色插值只跟着选中态走；按下的形体反馈交给 pressScale（按着才动）
-                val tint by animateColorAsState(
-                    targetValue = if (active) scheme.primary else scheme.onSurfaceVariant,
-                    animationSpec = Motion.standard(Motion.SHORT),
-                    label = "navTint" + index,
-                )
-                val interaction = remember { MutableInteractionSource() }
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .pressScale(interaction, pressedScale = 0.92f)
-                        // 不要涟漪：这一格已经有「胶囊滑动 + 整体缩一下」两重反馈，
-                        // 再加一层 Material 涟漪会在玻璃上看出一块圆斑。
-                        .clickable(
-                            interactionSource = interaction,
-                            indication = null,
-                        ) { onSelect(index) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        icon,
-                        contentDescription = label,
-                        modifier = Modifier.size(IconSize.md),
-                        tint = tint,
+                .fillMaxSize()
+                .pointerInput(itemWidthPx, slot) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { animJob?.cancel() },
+                        onDragEnd = {
+                            val target = (pillPx / itemWidthPx).roundToInt().coerceIn(0, items.lastIndex)
+                            if (target != slot) onSelect(target) else animatePillTo(slot * itemWidthPx)
+                        },
+                        onDragCancel = { animatePillTo(slot * itemWidthPx) },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            pillPx = (pillPx + dragAmount).coerceIn(0f, itemWidthPx * items.lastIndex)
+                        },
                     )
-                    Spacer(Modifier.height(Spacing.xxs))
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelSmall,
-                        // 选中态靠字重再加一档，玻璃底上颜色插值的对比度不够
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        color = tint,
+                },
+        ) {
+            Box(
+                Modifier
+                    .offset(x = pillPad, y = pillPad)
+                    .graphicsLayer { translationX = pillPx }
+                    .size(width = itemWidth, height = RootDim.height54 - pillPad * 2)
+                    // 同心圆角：胶囊贴在底栏内侧（内边距 pillPad），内层 R = 24 − 4 = 20，
+                    // 两层弧才同心。原先写死 Radius.lg(16)，角上差 4dp，看着像没对齐。
+                    .clip(asmrShape(concentricRadius(Radius.xxl, RootDim.pillPad)))
+                    .background(scheme.primary.copy(alpha = if (dark) 0.22f else 0.10f)),
+            )
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                items.forEach { (index, label, icon) ->
+                    val active = slot == index
+                    // 颜色插值只跟着选中态走；按下的形体反馈交给 pressScale（按着才动）
+                    val tint by animateColorAsState(
+                        targetValue = if (active) scheme.primary else scheme.onSurfaceVariant,
+                        animationSpec = Motion.standard(Motion.SHORT),
+                        label = "navTint" + index,
                     )
+                    val interaction = remember { MutableInteractionSource() }
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .pressScale(interaction, pressedScale = 0.92f)
+                            // 不要涟漪：这一格已经有「胶囊滑动 + 整体缩一下」两重反馈，
+                            // 再加一层 Material 涟漪会在玻璃上看出一块圆斑。
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                            ) { onSelect(index) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            icon,
+                            contentDescription = label,
+                            modifier = Modifier.size(IconSize.md),
+                            tint = tint,
+                        )
+                        Spacer(Modifier.height(Spacing.xxs))
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelSmall,
+                            // 选中态靠字重再加一档，玻璃底上颜色插值的对比度不够
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            color = tint,
+                        )
+                    }
                 }
             }
         }

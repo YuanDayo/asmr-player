@@ -33,6 +33,8 @@ class HistoryController(
     private val mediaDuration: () -> Long,
     private val notify: (String) -> Unit,
     private val emitUndo: (UndoRequest) -> Unit,
+    /** 云端曲目（remote: 路径）无法用本地 trackOf 找到，交给 ViewModel 重建远端描述并播放。 */
+    private val playRemote: ((HistoryRecord) -> Boolean)? = null,
 ) {
     private val _history = MutableStateFlow(HistoryFile())
     val history: StateFlow<HistoryFile> = _history.asStateFlow()
@@ -129,8 +131,13 @@ class HistoryController(
         }
     }
 
-    /** 从历史里继续播。文件已失效时给明确提示，而不是静默失败。 */
+    /** 从历史里继续播。本地文件已失效时给明确提示；云端曲目走远端播放。 */
     fun continueFrom(record: HistoryRecord) {
+        if (record.trackPath.startsWith("remote:")) {
+            if (playRemote?.invoke(record) == true) return
+            notify("云端作品信息不完整，无法继续播放")
+            return
+        }
         val track = trackOf(record.trackPath)
         if (track == null) {
             notify("这一集的文件已删除或移动，无法播放")

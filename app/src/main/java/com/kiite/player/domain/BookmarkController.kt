@@ -37,6 +37,8 @@ class BookmarkController(
     /** 第几句的前一句 / 后一句原文：句子快照的上下文。 */
     private val linePrevText: (Int) -> String? = { null },
     private val lineNextText: (Int) -> String? = { null },
+    /** 云端书签的跳转：按书签里的稳定 key 重建远端曲目并播放到指定位置。 */
+    private val playRemote: ((Bookmark) -> Boolean)? = null,
 ) {
     private val _bookmarks = MutableStateFlow<List<Bookmark>>(emptyList())
     val bookmarks: StateFlow<List<Bookmark>> = _bookmarks.asStateFlow()
@@ -202,6 +204,11 @@ class BookmarkController(
         val current = currentTrack()
         if (current != null && current.path == bm.trackPath) {
             seekTo(bm.positionMs)
+            return
+        }
+        if (bm.trackPath.startsWith("remote:")) {
+            if (playRemote?.invoke(bm) == true) return
+            notify("云端作品信息不完整，书签无法跳转")
             return
         }
         val track = trackOf(bm.trackPath)

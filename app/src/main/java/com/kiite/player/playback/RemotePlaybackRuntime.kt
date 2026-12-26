@@ -108,7 +108,7 @@ object RemotePlaybackRuntime {
                 format = AsmrOneTree.extOf(node),
             )
         }
-        val selection = CloudTrackSelector.select(candidates, lowQualityPreferred = lowQuality)
+        val selection = CloudTrackSelector.select(candidates)
         val byPath = leaves.associateBy { it.relPath ?: it.displayName }
         return selection.queue(false).mapNotNull { slot ->
             val node = byPath[slot.relativePath] ?: return@mapNotNull null

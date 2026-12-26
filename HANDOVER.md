@@ -689,7 +689,7 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 ## 最新交接（2026-12-26，接新对话前先看这里）
 
 ### 当前仓库状态
-- 分支 `main`，最新提交 `7733c0e`（详情页底部仅留迷你条、导航胶囊拖动切页与底部安全留白）；此前：`dd2fc7e`（在线详情迷你条/远端封面兜底/曲库在线收藏下载）、`fac3661`（统一云端详情页视觉并适配远端播放页本地菜单）、`903739a`（更新交接说明）、`ebfd187`（修复启动闪退）、`954c1a3`（在线作品已购/免费优先、曲库在线视图、复用原始播放页）、`7e25525`（阶段 5 字幕磁盘缓存/文档）、`90bc14a`（阶段 4 云端发现与统一收藏）、`c99e86a`（阶段 3 DLsite Play 在线播放）、`b2892c4`（阶段 2 asmr.one 详情/字幕/本机收藏）、阶段 0/1 更早。
+- 分支 `main`，最新提交 `7bed81c`（本地来源标签筛选、详情封面与本地优先播放、播放页详情入口与日志文件分享）；此前：`7733c0e`（详情页底部仅留迷你条、导航胶囊拖动切页与底部安全留白）、`dd2fc7e`（在线详情迷你条/远端封面兜底/曲库在线收藏下载）、`fac3661`（统一云端详情页视觉并适配远端播放页本地菜单）、`903739a`（更新交接说明）、`ebfd187`（修复启动闪退）、`954c1a3`（在线作品已购/免费优先、曲库在线视图、复用原始播放页）、`7e25525`（阶段 5 字幕磁盘缓存/文档）、`90bc14a`（阶段 4 云端发现与统一收藏）、`c99e86a`（阶段 3 DLsite Play 在线播放）、`b2892c4`（阶段 2 asmr.one 详情/字幕/本机收藏）、阶段 0/1 更早。
 - 版本仍是 `2.6.3 / 113`，未改 `version.json`、CHANGELOG 未发版。
 - 全量 JVM 单测、`check_ui_tokens.py`、`check_a11y.py`、`assembleDebug` 通过。
 
@@ -726,6 +726,14 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 - **省流优先修复**：之前 `RemotePlaybackRuntime.lowQualityPreferred` 从未随详情页开关更新，导致选了省流仍按原流解析；现 `reloadAsmrDetail` / `retryCloudDetail` / `openCloudDetail` / `playCloudTracks` / `playCloudOrLocal` 同步该标志，界面文案改为「音质：原始音质（原流）⇄ 省流优先（有低码率流时自动使用）」。
 - **日志升级**：`AppLog` 内存上限 2000 行、文件上限 1MB；新增未捕获异常（崩溃）堆栈记录、前台主线程卡顿监控（2.5s 阈值记录堆栈 / 恢复后记录耗时，后台不报）、`exportToFile()` 导出含版本/设备/系统/ABI/语言的日志文件；`AsmrApplication` 启动时初始化并安装处理器；设置 → 调试日志页改为「分享日志文件 / 复制全部 / 清空」，通过 FileProvider（`file_paths.xml` 增 `cache-path`）调起系统分享面板。
 - 真机 WLZ-AN00 验证：本地作品显示 `DLsite 已购` / `asmr.one 收藏` 标签，筛选 chip 过滤正确；云端详情点封面打开大图查看器；云端播放页出现「查看作品详情」按钮并成功跳回云端详情；本地已有作品（RJ243448）从云端详情打开显示本地优先提示，点播放全部后日志记录「云端作品本地已有，改播本地」并播放本地 `Tr1`；省流切换 UI 正常且播放日志记录「音质=省流优先」；调试日志页点「分享日志文件」生成带设备头的文本文件并成功调起华为分享面板。截图在 `.verify/cloud-shelf/`。
+
+### 2026-12-26 深夜：导航连续拖动 / 搜索融合云端探索 / 云端书签与来源标识 / 省流修正
+- **导航胶囊拖动重做**：不再用「单次拖动只切相邻格」的位移阈值；改用 `pillPx` 真实像素位置跟手，可一次跨多格移动，松手按最近格子 `roundToInt()` 吸附并触发 `onSelect`（首页→设置一格滑动即可直达）；点击切页/重复点回顶部保留。
+- **云端探索融合进曲库搜索**：`ProjectList` 的云端 tab 改用 `vm.cloudExplore` 状态（`openCloudExplore` / `loadMoreCloudExplore`），删除独立 `CloudExploreScreen.kt` 并从首页「云端发现 · 更多 / 排序文案」路由到曲库搜索页；搜索页来源选择（本地 / 云端）在空查询时也显示，本地搜索默认页（曲目 / 作品）不变。云端 tab 支持排序与分类：asmr.one = 热门/最新/高分/发售/评价多/随机 + 有字幕筛选；DLsite = 已购/免费/新作/排行/折扣；空查询直接按排序浏览，输入关键词 250ms 去抖搜索，结果行支持跳详情、打开作品页/下载（asmr.one）或下载/购买页（DLsite）。
+- **省流/原流修正**：`CloudTrackSelector` 不再因为候选有 `lowStreamUrl` 就把音轨换成更大的 WAV（选轨始终按格式优先级，详情页切换省流不再重载、音轨保持 MP3）；`RemoteStreamResolver` 在目标节点没有低码率流时，按 `variantGroup` 找同轨其他格式节点的 `lowStreamUrl`，只换播放流地址不换选中文件；`CloudWorkDetailScreen` 切换改调 `vm.setAsmrLowQuality`（只更新 `RemotePlaybackRuntime.lowQualityPreferred` 与日志）。
+- **来源筛选并入筛选面板**：移除了筛选行的两个独立来源 chip，改为 `OverflowFilterMenu` 底部面板新增「来源」分区（全部 / DLsite 已购 / asmr.one 收藏，激活时 chip 带 ● 并计入「筛选 N」）；宽屏 `CompactFilterMenu` 的「云端来源」保持不变。
+- **播放历史 / 书签云端支持与标识**：`PlaybackController` 为远端曲目补 `historyStart` / `historySync` / `historyFinished`（`toDisplayTrackEntry()` 合成记录）；`HistoryController` 与 `BookmarkController` 增加云端继续播放回调（按 stableKey 重建 `RemoteTrackDescriptor` 并 `playRemote(..., startAtMs=...)`）；`MainViewModel.bookmarkCurrentTrack` 支持当前远端曲目，逐句书签回调在远端时读 `cloudSubtitles.state.parsed.timedLines`；`MediaSourceTag` 区分 `本地` / `asmr.one` / `DLsite`，历史行与书签分组头显示来源标签；`PlayerScreen` 云端曲目恢复走带书签入口、逐句书签与书签面板；云端历史不再被 `unavailablePaths` 判为「文件已失效」。
+- 真机 WLZ-AN00 验证：胶囊一格滑动首页→设置可直达、设置→曲库可切换；曲库→云端搜索显示 DLsite 已购 4 首与排序 chip、切 asmr.one 显示 20 首与热门/最新/高分等 chip；云端详情点省流后音轨仍为 MP3；云端曲目播放可正常添加书签（书签头显示 asmr.one 标签），历史页云端记录显示 asmr.one、本地记录显示本地标签；筛选面板出现「来源」分区与「DLsite 已购 / asmr.one 收藏」选项。单测 99 suites / 810 tests / 0 fail，UI 令牌与无障碍门禁通过。
 
 ### 尚未完成 / 下一步优先
 1. 在线收藏区真机下载完成链路（asmr.one 直接下载 → 自动消失并变成本地作品；DLsite zip 自动解压 → 本地作品）尚未在真机点过，需在方便时用一部小体量作品复核。
