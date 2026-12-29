@@ -59,6 +59,7 @@ class SettingsSearchTest {
             SettingsAnchors.SCRIPT_EMBED,
             SettingsAnchors.SCRIPT_OVERLAY,
             SettingsAnchors.PLAYBACK_UI,
+            SettingsAnchors.PLAYBACK_MINI,
             SettingsAnchors.PLAYBACK_LIST,
             SettingsAnchors.PLAYBACK_MULTI,
             SettingsAnchors.PLAYBACK_EQ,

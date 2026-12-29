@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -27,6 +29,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.activity.compose.BackHandler
@@ -44,6 +49,9 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Pause
@@ -80,6 +88,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -93,6 +102,7 @@ import com.kiite.player.core.ReadingPosition
 import com.kiite.player.core.TimeFormat
 import com.kiite.player.ui.components.PrimaryAction
 import com.kiite.player.ui.components.SecondaryAction
+import com.kiite.player.ui.theme.ControlSize
 import com.kiite.player.ui.theme.IconSize
 import com.kiite.player.ui.theme.Motion
 import com.kiite.player.ui.theme.Radius
@@ -106,13 +116,15 @@ import java.util.Locale
 
 private object PlayerV2Dim {
     val coverMax = 280.dp
-    val playButton = 68.dp
+    val playButton = 76.dp
     val playGlyph = 34.dp
-    val thumb = 10.dp
+    val scriptDot = 8.dp
+    val disc = 24.dp
+    val thumb = 14.dp
     val trackHeight = 4.dp
     val coverFolded = 56.dp
     val imageCardHeight = 190.dp
-    val scriptImageCard = 132.dp
+    val scriptImageCard = 216.dp
     val galleryThumb = 88.dp
     val detailCover = 168.dp
     val topBar = 48.dp
@@ -150,7 +162,6 @@ internal fun PlayerMainV2(
     onOpenScript: () -> Unit,
     onPickScript: () -> Unit,
     onOpenWorkDetail: () -> Unit,
-    onToggleLayout: () -> Unit = {},
     onCollapse: () -> Unit,
     folded: Boolean = false,
     showCollapseButton: Boolean = true,
@@ -298,19 +309,13 @@ internal fun PlayerMainV2(
                                 ),
                             ),
                     )
-                    Box(
-                        Modifier
-                            .clip(asmrShape(Radius.xxl))
-                            .clickable(onClick = onToggleLayout),
-                    ) {
-                        CoverBox(
-                            cover = cover,
-                            size = coverSize,
-                            corner = Radius.xxl,
-                            playing = isPlaying,
-                            shared = false,
-                        )
-                    }
+                    CoverBox(
+                        cover = cover,
+                        size = coverSize,
+                        corner = Radius.xxl,
+                        playing = isPlaying,
+                        shared = false,
+                    )
                 }
                 Spacer(Modifier.height(Spacing.lg))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -510,96 +515,147 @@ private fun FoldedMainV2(
 }
 
 @Composable
-private fun ScriptPreviewV2(
+internal fun ScriptPreviewV2(
     script: ScriptUi,
     positionMs: Long,
     accent: Color,
     onOpenScript: () -> Unit,
     onPickScript: () -> Unit,
+    allowPick: Boolean = true,
+    onCardBounds: (androidx.compose.ui.geometry.Rect) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val parsed = script.parsed
-    Row(
+    val hasScript = parsed != null && !parsed.isEmpty
+    Column(
         Modifier
             .fillMaxWidth()
-            .clip(asmrShape(Radius.lg))
-            .background(scheme.surfaceVariant.copy(alpha = 0.42f))
-            .clickable(onClick = onOpenScript)
+            // 上报卡片在窗口里的矩形：台本全文页从这格连续放大出来
+            .onGloballyPositioned { onCardBounds(it.boundsInRoot()) }
+            .clip(asmrShape(Radius.xl))
+            .background(asmrRowColor())
             .padding(horizontal = Spacing.md, vertical = Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(Modifier.weight(1f)) {
-            when {
-                script.loading -> {
-                    Text("台本加载中…", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                }
-                parsed == null || parsed.isEmpty -> {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(PlayerV2Dim.thumb).clip(CircleShape).background(scheme.onSurfaceVariant))
-                        Spacer(Modifier.width(Spacing.sm))
-                        Text(
-                            script.error ?: "未匹配台本",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                parsed.timedLines.isNotEmpty() -> {
-                    val lines = parsed.timedLines
-                    val idx = lines.indexOfLast { it.startMs <= positionMs }.let { if (it < 0) 0 else it }
-                    val prev = lines.getOrNull(idx - 1)?.text
-                    val current = lines.getOrNull(idx)?.text.orEmpty()
-                    val next = lines.getOrNull(idx + 1)?.text
-                    // 三行歌词式预览：上一句弱、当前句大而亮、下一句弱
-                    Text(
-                        prev ?: "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant.copy(alpha = 0.65f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+        // 状态行：圆点 + 匹配状态；未匹配时右侧给选择台本入口
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(PlayerV2Dim.scriptDot)
+                    .clip(CircleShape)
+                    .background(if (hasScript) accent else scheme.onSurfaceVariant.copy(alpha = 0.55f)),
+            )
+            Spacer(Modifier.width(Spacing.sm))
+            Text(
+                when {
+                    script.loading -> "台本加载中…"
+                    hasScript -> "已匹配台本"
+                    else -> script.error?.takeIf { it.isNotBlank() } ?: "未匹配台本"
+                },
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!hasScript && !script.loading && allowPick) {
+                IconButton(onClick = onPickScript) {
+                    Icon(
+                        Icons.Default.Description,
+                        "选择或匹配台本",
+                        Modifier.size(IconSize.sm),
+                        tint = accent,
                     )
-                    Text(
-                        current,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        next ?: "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant.copy(alpha = 0.65f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                else -> {
-                    val plainLines = parsed.plainText.lineSequence().filter { it.isNotBlank() }.take(3).toList()
-                    plainLines.forEachIndexed { i, line ->
-                        Text(
-                            line,
-                            style = if (i == 0) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
-                            color = if (i == 0) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.75f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
             }
         }
-        Spacer(Modifier.width(Spacing.sm))
-        if (parsed == null || parsed.isEmpty) {
-            if (!script.loading) {
-                IconButton(onClick = onPickScript) {
-                    Icon(Icons.Default.Info, "选择或匹配台本", tint = accent)
+        when {
+            hasScript && parsed!!.timedLines.isNotEmpty() -> {
+                val lines = parsed.timedLines
+                val idx = lines.indexOfLast { it.startMs <= positionMs }.let { if (it < 0) 0 else it }
+                // 大封面与下方控制区之间：显示 3~4 行较小的台本上下文，当前句高亮
+                val context = buildList {
+                    lines.getOrNull(idx - 1)?.let { add(it.text to false) }
+                    lines.getOrNull(idx)?.let { add(it.text to true) }
+                    lines.getOrNull(idx + 1)?.let { add(it.text to false) }
+                    lines.getOrNull(idx + 2)?.let { add(it.text to false) }
+                }.take(4)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button, onClickLabel = "展开台本全文", onClick = onOpenScript)
+                        .padding(vertical = Spacing.xs),
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = Spacing.xxl),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        context.forEach { (line, active) ->
+                            Text(
+                                line,
+                                modifier = Modifier.fillMaxWidth(),
+                                // 当前句放大一号 + 主色加粗，前后句退成正文次级色
+                                style = if (active) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (active) accent else scheme.onSurfaceVariant.copy(alpha = 0.76f),
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Icon(
+                        Icons.Default.OpenInFull,
+                        "展开台本全文",
+                        Modifier.align(Alignment.CenterEnd).size(IconSize.sm),
+                        tint = scheme.onSurfaceVariant,
+                    )
                 }
             }
-        } else {
-            IconButton(onClick = onOpenScript) {
-                Icon(Icons.Default.Image, "展开台本全文", tint = accent)
+            hasScript -> {
+                val plainLines = parsed!!.plainText.lineSequence().filter { it.isNotBlank() }.take(4).toList()
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button, onClickLabel = "展开台本全文", onClick = onOpenScript)
+                        .padding(vertical = Spacing.xs),
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = Spacing.xxl),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        plainLines.forEachIndexed { i, line ->
+                            Text(
+                                line,
+                                modifier = Modifier.fillMaxWidth(),
+                                style = if (i == 0) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (i == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (i == 0) accent else scheme.onSurfaceVariant.copy(alpha = 0.76f),
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Icon(
+                        Icons.Default.OpenInFull,
+                        "展开台本全文",
+                        Modifier.align(Alignment.CenterEnd).size(IconSize.sm),
+                        tint = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+            !script.loading -> {
+                Text(
+                    script.error ?: "点右侧按钮选择台本",
+                    modifier = Modifier.padding(vertical = Spacing.sm),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    textAlign = TextAlign.Center,
+                )
             }
         }
     }
@@ -610,6 +666,7 @@ private fun PlayerV2ProgressBar(
     fraction: Float,
     accent: Color,
     onSeekFraction: (Float) -> Unit,
+    height: androidx.compose.ui.unit.Dp = TouchTarget.min,
 ) {
     val scheme = MaterialTheme.colorScheme
     var widthPx by remember { mutableIntStateOf(1) }
@@ -620,7 +677,7 @@ private fun PlayerV2ProgressBar(
     Canvas(
         Modifier
             .fillMaxWidth()
-            .height(TouchTarget.min)
+            .height(height)
             .onSizeChanged { widthPx = it.width }
             .pointerInput(Unit) {
                 detectTapGestures { offset -> latestSeek(fractionAt(offset.x)) }
@@ -698,14 +755,26 @@ internal fun PlayerScriptFullV2(
     onOpenInfo: () -> Unit,
     onPickScript: () -> Unit,
     onClose: () -> Unit,
+    accent: Color? = null,
+    isPlaying: Boolean = false,
+    onToggle: () -> Unit = {},
+    onPrev: () -> Unit = {},
+    onNext: () -> Unit = {},
+    onOpenPlaylist: () -> Unit = {},
     modifier: Modifier = Modifier,
+    /** 顶栏的拖拽修饰（从台本全文页下滑缩回预览卡）。 */
+    headerDragModifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     BackHandler { onClose() }
     Column(modifier.fillMaxSize().background(scheme.background).statusBarsPadding().navigationBarsPadding()) {
         // 顶栏：收起 / 标题 + 副标题 / 信息 + 字号
         Row(
-            Modifier.fillMaxWidth().height(PlayerV2Dim.topBar).padding(horizontal = Spacing.xs),
+            Modifier
+                .fillMaxWidth()
+                .height(PlayerV2Dim.topBar)
+                .padding(horizontal = Spacing.xs)
+                .then(headerDragModifier),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onClose) {
@@ -732,21 +801,34 @@ internal fun PlayerScriptFullV2(
         }
         if (images.isNotEmpty()) {
             val idx = imageIndex.coerceIn(0, images.size - 1)
+            val pagerState = rememberPagerState(initialPage = idx, pageCount = { images.size })
+            LaunchedEffect(imageIndex) {
+                if (pagerState.currentPage != imageIndex) pagerState.animateScrollToPage(imageIndex)
+            }
+            LaunchedEffect(pagerState) {
+                snapshotFlow { pagerState.currentPage }.collect { page ->
+                    if (page != imageIndex) onImageIndexChange(page)
+                }
+            }
             Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs)) {
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .height(PlayerV2Dim.scriptImageCard)
                         .clip(asmrShape(Radius.xl))
-                        .background(scheme.surfaceVariant)
-                        .clickable { onOpenImage(idx) },
+                        .background(scheme.surfaceVariant),
                 ) {
-                    AsyncImage(
-                        model = imageModel(images[idx]),
-                        contentDescription = "台本图，点击放大",
-                        contentScale = ContentScale.Crop,
+                    HorizontalPager(
+                        state = pagerState,
                         modifier = Modifier.fillMaxSize(),
-                    )
+                    ) { page ->
+                        AsyncImage(
+                            model = imageModel(images[page]),
+                            contentDescription = "台本图，左右滑动切换，点击放大",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().clickable { onOpenImage(page) },
+                        )
+                    }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { onImageIndexChange((idx - 1 + images.size) % images.size) }) {
@@ -786,7 +868,8 @@ internal fun PlayerScriptFullV2(
                         "mono" -> FontFamily.Monospace
                         else -> FontFamily.SansSerif
                     },
-                    theme = ScriptReadTheme.of(scriptTheme),
+                    // 台本全屏页跟随当前应用主题，避免浅色界面里出现黑色台本区
+                    theme = ScriptReadTheme.FOLLOW,
                     readingKey = readingKey,
                     savedReading = savedReading,
                     onSaveReading = onSaveReading,
@@ -818,6 +901,134 @@ internal fun PlayerScriptFullV2(
                         )
                     }
                 }
+            }
+        }
+        ScriptFloatPlayBar(
+            title = title,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            isPlaying = isPlaying,
+            accent = accent ?: scheme.primary,
+            onSeekFraction = { f -> onSeek((f.coerceIn(0f, 1f) * durationMs).toLong()) },
+            onToggle = onToggle,
+            onPrev = onPrev,
+            onNext = onNext,
+            onOpenPlaylist = onOpenPlaylist,
+            onCollapse = onClose,
+        )
+    }
+}
+
+/** 台本全文页底部悬浮播放栏：标题 / 时间 / 进度 / 上一首·播放·下一首·播放列表。 */
+@Composable
+private fun ScriptFloatPlayBar(
+    title: String,
+    positionMs: Long,
+    durationMs: Long,
+    isPlaying: Boolean,
+    accent: Color,
+    onSeekFraction: (Float) -> Unit,
+    onToggle: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onOpenPlaylist: () -> Unit,
+    onCollapse: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val fraction = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.md, vertical = Spacing.xs)
+            .clip(asmrShape(Radius.xxl))
+            .background(scheme.surfaceVariant.copy(alpha = 0.78f))
+            .padding(horizontal = Spacing.md, vertical = Spacing.xxs),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(PlayerV2Dim.disc)
+                    .clip(CircleShape)
+                    .background(scheme.surface),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Default.LibraryMusic,
+                    null,
+                    Modifier.size(IconSize.sm),
+                    tint = scheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(Spacing.sm))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    TimeFormat.clock(positionMs) + " / " + TimeFormat.clock(durationMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+            Box(
+                Modifier
+                    .size(ControlSize.bar)
+                    .clip(CircleShape)
+                    .clickable(onClick = onCollapse),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Default.KeyboardArrowUp,
+                    "收起台本全文",
+                    Modifier.size(IconSize.sm),
+                    tint = scheme.onSurfaceVariant,
+                )
+            }
+        }
+        PlayerV2ProgressBar(
+            fraction = fraction,
+            accent = accent,
+            onSeekFraction = onSeekFraction,
+            height = Spacing.xl,
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(ControlSize.bar).clip(CircleShape).clickable(onClick = onPrev),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.SkipPrevious, "上一首", Modifier.size(IconSize.sm), tint = scheme.onSurface)
+            }
+            Box(
+                Modifier.size(ControlSize.bar).clip(CircleShape).clickable(onClick = onToggle),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    if (isPlaying) "暂停" else "播放",
+                    Modifier.size(IconSize.md),
+                    tint = scheme.onSurface,
+                )
+            }
+            Box(
+                Modifier.size(ControlSize.bar).clip(CircleShape).clickable(onClick = onNext),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.SkipNext, "下一首", Modifier.size(IconSize.sm), tint = scheme.onSurface)
+            }
+            Box(
+                Modifier.size(ControlSize.bar).clip(CircleShape).clickable(onClick = onOpenPlaylist),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.AutoMirrored.Filled.QueueMusic, "播放列表", Modifier.size(IconSize.sm), tint = scheme.onSurface)
             }
         }
     }

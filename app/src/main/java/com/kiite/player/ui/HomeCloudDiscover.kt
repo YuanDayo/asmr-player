@@ -174,6 +174,7 @@ fun CloudDiscoverSection(
                     list.forEach { work ->
                         CloudDiscoverCard(
                             work = work,
+                            coverOverride = rememberCloudWorkCover(vm, work),
                             onClick = {
                                 when (work.source) {
                                     CloudSource.ASMR_ONE -> work.numericId?.let(onOpenAsmrDetail)
@@ -190,7 +191,7 @@ fun CloudDiscoverSection(
 }
 
 @Composable
-private fun CloudDiscoverCard(work: CloudWork, onClick: () -> Unit) {
+private fun CloudDiscoverCard(work: CloudWork, coverOverride: String? = null, onClick: () -> Unit) {
     Column(
         Modifier
             .width(CloudDiscoverDim.cardWidth)
@@ -212,9 +213,9 @@ private fun CloudDiscoverCard(work: CloudWork, onClick: () -> Unit) {
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(IconSize.lg),
             )
-            work.coverUrl?.takeIf { it.isNotBlank() }?.let { cover ->
+            (coverOverride ?: work.coverUrl)?.takeIf { it.isNotBlank() }?.let { cover ->
                 AsyncImage(
-                    model = cover,
+                    model = coverModel(cover),
                     contentDescription = "封面 " + work.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),

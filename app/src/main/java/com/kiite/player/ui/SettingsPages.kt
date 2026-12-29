@@ -696,6 +696,14 @@ internal fun PlaybackPage(vm: MainViewModel, settings: AppSettings) {
                 "播放倍数在播放页的「1.0×」胶囊里调。",
         )
     }
+    SectionCard("迷你播放器", com.kiite.player.core.SettingsAnchors.PLAYBACK_MINI) {
+        SwitchRow("自动收成迷你球", settings.miniBallEnabled, vm::setMiniBallEnabled)
+        Spacer(Modifier.height(Spacing.xs))
+        FieldHint(
+            "开启后进入二级 / 三级页面自动收成迷你球，可拖到左右两侧停靠，向下拖到底部松手展开；" +
+                "关闭后迷你条常驻，不再自动收成球。",
+        )
+    }
     SectionCard("播放列表", com.kiite.player.core.SettingsAnchors.PLAYBACK_LIST) {
         FieldHint("「播放列表」列出当前总项目里的全部音频（跨章节、跨格式统合）。")
         SwitchRow("播放页默认显示播放列表", settings.showPlaylist, vm::setShowPlaylist)

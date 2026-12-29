@@ -49,6 +49,8 @@ fun CloudWorkCard(
     /** 非空时在卡片内显示本机收藏爱心；点击爱心切换本机收藏。 */
     localFavorite: Boolean? = null,
     onToggleLocalFavorite: (() -> Unit)? = null,
+    /** 外部解析的封面（网络封面缺失时回退本地封面）。 */
+    coverOverride: String? = null,
 ) {
     Row(
         modifier
@@ -74,9 +76,9 @@ fun CloudWorkCard(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(IconSize.md),
             )
-            work.coverUrl?.takeIf { it.isNotBlank() }?.let { cover ->
+            (coverOverride ?: work.coverUrl)?.takeIf { it.isNotBlank() }?.let { cover ->
                 AsyncImage(
-                    model = cover,
+                    model = coverModel(cover),
                     contentDescription = "封面 " + work.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),

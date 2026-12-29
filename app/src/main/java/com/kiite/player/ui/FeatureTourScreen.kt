@@ -24,8 +24,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -64,6 +67,9 @@ private val TourTipDot = 6.dp
 
 /** 教程步骤的图标：core 不依赖图标库，这里按稳定 id 映射。 */
 private fun tourIcon(id: String): ImageVector = when (id) {
+    "discover" -> Icons.Default.Cloud
+    "search" -> Icons.Default.Search
+    "player" -> Icons.Default.PlayCircle
     "backup" -> Icons.Default.Save
     "relocate" -> Icons.Default.SwapHoriz
     "script" -> Icons.Default.Description
@@ -72,7 +78,7 @@ private fun tourIcon(id: String): ImageVector = when (id) {
 }
 
 /**
- * 更新后的「新功能演示教程」：全屏覆盖层，一次讲完 2.7 的重要变化。
+ * 更新后的「新功能演示教程」：全屏覆盖层，一次讲完 2.6 的重要变化。
  *
  * 与首启引导同一套交互语言（横向翻页 + 圆点 + 跳过/下一步），但文案来自
  * core/[FEATURE_TOUR_STEPS]（纯数据，有单测）。触发时机见 core/featureTourTrigger：

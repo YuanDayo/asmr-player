@@ -24,14 +24,44 @@ data class FeatureTourStep(
  * 老用户（或刚从旧版本升上来的用户）的 `featureTourSeen` 小于本值 → 自动弹一次教程；
  * 新安装用户刚看完首启引导，首启完成时直接把本值记成已看，不再重复打扰。
  */
-const val FEATURE_TOUR_VERSION = 1
+const val FEATURE_TOUR_VERSION = 2
 
 /**
- * 这一阶段值得单独讲给用户的变化（备份恢复、路径重定位、台本阅读等更新）。
+ * 这一阶段值得单独讲给用户的变化（云端发现、全局搜索、播放页与下载等更新）。
  *
  * 改这里时同步调 [FEATURE_TOUR_VERSION]；新步骤放最前，用户先看最近的变化。
  */
 val FEATURE_TOUR_STEPS: List<FeatureTourStep> = listOf(
+    FeatureTourStep(
+        id = "discover",
+        tag = "云端发现",
+        title = "云端作品，一页浏览",
+        body = "新增独立的云端发现页：双列封面墙浏览 DLsite 与 kikoeru 作品，来源、排序与筛选都收在弹层里，顶部搜索框随时可用。",
+        tips = listOf(
+            "点封面卡直接看详情，下载与收藏入口都在详情页",
+            "搜索支持作品名、社团、声优与 RJ 编号",
+        ),
+    ),
+    FeatureTourStep(
+        id = "search",
+        tag = "全局搜索",
+        title = "侧边栏搜作品，也搜设置",
+        body = "从左侧栏打开搜索框，就能同时搜到本地与云端作品、以及设置里的各项功能；结果太多时只显示摘要，点开再看全部。",
+        tips = listOf(
+            "设置页内也能直接搜索，点结果跳到对应分组并高亮",
+            "首页、作品页与搜索页可按本地 / 在线 / 融合切换显示",
+        ),
+    ),
+    FeatureTourStep(
+        id = "player",
+        tag = "播放页",
+        title = "半屏到大封面，跟手连续放大",
+        body = "在播放页卡片上滑即可连续放大为大封面，下滑缩回半屏；封面下方是台本预览卡，当前播放的那一句会放大高亮。",
+        tips = listOf(
+            "点台本预览卡放大为台本全文，可看插图、切换字号与书签",
+            "播放列表改为底部弹层，拖右侧把手即可调整顺序",
+        ),
+    ),
     FeatureTourStep(
         id = "backup",
         tag = "备份与恢复",
@@ -65,11 +95,11 @@ val FEATURE_TOUR_STEPS: List<FeatureTourStep> = listOf(
     FeatureTourStep(
         id = "download",
         tag = "下载与更新",
-        title = "下载能续传，压缩包直接入库",
-        body = "下载任务可以暂停、继续、取消与重试，重启应用后仍会接着跑；压缩包下载完可直接解压入库，重名自动另存。",
+        title = "下载任务一眼看清，压缩包直接入库",
+        body = "下载任务卡片显示进度、状态与剩余操作：暂停、继续、取消、重试与移除都在卡片上；压缩包下载完可直接解压入库，重名自动另存。",
         tips = listOf(
+            "云端页的下载任务可直接管理，下载管理里能改保存位置",
             "应用内更新会校验 SHA-256，通过后才允许安装",
-            "批量收藏、加队列可撤销；删除会列出失败项与原因",
         ),
     ),
     FeatureTourStep(

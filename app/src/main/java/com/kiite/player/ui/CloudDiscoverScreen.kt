@@ -192,7 +192,10 @@ internal fun CloudDiscoverScreen(
         )
         CompactSearchField(
             value = queryInput,
-            onValueChange = { queryInput = it },
+            onValueChange = {
+                queryInput = it
+                if (it.isBlank() && appliedQuery.isNotEmpty()) appliedQuery = ""
+            },
             placeholder = "搜索作品 / 社团 / 声优 / RJ 编号",
             onSearch = {
                 val q = queryInput.trim()
@@ -364,6 +367,7 @@ internal fun CloudDiscoverScreen(
                 itemsIndexed(explore.items, key = { _, w -> w.key }) { _, work ->
                     CloudDiscoverGridCard(
                         work = work,
+                        coverOverride = rememberCloudWorkCover(vm, work),
                         onClick = {
                             when (work.source) {
                                 CloudSource.ASMR_ONE -> work.numericId?.let {
@@ -641,6 +645,7 @@ private fun FilterSheetSection(text: String) {
 @Composable
 private fun CloudDiscoverGridCard(
     work: CloudWork,
+    coverOverride: String? = null,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -664,7 +669,7 @@ private fun CloudDiscoverGridCard(
                 Modifier.width(IconSize.lg),
                 tint = scheme.onSurfaceVariant,
             )
-            work.coverUrl?.takeIf { it.isNotBlank() }?.let { cover ->
+            (coverOverride ?: work.coverUrl)?.takeIf { it.isNotBlank() }?.let { cover ->
                 AsyncImage(
                     model = coverModel(cover),
                     contentDescription = "封面 " + work.title,

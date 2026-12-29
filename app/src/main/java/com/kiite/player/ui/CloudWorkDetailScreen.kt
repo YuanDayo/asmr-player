@@ -308,7 +308,7 @@ private fun CloudDetailBody(
     } else {
         "该作品尚未下载到本机：请先点「下载」保存并解压入库，随后可播放本地版本"
     }
-    val coverUrl = work.coverUrl?.takeIf { it.isNotBlank() }
+    val coverUrl = rememberCloudWorkCover(vm, work)
     var showCoverViewer by remember { mutableStateOf(false) }
     if (showCoverViewer && coverUrl != null) {
         ImageViewer(listOf(coverUrl), 0, onClose = { showCoverViewer = false })
@@ -355,6 +355,7 @@ private fun CloudDetailBody(
         item(key = "hero") {
             CloudDetailHero(
                 work = work,
+                coverOverride = coverUrl,
                 trackCount = detail.mainTracks.size,
                 totalDurationText = totalDurationText,
                 onBack = onBack,
@@ -661,6 +662,7 @@ private fun CloudDetailBody(
 @Composable
 private fun CloudDetailHero(
     work: CloudWork,
+    coverOverride: String? = null,
     trackCount: Int,
     totalDurationText: String?,
     onBack: () -> Unit,
@@ -674,7 +676,7 @@ private fun CloudDetailHero(
             .height(CloudDetailDim.heroHeight)
             .clipToBounds(),
     ) {
-        val cover = work.coverUrl?.takeIf { it.isNotBlank() }
+        val cover = coverOverride?.takeIf { it.isNotBlank() } ?: work.coverUrl?.takeIf { it.isNotBlank() }
         if (cover != null) {
             AsyncImage(
                 model = cover,

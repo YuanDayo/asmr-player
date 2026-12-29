@@ -13,11 +13,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
 import com.kiite.player.BuildConfig
 
@@ -157,10 +160,58 @@ private val CoverDiag = BuildConfig.DEBUG
  * 300dp→24dp（真实 24dp），两头都只差不到 1dp；起点 36dp→3.6dp 比真实的 8dp
  * 略方，但那一刻封面正在**离开**已经被淡出的迷你条，比落地时的跳变不显眼得多。
  */
-private const val CoverCornerFraction = 0.10f
+/**
+ * 共享封面的圆角随尺寸连续插值：
+ * 迷你条 36dp→8dp，迷你球 44dp→10dp，播放页小封面 72dp→8dp / 132dp→12dp，大封面 300dp→24dp。
+ * 迷你条与迷你球的实际裁剪也用 [NowPlayingCoverShape] 走同一套公式，
+ * 过渡覆盖层与静止态圆角一致，不再出现「飞起来突然变方/变圆」。
+ */
+private val CoverRadiusStops = listOf(
+    36f to 8f,
+    44f to 10f,
+    72f to 8f,
+    132f to 12f,
+    300f to 24f,
+)
 
-/** 圆角上限：再大就成了药丸，反而不像封面。24dp 正好是全页大图档的真实值。 */
-private val CoverCornerMax = 24.dp
+private fun coverCornerPx(minSidePx: Float, density: Density): Float {
+    val dp = minSidePx / density.density
+    val radiusDp = when {
+        dp <= CoverRadiusStops.first().first -> CoverRadiusStops.first().second
+        dp >= CoverRadiusStops.last().first -> CoverRadiusStops.last().second
+        else -> {
+            var result = CoverRadiusStops.first().second
+            for (i in 0 until CoverRadiusStops.size - 1) {
+                val (d0, r0) = CoverRadiusStops[i]
+                val (d1, r1) = CoverRadiusStops[i + 1]
+                if (dp in d0..d1) {
+                    val t = (dp - d0) / (d1 - d0)
+                    result = r0 + (r1 - r0) * t
+                    break
+                }
+            }
+            result
+        }
+    }
+    return minOf(radiusDp, dp / 2f) * density.density
+}
+
+/** 迷你条 / 迷你球封面与共享元素共用同一形状：按尺寸连续变化的圆角。 */
+val NowPlayingCoverShape: Shape = object : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val radius = coverCornerPx(minOf(size.width, size.height), density)
+        return Outline.Rounded(
+            RoundRect(
+                rect = Rect(0f, 0f, size.width, size.height),
+                cornerRadius = CornerRadius(radius, radius),
+            ),
+        )
+    }
+}
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 private class RoundedCoverClip : SharedTransitionScope.OverlayClip {
@@ -170,10 +221,7 @@ private class RoundedCoverClip : SharedTransitionScope.OverlayClip {
         layoutDirection: LayoutDirection,
         density: Density,
     ): Path = Path().apply {
-        val radius = with(density) {
-            val byRatio = minOf(bounds.width, bounds.height) * CoverCornerFraction
-            byRatio.coerceAtMost(CoverCornerMax.toPx())
-        }
+        val radius = coverCornerPx(minOf(bounds.width, bounds.height), density)
         addRoundRect(
             RoundRect(
                 rect = bounds,

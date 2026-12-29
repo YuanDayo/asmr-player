@@ -184,6 +184,7 @@ fun CloudFavoritesScreen(
                             onClick = { openWork(work, onOpenAsmrDetail, onOpenDlsiteDetail) },
                             localFavorite = work.key in localFavKeys,
                             onToggleLocalFavorite = { vm.toggleLocalFavorite(work) },
+                            coverOverride = rememberCloudWorkCover(vm, work),
                         )
                     }
                 }
@@ -198,6 +199,7 @@ fun CloudFavoritesScreen(
                             onClick = { openWork(fav.work, onOpenAsmrDetail, onOpenDlsiteDetail) },
                             localFavorite = true,
                             onToggleLocalFavorite = { vm.toggleLocalFavorite(fav.work) },
+                            coverOverride = rememberCloudWorkCover(vm, fav.work),
                         )
                     }
                 }
@@ -439,6 +441,7 @@ fun CloudFavoritesScreen(
                                     badge = (entry.folder?.let { "DLsite · " + it } ?: "DLsite") +
                                         if (entry.discount) " · 折扣" else "",
                                     onClick = { onOpenDlsiteDetail(entry.work.sourceId) },
+                                    coverOverride = rememberCloudWorkCover(vm, entry.work),
                                 )
                                 if (entry.originalPriceText != null) {
                                     Text(
@@ -501,7 +504,12 @@ private fun AsmrFavoriteRow(
     var ratingMenu by remember { mutableStateOf(false) }
     var progressMenu by remember { mutableStateOf(false) }
     Column {
-        CloudWorkCard(work = work, badge = if (liked) "asmr.one · 喜欢" else "asmr.one", onClick = onClick)
+        CloudWorkCard(
+            work = work,
+            badge = if (liked) "asmr.one · 喜欢" else "asmr.one",
+            onClick = onClick,
+            coverOverride = rememberCloudWorkCover(vm, work),
+        )
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Spacing.gap18),
             verticalAlignment = Alignment.CenterVertically,

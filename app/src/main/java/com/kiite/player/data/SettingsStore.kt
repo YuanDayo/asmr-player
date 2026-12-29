@@ -36,6 +36,8 @@ data class AppSettings(
     val backgroundDim: Float = 0.70f,
     val playbackSpeed: Float = 1.0f,
     val playerLayout: String = "new",
+    /** 开启后进入二级页面自动收成迷你球；关闭后迷你条常驻。 */
+    val miniBallEnabled: Boolean = true,
     val showPlaylist: Boolean = true,
     val playlistAutoScroll: Boolean = true,
     /** 允许多应用同时播放：不申请音频焦点，与其他应用的声音同时输出、互不打断。 */
@@ -188,6 +190,7 @@ class SettingsStore(private val context: Context) {
         val BACKGROUND_DIM = floatPreferencesKey("background_dim")
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val PLAYER_LAYOUT = stringPreferencesKey("player_layout")
+        val MINI_BALL_ENABLED = booleanPreferencesKey("mini_ball_enabled")
         val SHOW_PLAYLIST = booleanPreferencesKey("show_playlist")
         val PLAYLIST_AUTO_SCROLL = booleanPreferencesKey("playlist_auto_scroll")
         val MULTI_APP_PLAYBACK = booleanPreferencesKey("multi_app_playback")
@@ -261,6 +264,7 @@ class SettingsStore(private val context: Context) {
             backgroundDim = p[Keys.BACKGROUND_DIM] ?: 0.70f,
             playbackSpeed = p[Keys.PLAYBACK_SPEED] ?: 1.0f,
             playerLayout = p[Keys.PLAYER_LAYOUT] ?: "new",
+            miniBallEnabled = p[Keys.MINI_BALL_ENABLED] ?: true,
             showPlaylist = p[Keys.SHOW_PLAYLIST] ?: true,
             playlistAutoScroll = p[Keys.PLAYLIST_AUTO_SCROLL] ?: true,
             multiAppPlayback = p[Keys.MULTI_APP_PLAYBACK] ?: false,
@@ -367,6 +371,7 @@ class SettingsStore(private val context: Context) {
     suspend fun setCardAlpha(value: Float) = context.dataStore.edit { it[Keys.CARD_ALPHA] = value }
     suspend fun setBackgroundBlur(value: Float) = context.dataStore.edit { it[Keys.BG_BLUR] = value }
     suspend fun setPlayerLayout(value: String) = context.dataStore.edit { it[Keys.PLAYER_LAYOUT] = value }
+    suspend fun setMiniBallEnabled(value: Boolean) = context.dataStore.edit { it[Keys.MINI_BALL_ENABLED] = value }
 
     suspend fun saveLastPlayed(path: String?, positionMs: Long) = context.dataStore.edit { p ->
         if (path == null) p.remove(Keys.LAST_TRACK) else p[Keys.LAST_TRACK] = path
@@ -495,6 +500,7 @@ class SettingsStore(private val context: Context) {
         p[Keys.BACKGROUND_DIM] = value.backgroundDim
         p[Keys.PLAYBACK_SPEED] = value.playbackSpeed
         p[Keys.PLAYER_LAYOUT] = value.playerLayout
+        p[Keys.MINI_BALL_ENABLED] = value.miniBallEnabled
         p[Keys.SHOW_PLAYLIST] = value.showPlaylist
         p[Keys.PLAYLIST_AUTO_SCROLL] = value.playlistAutoScroll
         p[Keys.MULTI_APP_PLAYBACK] = value.multiAppPlayback

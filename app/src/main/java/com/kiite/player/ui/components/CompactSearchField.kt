@@ -10,6 +10,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
@@ -39,9 +43,19 @@ fun CompactSearchField(
     onSearch: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val keyboard = LocalSoftwareKeyboardController.current
+    val submit = onSearch
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
+        keyboardOptions = KeyboardOptions(imeAction = if (submit != null) ImeAction.Search else ImeAction.Done),
+        keyboardActions = KeyboardActions(
+            onSearch = {
+                submit?.invoke()
+                keyboard?.hide()
+            },
+            onDone = { keyboard?.hide() },
+        ),
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = TouchTarget.min)
@@ -86,9 +100,13 @@ fun CompactSearchField(
                             tint = scheme.onSurfaceVariant,
                         )
                     }
-                } else if (onSearch != null) {
+                }
+                if (submit != null) {
                     IconButton(
-                        onClick = onSearch,
+                        onClick = {
+                            submit()
+                            keyboard?.hide()
+                        },
                         modifier = Modifier.size(TouchTarget.min),
                     ) {
                         Icon(

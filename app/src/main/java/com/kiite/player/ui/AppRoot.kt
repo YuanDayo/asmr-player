@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
@@ -150,6 +151,8 @@ import com.kiite.player.ui.theme.tabTransition
 import com.kiite.player.ui.theme.fadeThrough
 import com.kiite.player.util.Permissions
 import dev.chrisbanes.haze.hazeSource
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import com.kiite.player.ui.theme.NowPlayingCoverShape
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -164,6 +167,10 @@ import kotlinx.coroutines.launch
 private object RootDim {
     val box12 = 12.dp
     val box36 = 36.dp
+    val miniBall = 50.dp
+    val miniBallBadge = 28.dp
+    val miniBallBadgeTouch = 36.dp
+    val miniBallContainer = 62.dp
     val box600 = 600.dp
     val box760 = 760.dp
     val height54 = 54.dp
@@ -540,6 +547,9 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
     // 二级 / 三级页自动收成球；用户在该页手动展开时记在这里，回一级页自动恢复迷你条
     var miniExpandedOnSecondary by rememberSaveable { mutableStateOf(false) }
     var miniBallOffsetPx by remember { mutableFloatStateOf(0f) }
+    var miniBallLeft by rememberSaveable { mutableStateOf(false) }
+    var miniBallX by remember { mutableFloatStateOf(Float.NaN) }
+    var miniBallDragging by remember { mutableStateOf(false) }
     val videoFull by vm.videoFullscreen.collectAsStateWithLifecycle()
     val chromeHidden by vm.chromeHidden.collectAsStateWithLifecycle()
     val miniBarOverlay by vm.miniBarOverlay.collectAsStateWithLifecycle()
@@ -727,7 +737,12 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
     LaunchedEffect(inSecondaryPage) {
         if (inSecondaryPage) miniExpandedOnSecondary = false
     }
-    val miniCollapsedNow = if (inSecondaryPage) !miniExpandedOnSecondary else miniUserCollapsed
+    // 开关关闭：迷你条常驻，不再自动收成球；开启：进入二三级页自动收成球
+    val miniCollapsedNow = when {
+        !settings.miniBallEnabled -> false
+        inSecondaryPage -> !miniExpandedOnSecondary
+        else -> miniUserCollapsed
+    }
     val dockAvailable = !playerOpen && hasNowPlaying && !videoFull && !videoMode
     val showBarDock = dockAvailable && !miniCollapsedNow
     val showBallDock = dockAvailable && miniCollapsedNow
@@ -938,7 +953,7 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
     // 进出场走 AnimatedVisibility：以前是 `if`，折叠播放页 / 切沉浸时顶栏「啪」地消失，
     // 和卡片慢慢收起的节奏对不上，用户读成「切换不连贯」。
     AnimatedVisibility(
-        visible = !videoFull && !videoMode && !chromeHidden && !immersivePlayer && !libraryOverlay && !readerMode,
+        visible = !videoFull && !videoMode && !chromeHidden && !immersivePlayer && !libraryOverlay && !readerMode && !playerOpen,
         enter = fadeIn(Motion.enter(Motion.SHORT)) +
             slideInVertically(Motion.enter(Motion.MEDIUM)) { -it },
         exit = fadeOut(Motion.exit(Motion.FLASH)) +
@@ -1061,6 +1076,7 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
                                         onCollapse = {
                                             if (inSecondaryPage) miniExpandedOnSecondary = false else miniUserCollapsed = true
                                         },
+                                        allowCollapse = settings.miniBallEnabled,
                                         // 点一下：直接回到上次退出时的那一档（半屏或全屏），落点在 DataStore 里
                                         onOpen = {
                                             vm.setPlayerExpanded(settings.playerStop == 2)
@@ -1130,20 +1146,70 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
         }
     }
 
-    // 迷你球：可拖动上下位置，点击展开成迷你条，右下角小按钮直接暂停 / 播放
+    // 迷你球：可自由拖到左 / 右任意位置，松手按位置与甩动方向弹簧吸到最近一侧；点击展开成迷你条
     val ballTravelPx = with(density) { maxHeight.toPx() * 0.32f }
+    val ballScope = rememberCoroutineScope()
+    val ballMarginPx = with(density) { Spacing.md.toPx() }
+    val ballBoxPx = with(density) { RootDim.miniBallContainer.toPx() }
+    val ballMaxX = (with(density) { maxWidth.toPx() } - ballBoxPx - ballMarginPx).coerceAtLeast(ballMarginPx)
+    val ballLeftTarget = ballMarginPx
+    val ballRightTarget = ballMaxX
+    val ballDisplayX = if (miniBallX.isNaN()) {
+        if (miniBallLeft) ballLeftTarget else ballRightTarget
+    } else miniBallX
+
+    LaunchedEffect(maxWidth, miniBallLeft) {
+        if (!miniBallDragging) {
+            val target = if (miniBallLeft) ballLeftTarget else ballRightTarget
+            if (miniBallX.isNaN()) {
+                miniBallX = target
+            } else if (kotlin.math.abs(miniBallX - target) > 0.5f) {
+                val a = Animatable(miniBallX)
+                a.animateTo(target, Motion.settle()) { miniBallX = value }
+            }
+        }
+    }
+    fun expandMiniBar() {
+        if (inSecondaryPage) miniExpandedOnSecondary = true else miniUserCollapsed = false
+    }
+    fun settleMiniBall(velocityX: Float, velocityY: Float) {
+        // 向下拖到底部 / 向下甩：自动展开回迷你条
+        if (miniBallOffsetPx > ballTravelPx * 0.5f || velocityY > 900f) {
+            miniBallOffsetPx = 0f
+            miniBallDragging = false
+            expandMiniBar()
+            return
+        }
+        val screenW = with(density) { maxWidth.toPx() }
+        val goLeft = when {
+            velocityX < -600f -> true
+            velocityX > 600f -> false
+            else -> miniBallX + ballBoxPx / 2f < screenW / 2f
+        }
+        miniBallLeft = goLeft
+        val target = if (goLeft) ballLeftTarget else ballRightTarget
+        ballScope.launch {
+            val a = Animatable(if (miniBallX.isNaN()) ballDisplayX else miniBallX)
+            a.animateTo(target, Motion.settle()) { miniBallX = value }
+            miniBallDragging = false
+        }
+    }
+
     AnimatedVisibility(
         visible = miniBallShown,
         enter = fadeIn(Motion.enter(Motion.SHORT)) +
             androidx.compose.animation.scaleIn(Motion.enter(Motion.MEDIUM), initialScale = 0.35f) +
-            androidx.compose.animation.slideInHorizontally(Motion.enter(Motion.MEDIUM)) { it / 2 },
+            androidx.compose.animation.slideInHorizontally(Motion.enter(Motion.MEDIUM)) {
+                if (miniBallLeft) -it / 2 else it / 2
+            },
         exit = fadeOut(Motion.exit(Motion.SHORT)) +
             androidx.compose.animation.scaleOut(Motion.exit(Motion.SHORT), targetScale = 0.35f) +
-            androidx.compose.animation.slideOutHorizontally(Motion.exit(Motion.SHORT)) { it / 2 },
+            androidx.compose.animation.slideOutHorizontally(Motion.exit(Motion.SHORT)) {
+                if (miniBallLeft) -it / 2 else it / 2
+            },
         modifier = Modifier
-            .align(Alignment.CenterEnd)
-            .padding(end = Spacing.md)
-            .offset { androidx.compose.ui.unit.IntOffset(0, miniBallOffsetPx.roundToInt()) }
+            .align(Alignment.CenterStart)
+            .offset { androidx.compose.ui.unit.IntOffset(ballDisplayX.roundToInt(), miniBallOffsetPx.roundToInt()) }
             .zIndex(3f),
     ) {
         if (hasNowPlaying) {
@@ -1156,13 +1222,15 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
                     vm = vm,
                     cover = if (current != null) coverPath else currentRemote?.coverUrl,
                     title = current?.baseName ?: currentRemote?.title.orEmpty(),
-                    onExpand = {
-                        if (inSecondaryPage) miniExpandedOnSecondary = true else miniUserCollapsed = false
+                    onExpand = { expandMiniBar() },
+                    onDrag = { dx, dy ->
+                        miniBallDragging = true
+                        val baseX = if (miniBallX.isNaN()) ballDisplayX else miniBallX
+                        miniBallX = (baseX + dx).coerceIn(ballLeftTarget, ballRightTarget)
+                        miniBallOffsetPx = (miniBallOffsetPx + dy).coerceIn(-ballTravelPx, ballTravelPx)
                     },
-                    onDragY = { dy ->
-                        val next = (miniBallOffsetPx + dy).coerceIn(-ballTravelPx, ballTravelPx)
-                        miniBallOffsetPx = next
-                    },
+                    onDragEnd = { velocityX, velocityY -> settleMiniBall(velocityX, velocityY) },
+                    onDragCancel = { settleMiniBall(0f, 0f) },
                 )
             }
         }
@@ -1174,6 +1242,10 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
     if (playerOpen) {
         // 播放页也包同一层 Miuix 主题：卡片材质与按压反馈跟其它页一致
         AsmrMiuixTheme {
+    // 共享元素配对 key：迷你条 / 迷你球封面 ⇄ 播放页封面的一致性动画靠它
+    CompositionLocalProvider(
+        LocalNowPlayingTrack provides (current?.path ?: currentRemote?.stableKey ?: ""),
+    ) {
     PlayerScreen(
                 vm = vm,
                 miniBarBounds = miniBarBounds,
@@ -1208,6 +1280,7 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
                     }
                 },
             )
+    }
         }
     }
 
@@ -1727,44 +1800,48 @@ private fun MiniPlayerBall(
     cover: String?,
     title: String,
     onExpand: () -> Unit,
-    onDragY: (Float) -> Unit,
+    onDrag: (Float, Float) -> Unit,
+    onDragEnd: (Float, Float) -> Unit,
+    onDragCancel: () -> Unit,
 ) {
     val ui by vm.player.collectAsStateWithLifecycle()
     val scheme = MaterialTheme.colorScheme
-    val expandThreshold = with(LocalDensity.current) { (Spacing.xxl + Spacing.xl).toPx() }
-    Box(Modifier.size(Spacing.xxl + Spacing.xxl + Spacing.gap10)) {
-        // 主圆球：点击展开成迷你条；上下拖动改变位置；向左滑也能展开
+    val tracker = remember { VelocityTracker() }
+    Box(
+        Modifier
+            .size(RootDim.miniBallContainer)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onExpand,
+            )
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { tracker.resetTracking() },
+                    onDragEnd = {
+                        val v = tracker.calculateVelocity()
+                        onDragEnd(v.x, v.y)
+                    },
+                    onDragCancel = { onDragCancel() },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        onDrag(dragAmount.x, dragAmount.y)
+                    },
+                )
+            }
+            .semantics {
+                contentDescription = "迷你播放器：" + title + "，点击展开，可拖到左右两侧"
+            },
+    ) {
+        // 主球：44dp，封面与迷你条共用连续圆角形状
         Box(
             Modifier
                 .align(Alignment.TopStart)
-                .size(Spacing.xxl + Spacing.xxl)
-                .shadow(Elevation.raised, androidx.compose.foundation.shape.CircleShape)
-                .clip(androidx.compose.foundation.shape.CircleShape)
-                .background(scheme.surface)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onExpand,
-                )
-                .pointerInput(Unit) {
-                    var totalDx = 0f
-                    detectDragGestures(
-                        onDragStart = { totalDx = 0f },
-                        onDragEnd = {
-                            if (totalDx < -expandThreshold) onExpand()
-                            totalDx = 0f
-                        },
-                        onDragCancel = { totalDx = 0f },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            totalDx += dragAmount.x
-                            onDragY(dragAmount.y)
-                        },
-                    )
-                }
-                .semantics {
-                    contentDescription = "迷你播放器：" + title + "，点击展开"
-                },
+                .size(RootDim.miniBall)
+                .shadow(Elevation.raised, NowPlayingCoverShape)
+                .clip(NowPlayingCoverShape)
+                .background(scheme.surface),
             contentAlignment = Alignment.Center,
         ) {
             if (cover != null) {
@@ -1778,15 +1855,16 @@ private fun MiniPlayerBall(
                 Icon(
                     Icons.Default.LibraryMusic,
                     null,
+                    Modifier.size(IconSize.sm),
                     tint = scheme.primary,
                 )
             }
         }
-        // 右下角播放 / 暂停小按钮：视觉 40dp，点击区 48dp
+        // 右下角播放 / 暂停：视觉 26dp，点击区 48dp
         Box(
             Modifier
                 .align(Alignment.BottomEnd)
-                .size(TouchTarget.min)
+                .size(RootDim.miniBallBadgeTouch)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -1799,7 +1877,8 @@ private fun MiniPlayerBall(
         ) {
             Box(
                 Modifier
-                    .size(ControlSize.bar)
+                    .size(RootDim.miniBallBadge)
+                    .shadow(Elevation.raised, androidx.compose.foundation.shape.CircleShape)
                     .clip(androidx.compose.foundation.shape.CircleShape)
                     .background(scheme.primary),
                 contentAlignment = Alignment.Center,
@@ -1829,6 +1908,7 @@ private fun MiniPlayerCard(
     onOpen: () -> Unit,
     onLift: () -> Unit,
     onCollapse: () -> Unit = {},
+    allowCollapse: Boolean = true,
     onLiftStart: () -> Unit = {},
     onLiftDrag: (Float) -> Unit = {},
     onLiftEnd: () -> Unit = {},
@@ -1847,6 +1927,7 @@ private fun MiniPlayerCard(
         onOpen = onOpen,
         onLift = onLift,
         onCollapse = onCollapse,
+        allowCollapse = allowCollapse,
         onLiftStart = onLiftStart,
         onLiftDrag = onLiftDrag,
         onLiftEnd = onLiftEnd,
@@ -1865,6 +1946,7 @@ private fun MiniPlayer(
     onOpen: () -> Unit,
     onLift: () -> Unit,
     onCollapse: () -> Unit = {},
+    allowCollapse: Boolean = true,
     onLiftStart: () -> Unit = {},
     onLiftDrag: (Float) -> Unit = {},
     onLiftEnd: () -> Unit = {},
@@ -1939,8 +2021,8 @@ private fun MiniPlayer(
                             if (dy > -liftPx * 3f) liftCancelNow() else liftEndNow()
                         } else if (dy < -liftPx) {
                             liftOpenNow()
-                        } else if (dy > liftPx * 0.7f) {
-                            // 向下拖 = 收起为迷你球
+                        } else if (allowCollapse && dy > liftPx * 0.7f) {
+                            // 向下拖 = 收起为迷你球（关闭迷你球开关时禁用）
                             collapseNow()
                         }
                     },
@@ -1972,7 +2054,7 @@ private fun MiniPlayer(
                 Box(
                     Modifier
                         .size(RootDim.box36)
-                        .clip(asmrShape(Radius.xs))
+                        .clip(NowPlayingCoverShape)
                         // 飞行窗口里底板要「让开」：封面已经离场，留着就是一块空的灰方块
                         // （起点、落点两端都要藏，否则"飞"这件事只剩一块灰底在原地）。
                         // 但不能瞬时置透明 —— 起飞那一刻灰方块「啪」地消失，和封面开始移动
@@ -2029,15 +2111,17 @@ private fun MiniPlayer(
                         )
                     }
                 }
-                IconButton(
-                    onClick = collapseNow,
-                    modifier = Modifier.size(ControlSize.bar),
-                ) {
-                    Icon(
-                        Icons.Default.KeyboardArrowRight,
-                        "收起为迷你球",
-                        tint = scheme.onSurfaceVariant,
-                    )
+                if (allowCollapse) {
+                    IconButton(
+                        onClick = collapseNow,
+                        modifier = Modifier.size(ControlSize.bar),
+                    ) {
+                        Icon(
+                            Icons.Default.KeyboardArrowRight,
+                            "收起为迷你球",
+                            tint = scheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
             // 进度：贴着胶囊底边的 2dp 细线，比独立进度条省一行高度

@@ -151,6 +151,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -175,6 +176,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -265,6 +267,10 @@ internal object PlayerDim {
     val box132 = 132.dp
     val box220 = 220.dp
     val box340 = 340.dp
+    /** 大封面页给台本预览（3~4 行小字）预留的高度。 */
+    val bigScriptReserve = 156.dp
+    /** 大封面页标题 + 编号预留高度（防止封面顶到状态栏/被遮挡）。 */
+    val bigTitleReserve = 88.dp
     val box600 = 600.dp
     // 圆角一律走 `Radius.*`：原先这里有三个自有档位（corner14 / corner24 / corner28），
     // 28dp 还只用来画卡片的裁剪路径，和卡片表面自己的 24 对不上，玻璃层会在圆角处露出 4dp。
@@ -292,6 +298,10 @@ internal object PlayerDim {
      */
     val sheetControlsMin = 132.dp
     val gap28 = 28.dp
+    /** 隐藏态离屏测量层：把折叠卡移到屏幕外量一次尺寸，不参与可见布局。 */
+    val measureParkOffset = 3000.dp
+    /** 台本全文页顶栏下滑缩回预览卡的行程。 */
+    val scriptMorphTravel = 520.dp
     val height30 = 30.dp
     val icon27 = 27.dp
     val pad40 = 40.dp
@@ -361,7 +371,7 @@ internal fun Modifier.sheetBottomInset(padPx: () -> Int): Modifier = layout { me
 internal fun SheetGrip(
     onExpand: () -> Unit,
     dragState: androidx.compose.foundation.gestures.DraggableState,
-    onDragStopped: () -> Unit,
+    onDragStopped: (Float) -> Unit,
 ) {
     Box(
         Modifier
@@ -369,7 +379,7 @@ internal fun SheetGrip(
             .draggable(
                 state = dragState,
                 orientation = Orientation.Vertical,
-                onDragStopped = { onDragStopped() },
+                onDragStopped = { onDragStopped(it) },
             )
             .clickable(onClick = onExpand)
             .padding(top = Spacing.sm, bottom = Spacing.xxs),
@@ -631,8 +641,12 @@ fun PlayerScreen(
     var moreAdvancedExpanded by remember { mutableStateOf(false) }
     // 全屏看封面：双击曲目卡封面、或「更多 → 全屏看封面」都进这个状态
     var coverViewer by remember { mutableStateOf(false) }
+    // 作品详细（旧弹层：DLsite 元信息 + 当前音频文件信息）
+    var showWorkInfo by remember { mutableStateOf(false) }
     // WP-9 播放页 v2：台本全文 / 作品详情整页 / 睡眠定时弹层
     var scriptFullV2 by remember { mutableStateOf(false) }
+    // 大封面页台本预览卡的落点（窗口坐标）：台本全文页从这格连续放大/缩回
+    var scriptCardRect by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     // 新布局（界面风格=大封面）下仍需要回到旧卡片的功能（台本校准等）
     var legacyExpanded by remember { mutableStateOf(false) }
     var workDetailV2 by remember { mutableStateOf(false) }
@@ -894,7 +908,8 @@ fun PlayerScreen(
 
         // 竖屏三档布局：紧凑(72dp) / 大封面(132dp，带台词卡) / 全页大图(无台词卡)。
         // 「全页大图」只在竖屏有意义：宽屏双栏本来就放得下，按大封面处理。
-        val layout = if (wide && settings.playerLayout == "big") "new" else settings.playerLayout
+        // 展开后用统一的大封面页（原全页大图档）；折叠半屏保留紧凑/大封面两种小卡片外观
+        val layout = if (expanded) "big" else if (settings.playerLayout == "big") "new" else settings.playerLayout
 
         // 阅读模式的前提：竖屏、非全页大图、台本**有内容可读**。
         //
@@ -920,7 +935,7 @@ fun PlayerScreen(
             showPlaylist = false
         }
         androidx.activity.compose.BackHandler(enabled = !wide && layout == "big") {
-            vm.setPlayerLayout("new")
+            vm.setPlayerExpanded(false)
         }
         androidx.activity.compose.BackHandler(enabled = reading) { readMode = false }
 
@@ -970,9 +985,11 @@ fun PlayerScreen(
                     add(
                         MoreItem(
                             Icons.Default.Image,
-                            if (showImages) "切回台本" else "查看图片",
-                            selected = showImages,
-                            onClick = { showImages = !showImages; showPlaylist = false },
+                            "查看图片",
+                            onClick = {
+                                showPlaylist = false
+                                viewerIndex = 0
+                            },
                         ),
                     )
                 }
@@ -999,13 +1016,12 @@ fun PlayerScreen(
                 if (!isRemote) {
                     add(MoreItem(Icons.Default.Save, "写入标签", dismissOnClick = false, onClick = { confirmEmbed = true }))
                 }
-                // 其它档位台本卡头本身就有全屏入口；「大封面」档没有那条头，留在这里兜底
-                if (!wide && readableScript && layout == "big") {
+                if (!wide && readableScript) {
                     add(
                         MoreItem(Icons.Default.MenuBook, "台本全屏阅读", onClick = {
                             showPlaylist = false
                             showImages = false
-                            readMode = true
+                            scriptFullV2 = true
                         }),
                     )
                 }
@@ -1014,13 +1030,11 @@ fun PlayerScreen(
                         MoreItem(
                             Icons.Default.Image,
                             "图文并行阅读",
-                            selected = readMode && settings.scriptImageParallel,
                             onClick = {
                                 showPlaylist = false
                                 showImages = false
-                                if (layout == "big") vm.setPlayerLayout("new")
                                 vm.setScriptImageParallel(true)
-                                readMode = true
+                                scriptFullV2 = true
                             },
                         ),
                     )
@@ -1035,7 +1049,7 @@ fun PlayerScreen(
                     )
                 }
                 // 查看图片已挪到「常用」区（图片是高频查看项，不该埋在折叠的高级里）
-                add(MoreItem(Icons.Default.Info, "作品详细", dismissOnClick = false, onClick = { workDetailV2 = true }))
+                add(MoreItem(Icons.Default.Info, "作品详细", dismissOnClick = false, onClick = { showWorkInfo = true }))
                 if (!isRemote) {
                     add(MoreItem(Icons.Default.Warning, "资源诊断", dismissOnClick = false, onClick = { showDiagnostics = true }))
                 }
@@ -1119,9 +1133,8 @@ fun PlayerScreen(
             }
         }
 
-        val header: @Composable (Boolean) -> Unit = { bigCover ->
-            // 远端曲目没有本地作品目录：收藏与「回作品详情」不再给可点入口（书签已支持云端曲目）
-            val cardFavoriteAction: (() -> Unit)? = if (isRemote) {
+        // 远端曲目没有本地作品目录：收藏与「回作品详情」不再给可点入口（书签已支持云端曲目）
+        val cardFavoriteAction: (() -> Unit)? = if (isRemote) {
                 null
             } else {
                 { workProject?.let { vm.setFavorite(it, !favorite) } }
@@ -1151,6 +1164,32 @@ fun PlayerScreen(
                     }
                 }
             }
+        val calibrationStrip: (@Composable () -> Unit) = if (isRemote) {
+            {
+                RemoteSubtitleStrip(
+                    ui = remoteSubtitle,
+                    loading = script.loading,
+                    error = script.error,
+                )
+            }
+        } else {
+            {
+                ScriptCalibrationStrip(
+                    ui = script,
+                    vm = vm,
+                    expanded = showCalibration,
+                    onToggle = {
+                        val next = !showCalibration
+                        showCalibration = next
+                        if (!next) legacyExpanded = false
+                    },
+                    onOpenBatch = { batchCalibration = true },
+                    onPickScript = { showScriptPicker = true },
+                    onCopyOffset = { copyOffsetDialog = true },
+                )
+            }
+        }
+        val header: @Composable (Boolean) -> Unit = { bigCover ->
             TrackCard(
                 bigCover = bigCover,
                 onCoverBounds = { cardCoverRect = it },
@@ -1181,31 +1220,7 @@ fun PlayerScreen(
                 onMore = { moreSheet = true },
                 onOpenDetail = cardOpenDetail,
                 // 本地台本显示匹配/校准信息；远端字幕只展示在线加载状态，不提供本地台本/校准入口
-                calibration = if (isRemote) {
-                    {
-                        RemoteSubtitleStrip(
-                            ui = remoteSubtitle,
-                            loading = script.loading,
-                            error = script.error,
-                        )
-                    }
-                } else {
-                    {
-                        ScriptCalibrationStrip(
-                            ui = script,
-                            vm = vm,
-                            expanded = showCalibration,
-                            onToggle = {
-                                val next = !showCalibration
-                                showCalibration = next
-                                if (!next) legacyExpanded = false
-                            },
-                            onOpenBatch = { batchCalibration = true },
-                            onPickScript = { showScriptPicker = true },
-                            onCopyOffset = { copyOffsetDialog = true },
-                        )
-                    }
-                },
+                calibration = calibrationStrip,
             )
         }
 
@@ -1289,6 +1304,17 @@ fun PlayerScreen(
             AbLoopSheet(vm = vm, abState = abState, onDismiss = { abSheet = false })
         }
 
+        // 作品详细：DLsite 抓到的元信息 + 这条音频自己的实情（文件/体积/时长/台本）
+        if (showWorkInfo) {
+            WorkInfoSheet(
+                dlsite = workProject?.path?.let { vm.dlsiteOf(it) },
+                project = workProject,
+                track = current,
+                remote = if (isRemote) remoteTrack else null,
+                remoteSubtitleState = if (isRemote) remoteSubtitle else null,
+                onDismiss = { showWorkInfo = false },
+            )
+        }
         // 音效：与设置页那份共用 AudioFxControls，改完立刻作用于输出
         if (showAudioFx) {
             AudioFxSheet(
@@ -1513,7 +1539,12 @@ fun PlayerScreen(
                     icon = Icons.Default.MenuBook,
                     label = "查看台本",
                     active = !showPlaylist && !showImages,
-                    onClick = { showPlaylist = false; showImages = false },
+                    onClick = {
+                        showPlaylist = false
+                        showImages = false
+                        vm.setPlayerExpanded(true)
+                        scriptFullV2 = true
+                    },
                     modifier = Modifier.weight(1f),
                 )
                 QuickAction(
@@ -1647,15 +1678,14 @@ fun PlayerScreen(
         // 顶栏收口原先只写在 else（竖屏）分支里，于是横屏进播放页后 chromeHidden 一直是
         // false：「曲库」顶栏留在最上面，压着左栏的曲目卡，看着像两个页面叠着。
         // 现在提到分支之前 —— 横屏固定收（播放页自带左上角那颗 ⌄），竖屏仍按档位收。
-        val isBig = layout == "big"
-        val canCollapse = !isBig && !reading && !showPlaylist && !showImages
+        val canCollapse = !expanded && !reading && !showImages
         val open = expanded || !canCollapse
         // 竖屏展开态在「界面风格=大封面」时使用 v2 主界面；紧凑 / 全页大图继续走旧卡片。
         // 校准等旧卡片功能临时置 legacyExpanded=true；台本全文 / 作品详情是 v2 的整页舞台。
-        val showMainV2 = !wide && expanded && layout == "new" && !reading &&
-            !showPlaylist && !showImages && !scriptFullV2 && !workDetailV2 && !legacyExpanded
-        val showV2Stage = showMainV2 || scriptFullV2 || workDetailV2
-        val v2FullStage = !wide && showV2Stage
+        // 展开态统一走原来的大封面卡片分支；V2 页面停用，只保留全屏台本页
+        val showMainV2 = false
+        val showV2Stage = false
+        val v2FullStage = !wide && scriptFullV2
         androidx.compose.runtime.LaunchedEffect(expanded) {
             if (!expanded) legacyExpanded = false
         }
@@ -1828,6 +1858,9 @@ fun PlayerScreen(
             var gripPx by remember { mutableIntStateOf(0) }
             var topBlockPx by remember { mutableIntStateOf(0) }
             var controlsPx by remember { mutableIntStateOf(0) }
+            var quickActionsPx by remember { mutableIntStateOf(0) }
+            var heroCollapsedPx by remember { mutableIntStateOf(0) }
+            var heroExpandedPx by remember { mutableIntStateOf(0) }
 
             /**
              * 唯一的动画量：0 = 折叠，1 = 展开。
@@ -1984,6 +2017,17 @@ fun PlayerScreen(
 
             /** 固定块高度之和（当前档位下实测）。 */
             val fixedOf: () -> Int = { gripPx + topBlockPx + controlsPx }
+            // 大封面页封面的边长：宽度与可用高度取小（原来由 weight 布局里的 BoxWithConstraints 算，
+            // 现在整块内容由 progress 连续驱动，这里直接按屏幕高度算）
+            val pageWpx = with(density) { pageW.toPx() }
+            val heroArtSize = with(density) {
+                val availH = (
+                    pageHpx - topReservePx - padOf().toFloat() - quickActionsPx - controlsPx
+                    ).coerceAtLeast(0f)
+                val byH = availH - (PlayerDim.bigTitleReserve + PlayerDim.bigScriptReserve + Spacing.sm * 2).toPx()
+                val byW = pageWpx - (Spacing.lg * 2 + PlayerDim.box48).toPx()
+                minOf(byH, byW).coerceAtLeast(PlayerDim.box132.toPx()).toDp()
+            }
 
             val scheme = MaterialTheme.colorScheme
             // 播放页自己的磨砂源：只有「全屏封面」这一层被采集。
@@ -2017,49 +2061,65 @@ fun PlayerScreen(
                 },
             )
             val cardPath = remember { androidx.compose.ui.graphics.Path() }
+            /**
+             * 半屏 ↔ 大封面页的拖拽行程：卡片顶边从折叠高度长到全页要往上走多少像素。
+             * 手指上滑 dy 像素，progress 就 +dy/travel —— 卡片顶边严格跟手，松手再补间。
+             */
+            val expandTravelPx: () -> Float = {
+                val collapsedCardH = gripPx + heroCollapsedPx + quickActionsPx + controlsPx
+                (pageHpx - topReservePx - padOf() - collapsedCardH).coerceAtLeast(pageHpx * 0.25f)
+            }
             val dragState = rememberDraggableState { delta ->
-                // 一个连续的手势轴：全屏 → 半屏 → 收起回主页。
-                //
-                // 以前只有「展开/折叠」两档：折到底之后再往下拖是**没有任何反应**的，
-                // 用户读成「下滑失灵」。现在折叠到底继续往下，开始把整页往屏幕外推，
-                // 松手过线就交给 onExit（AppRoot 那边同一时刻把 tab 置 0）。
-                if (dismissed.value > 0f || (progress.value <= 0f && delta > 0f)) {
-                    sheetScope.launch {
-                        dismissed.snapTo((dismissed.value + delta / pageHpx).coerceIn(0f, 1f))
-                    }
-                } else {
-                    val travel = (pageHpx - topReservePx - fixedOf() - padOf()).coerceAtLeast(1f)
-                    sheetScope.launch {
-                        progress.snapTo((progress.value - delta / travel).coerceIn(0f, 1f))
+                if (!wide && !reading) {
+                    val cur = progress.value
+                    if (delta < 0f) {
+                        // 上滑：驱动展开进度（跟手放大），到顶为止
+                        if (!expanded && cur < 1f) {
+                            val next = (cur - delta / expandTravelPx()).coerceIn(0f, 1f)
+                            sheetScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                                progress.snapTo(next)
+                            }
+                        }
+                    } else if (delta > 0f) {
+                        if (cur > 0f) {
+                            // 大封面/展开中下滑：驱动收起进度（跟手缩小）
+                            val next = (cur - delta / expandTravelPx()).coerceIn(0f, 1f)
+                            sheetScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                                progress.snapTo(next)
+                            }
+                        } else if (!expanded) {
+                            // 折叠态继续下滑：整页往下退出（原有逻辑）
+                            sheetScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                                dismissed.snapTo((dismissed.value + delta / pageHpx).coerceIn(0f, 1f))
+                            }
+                        }
                     }
                 }
             }
-            // 松手后归位：过 1/3 就展开，否则回折叠。
-            //
-            // 动画**总是**由这里收尾，不靠 `LaunchedEffect(open)` 兜底：拖一点点就松手时
-            // `setPlayerExpanded(false)` 是个 no-op（状态没变），LaunchedEffect 不会重跑，
-            // 卡片会僵在手指松开的位置上 —— 这是「松手不回弹」的典型写法错误。
-            val settle: () -> Unit = {
-                if (dismissed.value > 0f) {
-                    // 半屏（或从全屏一路拖到底）继续下滑：过两成屏高就真的收下去
+            val settle: (Float) -> Unit = { velocity ->
+                if (expanded) {
+                    // 大封面页松手：收起过线（或甩得够快）→ 动画收成半屏；否则弹回大封面
+                    if (progress.value < 0.72f || velocity > 900f) {
+                        vm.setPlayerExpanded(false)
+                    } else if (progress.value < 1f) {
+                        sheetScope.launch { progress.animateTo(1f, Motion.settle()) }
+                    }
+                } else if (progress.value > 0f) {
+                    // 半屏上滑松手：过线（或上甩够快）→ 动画长成大封面；否则弹回折叠卡片
+                    if (progress.value > 0.28f || velocity < -900f) {
+                        vm.setPlayerExpanded(true)
+                    } else {
+                        sheetScope.launch { progress.animateTo(0f, Motion.settle()) }
+                    }
+                } else if (dismissed.value > 0f) {
+                    // 半屏继续下滑：过两成屏高就收下去
                     if (dismissed.value > 0.22f) {
                         sheetScope.launch {
                             dismissed.animateTo(1f, Motion.settle())
                             onExit()
                         }
                     } else {
-                        sheetScope.launch {
-                            dismissed.animateTo(0f, Motion.settle())
-                        }
-                    }
-                } else {
-                    val toOpen = progress.value > 0.32f
-                    vm.setPlayerExpanded(toOpen)
-                    sheetScope.launch {
-                        progress.animateTo(
-                            if (toOpen) 1f else 0f,
-                            Motion.settle(),
-                        )
+                        sheetScope.launch { dismissed.animateTo(0f, Motion.settle()) }
                     }
                 }
             }
@@ -2137,21 +2197,18 @@ fun PlayerScreen(
                             // 这里的坐标空间是**整页**（内容还压着 pad 那一格），
                             // 所以上沿与高度上限都要减掉 pad。
                             val p = progressOf()
-                            val fixed = fixedOf()
                             val pad = padOf()
-                            // 阅读模式不再减任何「固定块」：头部/走带正在退场时 onSizeChanged
-                            // 会残留上一帧的高度，照旧算就会在卡片上方留一条空带。
-                            val avail = if (reading) {
-                                (pageHpx - pad).coerceAtLeast(0f)
+                            // 卡片高度 = 折叠高度 ⇄ 展开高度按进度连续插值：拖拽时卡片顶边跟手
+                            // 起落，不再依赖「固定块 + 剩余空间 * p」那种滞后于内容的二次曲线
+                            // （滞后会把正在放大的封面顶边裁掉半截）。
+                            val padF = pad.toFloat()
+                            val collapsedCardH = (gripPx + heroCollapsedPx + quickActionsPx + controlsPx).toFloat()
+                            val expandedCardH = (pageHpx - topReservePx - padF).coerceAtLeast(collapsedCardH)
+                            val cardH0 = (if (reading) {
+                                (pageHpx - padF).coerceAtLeast(0f) * p
                             } else {
-                                (pageHpx - topReservePx - pad - fixed).coerceAtLeast(0f)
-                            }
-                            // cardH 只算「内容」高度：pad 是底部的让位，已经由 top 那一行
-                            // 减掉了（top = size.height - pad - cardH）。这里再加一次 pad，
-                            // 展开态卡片上沿会变成 topReservePx - pad，整张卡（含大封面顶部）
-                            // 就被顶到悬浮顶栏后面去 —— 即「大封面顶部被遮挡」。
-                            val cardH0 = (if (reading) avail * p else fixed + avail * p)
-                                .coerceAtMost((size.height - pad).coerceAtLeast(0f))
+                                androidx.compose.ui.util.lerp(collapsedCardH, expandedCardH, p)
+                            }).coerceAtMost((size.height - padF).coerceAtLeast(0f))
                             // 进场变形：0 时这一条正好是迷你条那一格（同一个底边、同一段高度），
                             // 于是「条 → 卡片」是同一个矩形在长，而不是一个消失、一个滑进来。
                             // 阅读模式不需要「迷你条 → 卡片」的进场变形；沿用它会把卡片
@@ -2349,173 +2406,104 @@ fun PlayerScreen(
                             onDragStopped = settle,
                         )
                     }
-                    // 档位之间不再是 Crossfade（两套完整布局同时半透明叠在一起，
-                    // 抓帧就是「台本、四格、走带各画两遍」的鬼影，用户读成「割裂」）。
-                    //
-                    // 换成 AnimatedContent + **每一档各自一个共享元素作用域**：
-                    // 两档的封面用的是同一个 key，但注册在不同的 AnimatedVisibilityScope 里，
-                    // 于是切换档位时封面走的是 sharedBounds 的 boundsTransform ——
-                    // 位置和尺寸一起平滑插值（72dp ⇄ 132dp ⇄ 整页大图），不是「啪」地换大小。
-                    // 其它元素（标题、四格、走带）只做一次短淡入，交接缝窄到不形成鬼影。
-                    androidx.compose.animation.AnimatedContent(
-                        targetState = isBig,
-                        transitionSpec = {
-                            (androidx.compose.animation.fadeIn(Motion.enter(Motion.FLASH)) +
-                                androidx.compose.animation.scaleIn(
-                                    animationSpec = Motion.enter(Motion.FLASH),
-                                    initialScale = 0.97f,
-                                )) togetherWith androidx.compose.animation.fadeOut(Motion.exit(Motion.FLASH))
-                        },
-                        label = "playerLayout",
-                    ) { big ->
-                    // 这一档自己的 AnimatedVisibilityScope：封面共享元素靠它判断「在场」
-                    CompositionLocalProvider(
-                        com.kiite.player.ui.theme.LocalSharedElementScope provides this,
+                    // 半屏卡片 ⇄ 大封面页是同一张页面在长大/缩小（全部由 progress 连续驱动，
+                    // 拖拽直接改它）。不再按档位切换两套布局 —— 之前 AnimatedContent 切档会先
+                    // 闪一下旧内容，然后突然弹出大封面页，拖动/松手都不连贯。
+                    // 恒显示的 AnimatedVisibility 只为给共享元素（迷你条封面 → 卡片封面）一个作用域。
+                    val sharedScopeState = remember { androidx.compose.animation.core.MutableTransitionState(true) }
+                    androidx.compose.animation.AnimatedVisibility(
+                        visibleState = sharedScopeState,
+                        enter = androidx.compose.animation.EnterTransition.None,
+                        exit = androidx.compose.animation.ExitTransition.None,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                if (big) {
-                    // 全页大图：封面居中放大，台词卡整个让位。点封面或侧滑返回回到大封面档
-                    // 尺寸先算好再进 Column：进列作用域后 maxWidth/maxHeight 需要显式接收者
-                    val artTarget = minOf(pageW - PlayerDim.box48, pageH - PlayerDim.box340)
-                        .coerceAtLeast(PlayerDim.box220)
-                    Column(Modifier.fillMaxSize()) {
-                        if (showPlaylist || showImages) {
-                            // 大图档里四格仍然在场，但面板以前没有落点 —— 点「播放列表」只改了
-                            // 状态，屏幕上还是那张大图，看着像按钮坏了。
-                            // 现在面板直接占掉大图的位置：四格与走带原地不动，点「查看台本」
-                            // 或侧滑返回就回到大图，不用先退回其他档位。
-                            Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = Spacing.xs)) {
-                                contentCard()
-                            }
-                        } else {
-                            val artSize by androidx.compose.animation.core.animateDpAsState(
-                                targetValue = artTarget,
-                                animationSpec = Motion.standard(Motion.MEDIUM),
-                                label = "art",
-                            )
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .padding(horizontal = Spacing.xl, vertical = Spacing.sm),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    // 点大图继续循环回紧凑档（侧滑返回则是退回大封面档）
-                                    Box(Modifier.clickable { vm.setPlayerLayout("classic") }) {
-                                        // 全页大图档的封面也是「正在播放封面」的共享元素，
-                                        // 并且和另外两档用的是**同一个 key**。两档各在自己的
-                                        // AnimatedVisibilityScope 里注册，配对成立后封面在
-                                        // 切档时走 boundsTransform：位置与尺寸一起插值，
-                                        // 不再是「整页大图」直接跳成 72dp 的小方块。
-                                        CoverBox(
-                                            cover,
-                                            artSize,
-                                            Radius.xxl,
-                                            playing = ui.isPlaying,
-                                            shared = true,
-                                        )
-                                    }
-                                    Spacer(Modifier.height(Spacing.gap14))
-                                    Text(
-                                        current.baseName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        workCode,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                        arrivingQuickActions()
-                        arrivingControls()
-                    }
-                } else {
-                    // 阅读模式不再整页换一套界面：头部、四格、走带在原地收起，
-                    // 台本卡因为 weight(1f) 拿到腾出来的高度，一帧帧长大。
-                    // 这样卡片是同一个实例，ScriptPanel 不重挂，滚动位置和当前句都在。
-                    // 不 fillMaxSize：这一列的高度要被外层 Arrangement.Bottom 当成「内容高度」，
-                    // 填满整页的话折叠态就会露出整页的下半截。
-                    Column(Modifier.fillMaxWidth()) {
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = !reading && !showPlaylist,
-                            enter = collapseEnter(),
-                            exit = collapseExit(),
-                            modifier = Modifier.onSizeChanged { topBlockPx = it.height },
+                        CompositionLocalProvider(
+                            com.kiite.player.ui.theme.LocalSharedElementScope provides this,
                         ) {
-                            Column {
-                                // 拖动只挂在头部：台本卡里有可滚的列表，整页 draggable 会把
-                                // 上下滑动手势抢走（列表再也滚不动）。
+                            Column(Modifier.fillMaxWidth()) {
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = !reading,
+                                    enter = collapseEnter(),
+                                    exit = collapseExit(),
+                                    modifier = Modifier.onSizeChanged { topBlockPx = it.height },
+                                ) {
+                                    Column {
+                                        PlayerHeroMorph(
+                                            progressOf = progressOf,
+                                            expanded = expanded,
+                                            cover = cover,
+                                            track = current,
+                                            workCode = workCode,
+                                            favorite = favorite,
+                                            playing = ui.isPlaying,
+                                            isVideo = vm.currentIsVideo(),
+                                            videoPlayer = vm.playerForView,
+                                            onToggleFavorite = cardFavoriteAction,
+                                            onOpenDetail = cardOpenDetail,
+                                            onMore = { moreSheet = true },
+                                            onVideoFullscreen = { vm.setVideoFullscreen(true) },
+                                            onExpandTap = { vm.setPlayerExpanded(true) },
+                                            onCoverBounds = { cardCoverRect = it },
+                                            coverRect = cardCoverRect,
+                                            calibration = calibrationStrip,
+                                            script = script,
+                                            positionMs = ui.positionMs,
+                                            accent = coverTint ?: MaterialTheme.colorScheme.primary,
+                                            allowPick = !isRemote,
+                                            onOpenScript = { scriptFullV2 = true },
+                                            onPickScript = { showScriptPicker = true },
+                                            onScriptCardBounds = { scriptCardRect = it },
+                                            artSize = heroArtSize,
+                                            onCollapsedHeight = { heroCollapsedPx = it },
+                                            onExpandedHeight = { heroExpandedPx = it },
+                                            modifier = Modifier.draggable(
+                                                state = dragState,
+                                                orientation = Orientation.Vertical,
+                                                enabled = !reading,
+                                                onDragStopped = { velocity -> settle(velocity) },
+                                            ),
+                                        )
+                                        Box(Modifier.onSizeChanged { quickActionsPx = it.height }) {
+                                            arrivingQuickActions()
+                                        }
+                                    }
+                                }
+                                // 台本 / 播放列表 / 图片的旧卡片面板仅在阅读模式下使用；
+                                // 大封面页不再展开旧台本面板（台本预览与全文页各有归属）。
                                 Box(
                                     Modifier
-                                        .draggable(
-                                            state = dragState,
-                                            orientation = Orientation.Vertical,
-                                            enabled = canCollapse,
-                                            onDragStopped = { settle() },
-                                        ),
+                                        .sheetHeight(
+                                            reservePx = {
+                                                if (reading) 0 else with(density) { PlayerDim.sheetControlsMin.toPx() }.toInt()
+                                            },
+                                        ) {
+                                            if (reading) {
+                                                ((pageHpx - padOf()).coerceAtLeast(0f) * progressOf()).roundToInt()
+                                            } else {
+                                                0
+                                            }
+                                        }
+                                        .fillMaxWidth()
+                                        .clipToBounds(),
                                 ) {
-                                    // 折叠时用紧凑封面：后排那张大缩略图和全屏背景是同一张图，
-                                    // 叠着看像重复画了两遍
-                                    header(open && layout != "classic")
+                                    contentCard()
                                 }
-                                arrivingQuickActions()
-                            }
-                        }
-                        // 台本 / 播放列表 / 图片：高度 = 卡片高度 - 固定那几块。
-                        // 折叠时是 0，展开时吃满剩下的空间；高度写在 layout 相位里，
-                        // 拖动时逐帧变的只有这一块，头部与走带不重排。
-                        Box(
-                            Modifier
-                                .sheetHeight(
-                                    // 阅读模式里走带整块退场，别再为它预留 132dp —— 那一段
-                                    // 正是卡片里台本上方那条空白。
-                                    reservePx = {
-                                        if (reading) 0 else with(density) { PlayerDim.sheetControlsMin.toPx() }.toInt()
-                                    },
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = !reading,
+                                    enter = collapseEnter(),
+                                    exit = collapseExit(),
                                 ) {
-                                    val avail = if (reading) {
-                                        (pageHpx - padOf()).coerceAtLeast(0f)
-                                    } else {
-                                        (pageHpx - topReservePx - padOf() - fixedOf()).coerceAtLeast(0f)
+                                    Box(
+                                        Modifier
+                                            .heightIn(min = PlayerDim.sheetControlsMin)
+                                            .onSizeChanged { controlsPx = it.height },
+                                    ) {
+                                        arrivingControls()
                                     }
-                                    (avail * progressOf()).roundToInt()
                                 }
-                                .fillMaxWidth()
-                                .clipToBounds(),
-                        ) {
-                            contentCard()
-                        }
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = !reading,
-                            enter = collapseEnter(),
-                            exit = collapseExit(),
-                        ) {
-                            // heightIn(min=)：破一个测量死锁。
-                            //
-                            // 台本卡的高度 = 剩余空间，它排在走带前面；一旦「固定块总和」暂时偏小
-                            // （切页回来第一帧，孩子刚挂上还没量到），台本就会把空间吃光，走带被量成
-                            // 0 高度 —— 而它的高度正是那个总和的一部分，于是自己把自己锁死在 0 上，
-                            // 走带整排消失。给一个下限，第一帧就能拿到真实高度，下一帧自动收敛。
-                            Box(
-                                Modifier
-                                    .heightIn(min = PlayerDim.sheetControlsMin)
-                                    .onSizeChanged { controlsPx = it.height },
-                            ) {
-                                arrivingControls()
                             }
                         }
                     }
-                }
-            }
-            }   // CompositionLocalProvider（本档的共享元素作用域）
             }   // Column（卡片内容）
             }   // Box（卡片本体：裁剪 + 玻璃 + 底色）
             }   // Box（封面 + 卡片）
@@ -2524,7 +2512,14 @@ fun PlayerScreen(
         // ── WP-9 原型 v2 ────────────────────────────────────────────────
         // 竖屏展开态的三屏：播放主界面（整页覆盖）、台本全文、作品详情。
         // 折叠半屏 / 阅读模式 / 播放列表 / 图片 / 横屏双栏继续走原有路径，保证既有能力不丢。
-        if (showMainV2) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showMainV2,
+            enter = androidx.compose.animation.fadeIn(Motion.enter(Motion.SHORT)) +
+                androidx.compose.animation.slideInVertically(Motion.settle()) { it / 8 },
+            exit = androidx.compose.animation.fadeOut(Motion.exit(Motion.MEDIUM)) +
+                androidx.compose.animation.slideOutVertically(Motion.exit(Motion.MEDIUM)) { it / 8 },
+            modifier = Modifier.fillMaxSize(),
+        ) {
             val dlsiteMeta = remember(workProject?.path) { workProject?.path?.let { vm.dlsiteOf(it) } }
             val contextLabel = listOfNotNull(
                 (workProject?.name ?: current.folderName).takeIf { it.isNotBlank() },
@@ -2572,50 +2567,150 @@ fun PlayerScreen(
                     onOpenScript = { scriptFullV2 = true },
                     onPickScript = { showScriptPicker = true },
                     onOpenWorkDetail = { workDetailV2 = true },
-                    onToggleLayout = { vm.setPlayerLayout("big") },
                     onCollapse = { vm.setPlayerExpanded(false) },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
         }
-        if (scriptFullV2) {
+        // ── 台本全文：从大封面页的台本预览卡位置连续放大（同一张卡片在长大），
+        // 关闭 / 顶栏下滑时缩回预览卡。不再用「滑入 + 淡入」。
+        var scriptOverlayShown by remember { mutableStateOf(false) }
+        val scriptMorph = remember { Animatable(0f) }
+        val scriptScope = rememberCoroutineScope()
+        LaunchedEffect(scriptFullV2) {
+            if (scriptFullV2) {
+                scriptOverlayShown = true
+                scriptMorph.animateTo(1f, Motion.settle())
+            } else if (scriptOverlayShown) {
+                scriptMorph.animateTo(0f, Motion.settle())
+                scriptOverlayShown = false
+            }
+        }
+        if (scriptFullV2 || scriptOverlayShown) {
             val subtitle = listOfNotNull(
                 (workProject?.name ?: current.folderName).takeIf { it.isNotBlank() },
                 workCode.takeIf { it.isNotBlank() },
             ).distinct().joinToString(" · ")
-            PlayerScriptFullV2(
-                title = current.baseName,
-                subtitle = subtitle,
-                script = script,
-                positionMs = ui.positionMs,
-                durationMs = ui.durationMs,
-                autoScroll = settings.autoScroll,
-                scrollSpeed = settings.scrollSpeed,
-                fontScale = settings.scriptFontScale,
-                lineHeightScale = settings.scriptLineHeight,
-                fontFamily = settings.scriptFontFamily,
-                scriptTheme = settings.scriptTheme,
-                images = images,
-                imageIndex = if (images.isEmpty()) 0 else v2ImageIndex.coerceIn(0, images.size - 1),
-                onImageIndexChange = { v2ImageIndex = it },
-                onOpenImage = { viewerIndex = it },
-                onSeek = { vm.seekTo(it) },
-                onLongPressLine = { if (!isRemote) calibrateLine = it },
-                bookmarkedLines = bookmarkedLines,
-                onToggleBookmark = { vm.toggleLineBookmark(it) },
-                allowLineActions = !isRemote,
-                readingKey = readingKey,
-                savedReading = savedReading,
-                onSaveReading = { vm.saveReadingPosition(it) },
-                onCycleFontScale = {
-                    val next = if (settings.scriptFontScale >= 1.55f) 0.9f else settings.scriptFontScale + 0.2f
-                    vm.setFontScale(next)
-                },
-                onOpenInfo = { workDetailV2 = true },
-                onPickScript = { showScriptPicker = true },
-                onClose = { scriptFullV2 = false },
-                modifier = Modifier.fillMaxSize(),
-            )
+            val scriptDensity = LocalDensity.current
+            val scriptCornerPx = with(scriptDensity) { Radius.xl.toPx() }
+            val scriptTravelPx = with(scriptDensity) { PlayerDim.scriptMorphTravel.toPx() }
+            var scriptOverlayOrigin by remember { mutableStateOf(Offset.Zero) }
+            val scriptScrim = MaterialTheme.colorScheme.scrim
+            val scriptDragState = rememberDraggableState { delta ->
+                if (delta > 0f || scriptMorph.value < 1f) {
+                    val next = (scriptMorph.value - delta / scriptTravelPx).coerceIn(0f, 1f)
+                    scriptScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                        scriptMorph.snapTo(next)
+                    }
+                }
+            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    // 不加 zIndex：保持与原先 scriptFullV2 图层一致的顺序（后组合的
+                    // 作品详情 / 播放列表 / 定时停止弹层才能盖在它上面）
+                    .onGloballyPositioned { scriptOverlayOrigin = it.positionInRoot() },
+            ) {
+                // 遮罩：随进度淡入，盖住下面的大封面页
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .drawBehind {
+                            drawRect(scriptScrim.copy(alpha = 0.42f * scriptMorph.value))
+                        },
+                )
+                // 内容：整页大小，按进度从预览卡矩形裁切放大到全屏（圆角同步收成直角）
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            val e = scriptMorph.value.coerceIn(0f, 1f)
+                            val card = scriptCardRect
+                            val left: Float
+                            val top: Float
+                            val right: Float
+                            val bottom: Float
+                            if (card.width > 0f) {
+                                val sx = card.left - scriptOverlayOrigin.x
+                                val sy = card.top - scriptOverlayOrigin.y
+                                left = sx + (0f - sx) * e
+                                top = sy + (0f - sy) * e
+                                right = (sx + card.width) + (size.width - (sx + card.width)) * e
+                                bottom = (sy + card.height) + (size.height - (sy + card.height)) * e
+                            } else {
+                                // 没量到预览卡（例如从折叠卡直接进台本）：从下方中间的卡片格长出来
+                                val w = size.width * (0.62f + 0.38f * e)
+                                val h = size.height * (0.14f + 0.86f * e)
+                                left = (size.width - w) / 2f
+                                top = size.height - h - size.height * 0.32f * (1f - e)
+                                right = left + w
+                                bottom = top + h
+                            }
+                            val r = scriptCornerPx * (1f - e)
+                            val path = androidx.compose.ui.graphics.Path().apply {
+                                addRoundRect(
+                                    androidx.compose.ui.geometry.RoundRect(
+                                        androidx.compose.ui.geometry.Rect(left, top, right, bottom),
+                                        androidx.compose.ui.geometry.CornerRadius(r, r),
+                                    ),
+                                )
+                            }
+                            clipPath(path) { this@drawWithContent.drawContent() }
+                        }
+                        .graphicsLayer { alpha = (scriptMorph.value / 0.35f).coerceIn(0f, 1f) },
+                ) {
+                    PlayerScriptFullV2(
+                        title = current.baseName,
+                        subtitle = subtitle,
+                        script = script,
+                        positionMs = ui.positionMs,
+                        durationMs = ui.durationMs,
+                        autoScroll = settings.autoScroll,
+                        scrollSpeed = settings.scrollSpeed,
+                        fontScale = settings.scriptFontScale,
+                        lineHeightScale = settings.scriptLineHeight,
+                        fontFamily = settings.scriptFontFamily,
+                        scriptTheme = settings.scriptTheme,
+                        images = images,
+                        imageIndex = if (images.isEmpty()) 0 else v2ImageIndex.coerceIn(0, images.size - 1),
+                        onImageIndexChange = { v2ImageIndex = it },
+                        onOpenImage = { viewerIndex = it },
+                        onSeek = { vm.seekTo(it) },
+                        onLongPressLine = { if (!isRemote) calibrateLine = it },
+                        bookmarkedLines = bookmarkedLines,
+                        onToggleBookmark = { vm.toggleLineBookmark(it) },
+                        allowLineActions = !isRemote,
+                        readingKey = readingKey,
+                        savedReading = savedReading,
+                        onSaveReading = { vm.saveReadingPosition(it) },
+                        onCycleFontScale = {
+                            val next = if (settings.scriptFontScale >= 1.55f) 0.9f else settings.scriptFontScale + 0.2f
+                            vm.setFontScale(next)
+                        },
+                        onOpenInfo = { workDetailV2 = true },
+                        onPickScript = { showScriptPicker = true },
+                        onClose = { scriptFullV2 = false },
+                        accent = coverTint,
+                        isPlaying = ui.isPlaying,
+                        onToggle = { vm.playPause() },
+                        onPrev = { vm.previous() },
+                        onNext = { vm.next() },
+                        onOpenPlaylist = { showPlaylist = true },
+                        modifier = Modifier.fillMaxSize(),
+                        headerDragModifier = Modifier.draggable(
+                            state = scriptDragState,
+                            orientation = Orientation.Vertical,
+                            onDragStopped = { velocity ->
+                                if (scriptMorph.value < 0.72f || velocity > 900f) {
+                                    scriptFullV2 = false
+                                } else {
+                                    scriptScope.launch { scriptMorph.animateTo(1f, Motion.settle()) }
+                                }
+                            },
+                        ),
+                    )
+                }
+            }
         }
         if (workDetailV2) {
             val dlsiteMeta = remember(workProject?.path) { workProject?.path?.let { vm.dlsiteOf(it) } }
@@ -2650,6 +2745,29 @@ fun PlayerScreen(
                     scriptFullV2 = true
                 },
                 onOpenImage = { viewerIndex = it },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        // 播放列表底部弹出（淡入 + 自下滑入，与半展开/全展开拖动动画配合）
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showPlaylist,
+            enter = androidx.compose.animation.fadeIn(Motion.enter(Motion.SHORT)) +
+                androidx.compose.animation.slideInVertically(Motion.settle()) { it },
+            exit = androidx.compose.animation.fadeOut(Motion.exit(Motion.SHORT)) +
+                androidx.compose.animation.slideOutVertically(Motion.settle()) { it },
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            PlayerPlaylistV2(
+                vm = vm,
+                playlist = playlist,
+                currentPath = current.path,
+                autoScroll = settings.playlistAutoScroll,
+                onPick = { vm.playFromPlaylist(it) },
+                onRemove = { vm.queueRemove(it) },
+                onMoveTo = { path, to -> vm.queueMoveTo(path, to) },
+                onReset = { vm.queueReset() },
+                onAdd = { showAddToQueue = true },
+                onClose = { showPlaylist = false },
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -3362,3 +3480,247 @@ internal fun CoverBox(
     }
 }
 
+/**
+ * 半屏曲目卡头 ↔ 大封面页主区的连续变形（progressOf: 0 折叠 → 1 大封面）。
+ *
+ * 同一个封面贯穿所有中间态：由一层「飞行封面」在折叠态 72dp 槽位与大封面槽位之间
+ * 按进度插值位置/尺寸/圆角；折叠卡片文字淡出、大封面标题/编号/台本卡淡入；
+ * 容器高度按进度从折叠头高度长到大封面内容高度。外层卡片的裁切/底色/圆角由同一个
+ * progress 驱动（见调用处 drawWithContent），所以拖拽是「整张页面在长大」，不存在两套
+ * 布局切换时的闪一下/突然弹出。
+ */
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+@Composable
+internal fun PlayerHeroMorph(
+    progressOf: () -> Float,
+    expanded: Boolean,
+    cover: String?,
+    track: TrackEntry,
+    workCode: String,
+    favorite: Boolean,
+    playing: Boolean,
+    isVideo: Boolean,
+    videoPlayer: androidx.media3.common.Player?,
+    onToggleFavorite: (() -> Unit)?,
+    onOpenDetail: (() -> Unit)?,
+    onMore: () -> Unit,
+    onVideoFullscreen: () -> Unit,
+    onExpandTap: () -> Unit,
+    onCoverBounds: (androidx.compose.ui.geometry.Rect) -> Unit,
+    coverRect: androidx.compose.ui.geometry.Rect,
+    calibration: (@Composable () -> Unit)?,
+    script: com.kiite.player.domain.ScriptUi,
+    positionMs: Long,
+    accent: Color,
+    allowPick: Boolean,
+    onOpenScript: () -> Unit,
+    onPickScript: () -> Unit,
+    onScriptCardBounds: (androidx.compose.ui.geometry.Rect) -> Unit = {},
+    artSize: androidx.compose.ui.unit.Dp,
+    onCollapsedHeight: (Int) -> Unit,
+    onExpandedHeight: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    // 只在「进入/离开变形区间」时切一次，不逐帧重组整块内容
+    // （derivedStateOf 闭包只建一次，expanded 必须经由 State 读取，不能用首次组合捕获的值）
+    val expandedNow = rememberUpdatedState(expanded)
+    val heroPresent by remember { derivedStateOf { expandedNow.value || progressOf() > 0.0005f } }
+    val collapsedPresent by remember { derivedStateOf { !expandedNow.value || progressOf() < 0.28f } }
+    var boxW by remember { mutableIntStateOf(0) }
+    var layerLeftRoot by remember { mutableFloatStateOf(0f) }
+    var layerBottomRoot by remember { mutableFloatStateOf(0f) }
+    var collapsedH by remember { mutableIntStateOf(0) }
+    var expandedH by remember { mutableIntStateOf(0) }
+    // 折叠态没量过（例如进来就是展开态 / 从迷你条以全屏打开）时，用一个移出屏幕的
+    // 临时副本量一次折叠头高度与封面落点，否则飞行封面没有起点可插值。
+    val needMeasureCollapsed = !collapsedPresent && (collapsedH == 0 || coverRect.width <= 0f)
+    val artSizePx = with(density) { artSize.toPx() }
+    val startCornerPx = with(density) { Radius.xs.toPx() }
+    val endCornerPx = with(density) { Radius.xxl.toPx() }
+    // 内容实际高度（= 两层的较高者）：飞行封面的 y 相对它换算
+    val contentH = if (heroPresent) expandedH.coerceAtLeast(collapsedH) else collapsedH
+
+    Box(
+        modifier
+            .fillMaxWidth()
+            .onGloballyPositioned {
+                boxW = it.size.width
+            }
+            .layout { measurable, constraints ->
+                val e = progressOf().coerceIn(0f, 1f)
+                val h0 = collapsedH.coerceAtLeast(1)
+                val h1 = expandedH.coerceAtLeast(h0)
+                val h = androidx.compose.ui.util.lerp(h0.toFloat(), h1.toFloat(), e).roundToInt()
+                val placeable = measurable.measure(
+                    constraints.copy(minHeight = 0, maxHeight = constraints.maxHeight),
+                )
+                layout(constraints.maxWidth, h) {
+                    placeable.place(0, h - placeable.height)
+                }
+            },
+    ) {
+        val collapsedCardSlot: @Composable (Modifier) -> Unit = { layerModifier ->
+            Box(
+                layerModifier
+                    .onSizeChanged {
+                        collapsedH = it.height
+                        onCollapsedHeight(it.height)
+                    }
+                    .onGloballyPositioned {
+                        layerLeftRoot = it.positionInRoot().x
+                        layerBottomRoot = it.positionInRoot().y + it.size.height
+                    },
+            ) {
+                TrackCard(
+                    bigCover = false,
+                    onCoverBounds = onCoverBounds,
+                    // 共享元素由下面的飞行封面承担，避免同一个 key 注册两次
+                    sharedCover = false,
+                    track = track,
+                    cover = cover,
+                    subtitle = workCode,
+                    favorite = favorite,
+                    onToggleFavorite = onToggleFavorite,
+                    playing = playing,
+                    isVideo = isVideo,
+                    videoPlayer = videoPlayer,
+                    onToggleSize = onExpandTap,
+                    onVideoFullscreen = onVideoFullscreen,
+                    onMore = onMore,
+                    onOpenDetail = onOpenDetail,
+                    calibration = calibration,
+                )
+            }
+        }
+        if (collapsedPresent) {
+            collapsedCardSlot(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .graphicsLayer {
+                        alpha = (1f - progressOf() / 0.22f).coerceIn(0f, 1f)
+                    },
+            )
+        } else if (needMeasureCollapsed) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .offset(x = -PlayerDim.measureParkOffset)
+                    .clearAndSetSemantics { },
+            ) {
+                collapsedCardSlot(Modifier)
+            }
+        }
+        if (heroPresent) {
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.lg)
+                    .onSizeChanged {
+                        expandedH = it.height
+                        onExpandedHeight(it.height)
+                    }
+                    .graphicsLayer {
+                        alpha = ((progressOf() - 0.22f) / 0.33f).coerceIn(0f, 1f)
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                // 封面占位：真实封面由下面的飞行封面层绘制（同一个元素贯穿折叠/展开）
+                Spacer(Modifier.size(artSize))
+                Spacer(Modifier.height(Spacing.md))
+                Text(
+                    track.baseName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    workCode,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(Spacing.sm))
+                ScriptPreviewV2(
+                    script = script,
+                    positionMs = positionMs,
+                    accent = accent,
+                    onOpenScript = onOpenScript,
+                    onPickScript = onPickScript,
+                    allowPick = allowPick,
+                    onCardBounds = onScriptCardBounds,
+                )
+            }
+        }
+        if (boxW > 0 && coverRect.width > 0f && collapsedH > 0) {
+            val startW = coverRect.width
+            val startX = coverRect.left - layerLeftRoot
+            val startFromBottom = layerBottomRoot - coverRect.top
+            val contentHeightPx = contentH.coerceAtLeast(collapsedH).toFloat()
+            Box(
+                Modifier
+                    .layout { measurable, constraints ->
+                        val e = progressOf().coerceIn(0f, 1f)
+                        val w = androidx.compose.ui.util.lerp(startW, artSizePx, e)
+                            .coerceAtLeast(1f).roundToInt()
+                        val x = androidx.compose.ui.util.lerp(startX, (boxW - artSizePx) / 2f, e)
+                        val targetFromBottom = contentHeightPx.coerceAtLeast(expandedH.toFloat())
+                        val yFromBottom = androidx.compose.ui.util.lerp(startFromBottom, targetFromBottom, e)
+                        val y = contentHeightPx - yFromBottom
+                        val placeable = measurable.measure(
+                            constraints.copy(minWidth = w, maxWidth = w, minHeight = w, maxHeight = w),
+                        )
+                        layout(0, 0) { placeable.place(x.roundToInt(), y.roundToInt()) }
+                    }
+                    .drawWithContent {
+                        val e = progressOf().coerceIn(0f, 1f)
+                        val r = androidx.compose.ui.util.lerp(startCornerPx, endCornerPx, e)
+                        val path = androidx.compose.ui.graphics.Path().apply {
+                            addRoundRect(
+                                androidx.compose.ui.geometry.RoundRect(
+                                    androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
+                                    androidx.compose.ui.geometry.CornerRadius(r, r),
+                                ),
+                            )
+                        }
+                        clipPath(path) { this@drawWithContent.drawContent() }
+                    },
+            ) {
+                if (cover != null) {
+                    val ctx = LocalContext.current
+                    val px = artSizePx.roundToInt()
+                    val req = remember(cover, px) {
+                        if (px <= 0) {
+                            null
+                        } else {
+                            ImageRequest.Builder(ctx).data(coverModel(cover)).size(px, px).build()
+                        }
+                    }
+                    AsyncImage(
+                        model = req ?: coverModel(cover),
+                        contentDescription = "专辑封面",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().sharedNowPlayingCover(),
+                    )
+                } else {
+                    Box(
+                        Modifier.fillMaxSize().background(scheme.surfaceVariant),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.LibraryMusic,
+                            null,
+                            Modifier.size(artSize / 3),
+                            tint = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

@@ -221,60 +221,58 @@ fun CloudScreen(
                 }
             }
             item(key = "cloud-downloads") {
-                AsmrCard {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "下载任务",
-                                style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.weight(1f),
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = Spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "下载任务",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = onOpenDownloads) {
+                            Icon(
+                                Icons.Default.Download,
+                                "下载管理",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            IconButton(onClick = onOpenDownloads) {
-                                Icon(
-                                    Icons.Default.Download,
-                                    "下载管理",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
                         }
-                        if (tasks.isEmpty()) {
-                            Text(
-                                "暂无下载任务",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = Spacing.sm),
+                    }
+                    if (tasks.isEmpty()) {
+                        Text(
+                            "暂无下载任务",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = Spacing.xs, vertical = Spacing.sm),
+                        )
+                    } else {
+                        val visibleTasks = if (showAllTasks) tasks else tasks.take(5)
+                        visibleTasks.forEachIndexed { index, task ->
+                            if (index > 0) Spacer(Modifier.height(Spacing.sm))
+                            DownloadTaskRow(
+                                task = task,
+                                onPause = { vm.pauseDownloadTask(task.id) },
+                                onResume = { vm.resumeDownloadTask(task.id) },
+                                onCancel = { vm.cancelDownloadTask(task.id) },
+                                onRemove = { vm.removeDownloadTask(task.id) },
+                                onExtract = { vm.extractDownloaded(task.id) },
                             )
-                        } else {
-                            val visibleTasks = if (showAllTasks) tasks else tasks.take(5)
-                            visibleTasks.forEachIndexed { index, task ->
-                                if (index > 0) {
-                                    Spacer(Modifier.height(Spacing.sm))
-                                }
-                                DownloadTaskRow(
-                                    task = task,
-                                    onPause = { vm.pauseDownloadTask(task.id) },
-                                    onResume = { vm.resumeDownloadTask(task.id) },
-                                    onCancel = { vm.cancelDownloadTask(task.id) },
-                                    onRemove = { vm.removeDownloadTask(task.id) },
-                                    onExtract = { vm.extractDownloaded(task.id) },
-                                )
-                            }
-                            if (tasks.size > 5) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                    IconButton(onClick = { showAllTasks = !showAllTasks }) {
-                                        Icon(
-                                            if (showAllTasks) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                            if (showAllTasks) "收起下载任务" else "展开全部下载任务（共 " + tasks.size + " 项）",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
+                        }
+                        if (tasks.size > 5) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                IconButton(onClick = { showAllTasks = !showAllTasks }) {
+                                    Icon(
+                                        if (showAllTasks) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        if (showAllTasks) "收起下载任务" else "展开全部下载任务（共 " + tasks.size + " 项）",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }
                     }
                 }
-            }
-        }
+            }        }
         // 二级 / 三级页（发现 / 收藏 / 详情 / 网页 / 选文件）整页推入推出
         androidx.compose.animation.AnimatedVisibility(
             visible = cloudNav.isOpen,

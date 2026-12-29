@@ -2314,6 +2314,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         say(if (added) "已加入本机收藏" else "已取消本机收藏")
     }
 
+    /** 云端作品封面兜底：网络封面 → 本地曲库项目封面/自选头图 → DLsite 封面缓存。 */
+    fun resolveCloudWorkCover(work: com.kiite.player.core.CloudWork): String? {
+        work.coverUrl?.takeIf { it.isNotBlank() }?.let { return it }
+        val code = work.sourceId.trim().uppercase()
+        if (code.isNotEmpty()) {
+            val project = library.scan.value?.projects?.firstOrNull { p ->
+                val localCode = (p.code ?: dlsiteCodeOf(p) ?: dlsiteCodeFor(p.path))?.trim()?.uppercase()
+                localCode == code
+            }
+            if (project != null) {
+                dlsiteCoverOf(project.path)?.takeIf { java.io.File(it).isFile }?.let { return it }
+                project.coverPath?.takeIf { java.io.File(it).isFile }?.let { return it }
+            }
+            if (work.source == com.kiite.player.core.CloudSource.DLSITE) {
+                dlsiteCoverOfCode(code)?.let { return it }
+            }
+        }
+        return null
+    }
+
     /** 云端作品在本地曲库已有同编号作品时返回（本地项目 + 可播放曲目），否则 null。 */
     /** 从已加载的收藏 / 发现 / 搜索缓存里反查作品，详情页可先渲染默认页面不必干等网络。 */
     fun knownCloudWork(source: com.kiite.player.core.CloudSource, id: String): com.kiite.player.core.CloudWork? {
@@ -3712,6 +3732,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun setBackgroundDim(v: Float) = viewModelScope.launch { settingsStore.setBackgroundDim(v) }
     fun setPlayerLayout(v: String) = viewModelScope.launch { settingsStore.setPlayerLayout(v) }
+    fun setMiniBallEnabled(v: Boolean) = viewModelScope.launch { settingsStore.setMiniBallEnabled(v) }
 
     fun setScriptLineHeight(v: Float) = viewModelScope.launch { settingsStore.setScriptLineHeight(v) }
     fun setScriptFontFamily(v: String) = viewModelScope.launch { settingsStore.setScriptFontFamily(v) }

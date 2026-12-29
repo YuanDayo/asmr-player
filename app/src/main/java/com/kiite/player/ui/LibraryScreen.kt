@@ -2955,7 +2955,7 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
                             .padding(horizontal = Spacing.gap14, vertical = Spacing.gap10),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        CloudSearchCover(w)
+                        CloudSearchCover(w, coverOverride = rememberCloudWorkCover(vm, w))
                         Spacer(Modifier.width(Spacing.gap10))
                         Column(Modifier.weight(1f).padding(end = Spacing.xs)) {
                             Text(
@@ -3055,7 +3055,7 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
                             .padding(horizontal = Spacing.gap14, vertical = Spacing.gap10),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        CloudSearchCover(w)
+                        CloudSearchCover(w, coverOverride = rememberCloudWorkCover(vm, w))
                         Spacer(Modifier.width(Spacing.gap10))
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3333,7 +3333,10 @@ internal fun shelfDownloading(
 }
 
 @Composable
-internal fun CloudSearchCover(work: com.kiite.player.core.CloudWork) {
+internal fun CloudSearchCover(
+    work: com.kiite.player.core.CloudWork,
+    coverOverride: String? = null,
+) {
     Box(
         Modifier
             .size(LibraryDim.box44)
@@ -3347,7 +3350,7 @@ internal fun CloudSearchCover(work: com.kiite.player.core.CloudWork) {
             Modifier.size(IconSize.md),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        work.coverUrl?.takeIf { it.isNotBlank() }?.let { cover ->
+        (coverOverride ?: work.coverUrl)?.takeIf { it.isNotBlank() }?.let { cover ->
             AsyncImage(
                 model = coverModel(cover),
                 contentDescription = "封面 " + work.title,

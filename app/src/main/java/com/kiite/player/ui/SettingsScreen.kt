@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Unarchive
@@ -54,6 +55,8 @@ import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayCircle
@@ -117,6 +120,7 @@ import com.kiite.player.ui.theme.AccentColor
 import com.kiite.player.ui.theme.AsmrMiuixTheme
 import com.kiite.player.ui.theme.AsmrTheme
 import com.kiite.player.ui.theme.BackgroundPreset
+import com.kiite.player.ui.theme.ControlSize
 import com.kiite.player.ui.theme.GlassTier
 import com.kiite.player.ui.theme.IconSize
 import com.kiite.player.ui.theme.LocalBottomBarInset
@@ -1252,15 +1256,7 @@ internal fun DownloadsPage(vm: MainViewModel, settings: AppSettings) {
             )
         } else {
             tasks.forEachIndexed { index, task ->
-                if (index > 0) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = Spacing.sm)
-                            .height(Stroke.thin)
-                            .background(MaterialTheme.colorScheme.outlineVariant),
-                    )
-                }
+                if (index > 0) Spacer(Modifier.height(Spacing.sm))
                 DownloadTaskRow(
                     task = task,
                     onPause = { vm.pauseDownloadTask(task.id) },
@@ -1424,120 +1420,183 @@ internal fun DownloadTaskRow(
     onExtract: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val status = task.status
     val statusLabel = com.kiite.player.core.DownloadTaskUi.statusLabel(task)
-    Column(Modifier.fillMaxWidth().padding(vertical = Spacing.xs)) {
+    val kindLabel = when (task.kind) {
+        com.kiite.player.core.DownloadTaskKind.DLSITE -> "DLsite 下载"
+        com.kiite.player.core.DownloadTaskKind.ASMRONE -> "asmr.one 下载"
+    }
+    val statusTint = when (status) {
+        com.kiite.player.core.DownloadTaskStatus.RUNNING,
+        com.kiite.player.core.DownloadTaskStatus.QUEUED,
+        -> scheme.primary
+        com.kiite.player.core.DownloadTaskStatus.FAILED -> scheme.error
+        else -> scheme.onSurfaceVariant
+    }
+    val barTint = when (status) {
+        com.kiite.player.core.DownloadTaskStatus.RUNNING -> scheme.primary
+        com.kiite.player.core.DownloadTaskStatus.COMPLETED -> scheme.onSurfaceVariant
+        com.kiite.player.core.DownloadTaskStatus.FAILED -> scheme.error
+        else -> scheme.outline
+    }
+    val sizeText = when {
+        task.hasTotal -> com.kiite.player.core.SizeFormat.text(task.doneBytes) +
+            " / " + com.kiite.player.core.SizeFormat.text(task.totalBytes)
+        task.doneBytes > 0L -> com.kiite.player.core.SizeFormat.text(task.doneBytes)
+        else -> ""
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(asmrShape(Radius.lg))
+            .background(scheme.surfaceVariant.copy(alpha = 0.55f))
+            .padding(horizontal = Spacing.md, vertical = Spacing.md),
+    ) {
+        // 第 1 行：任务类型（小号主色）+ 右上状态胶囊
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                task.title,
+                kindLabel,
                 Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.primary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.width(Spacing.sm))
             Text(
                 statusLabel,
+                Modifier
+                    .clip(asmrShape(Radius.pill))
+                    .background(scheme.surface.copy(alpha = 0.92f))
+                    .padding(horizontal = Spacing.sm, vertical = Spacing.xxs),
                 style = MaterialTheme.typography.labelSmall,
-                color = when (task.status) {
-                    com.kiite.player.core.DownloadTaskStatus.RUNNING,
-                    com.kiite.player.core.DownloadTaskStatus.QUEUED,
-                    -> scheme.primary
-                    com.kiite.player.core.DownloadTaskStatus.FAILED -> scheme.error
-                    else -> scheme.onSurfaceVariant
-                },
+                color = statusTint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        val inProgress = task.status == com.kiite.player.core.DownloadTaskStatus.RUNNING ||
-            task.status == com.kiite.player.core.DownloadTaskStatus.PAUSED ||
-            task.status == com.kiite.player.core.DownloadTaskStatus.QUEUED
-        if (inProgress) {
-            Spacer(Modifier.height(Spacing.xs))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(Stroke.thin)
-                    .clip(asmrShape(Radius.xs))
-                    .background(scheme.surfaceVariant),
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(task.progress.coerceIn(0f, 1f))
-                        .height(Stroke.thin)
-                        .clip(asmrShape(Radius.xs))
-                        .background(if (task.status == com.kiite.player.core.DownloadTaskStatus.PAUSED) scheme.outline else scheme.primary),
-                )
-            }
-            Spacer(Modifier.height(Spacing.xs))
-            val detail = buildString {
-                if (task.fileCount > 1) {
-                    append("第 ").append(task.fileIndex.coerceAtLeast(1)).append("/").append(task.fileCount).append(" 个 · ")
-                }
-                if (task.hasTotal) append(task.percent).append("% · ")
-                append(com.kiite.player.core.SizeFormat.text(task.doneBytes))
-                if (task.hasTotal) append(" / ").append(com.kiite.player.core.SizeFormat.text(task.totalBytes))
-                task.fileName.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
-                if (task.attempt > 1 && task.status == com.kiite.player.core.DownloadTaskStatus.RUNNING) {
-                    append(" · 第 ").append(task.attempt).append(" 次尝试")
-                }
-            }
-            if (detail.isNotBlank()) {
-                Text(
-                    detail,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        Spacer(Modifier.height(Spacing.xxs))
+        Text(
+            task.title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val detail = when {
+            status == com.kiite.player.core.DownloadTaskStatus.COMPLETED && task.savedPaths.isNotEmpty() ->
+                task.savedPaths.first()
+            else -> com.kiite.player.core.DownloadTaskUi.detail(task)
         }
-        task.error?.takeIf { it.isNotBlank() }?.let {
+        detail?.takeIf { it.isNotBlank() }?.let {
+            Spacer(Modifier.height(Spacing.xxs))
             Text(
                 it,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (task.status == com.kiite.player.core.DownloadTaskStatus.FAILED) scheme.error else scheme.onSurfaceVariant,
+                color = scheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        task.error?.takeIf { it.isNotBlank() }?.let {
+            Spacer(Modifier.height(Spacing.xxs))
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (status == com.kiite.player.core.DownloadTaskStatus.FAILED) scheme.error else scheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
             task.errorHint?.takeIf { hint -> hint.isNotBlank() }?.let { hint ->
                 Text(hint, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
             }
         }
-        if (task.status == com.kiite.player.core.DownloadTaskStatus.COMPLETED && task.savedPaths.isNotEmpty()) {
+        // 进度条：细线 + 进度端点圆点（排队 / 下载 / 暂停 / 完成都显示）
+        if (task.active || status == com.kiite.player.core.DownloadTaskStatus.COMPLETED) {
+            Spacer(Modifier.height(Spacing.sm))
+            val fraction = task.progress.coerceIn(0f, 1f)
+            Box(Modifier.fillMaxWidth().height(Spacing.xs), contentAlignment = Alignment.CenterStart) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(Stroke.thin)
+                        .clip(asmrShape(Radius.xs))
+                        .background(scheme.outlineVariant.copy(alpha = 0.8f)),
+                )
+                Box(
+                    Modifier.fillMaxWidth(fraction).height(Spacing.xs),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(Stroke.thin)
+                            .clip(asmrShape(Radius.xs))
+                            .background(barTint),
+                    )
+                    Box(
+                        Modifier
+                            .size(Spacing.sm)
+                            .clip(CircleShape)
+                            .background(barTint),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(Spacing.xs))
+        // 底部一行：左侧百分比/体积，右侧图标操作
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val info = when {
+                task.hasTotal -> task.percent.toString() + "%" + if (sizeText.isNotBlank()) " · " + sizeText else ""
+                task.doneBytes > 0L -> sizeText
+                status == com.kiite.player.core.DownloadTaskStatus.QUEUED -> "等待中"
+                status == com.kiite.player.core.DownloadTaskStatus.COMPLETED -> "已完成"
+                else -> ""
+            }
             Text(
-                task.savedPaths.first(),
-                style = MaterialTheme.typography.labelSmall,
+                info,
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.labelMedium,
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            when (task.status) {
+            when (status) {
                 com.kiite.player.core.DownloadTaskStatus.RUNNING,
                 com.kiite.player.core.DownloadTaskStatus.QUEUED,
                 -> {
-                    TextButton(onClick = onPause) { Text("暂停") }
-                    TextButton(onClick = onCancel) { Text("取消", color = scheme.error) }
+                    DownloadTaskAction(Icons.Default.Pause, "暂停下载", onPause)
+                    DownloadTaskAction(Icons.Default.Close, "取消下载", onCancel)
                 }
                 com.kiite.player.core.DownloadTaskStatus.PAUSED -> {
-                    TextButton(onClick = onResume) { Text("继续") }
-                    TextButton(onClick = onCancel) { Text("取消", color = scheme.error) }
-                    TextButton(onClick = onRemove) { Text("移除") }
+                    DownloadTaskAction(Icons.Default.PlayArrow, "继续下载", onResume)
+                    DownloadTaskAction(Icons.Default.Close, "取消下载", onCancel)
+                    DownloadTaskAction(Icons.Default.DeleteOutline, "移除任务", onRemove)
                 }
                 com.kiite.player.core.DownloadTaskStatus.FAILED,
                 com.kiite.player.core.DownloadTaskStatus.CANCELLED,
                 -> {
-                    if (task.retryable) TextButton(onClick = onResume) { Text("重试") }
-                    TextButton(onClick = onRemove) { Text("移除") }
+                    if (task.retryable) DownloadTaskAction(Icons.Default.Refresh, "重试下载", onResume)
+                    DownloadTaskAction(Icons.Default.DeleteOutline, "移除任务", onRemove)
                 }
                 com.kiite.player.core.DownloadTaskStatus.COMPLETED -> {
                     val zip = task.savedPaths.any { it.endsWith(".zip", ignoreCase = true) }
-                    if (zip && !task.imported) {
-                        TextButton(onClick = onExtract) { Text("解压入库") }
-                    }
-                    TextButton(onClick = onRemove) { Text("移除") }
+                    if (zip && !task.imported) DownloadTaskAction(Icons.Default.Unarchive, "解压入库", onExtract)
+                    DownloadTaskAction(Icons.Default.DeleteOutline, "移除任务", onRemove)
                 }
             }
         }
+    }
+}
+
+/** 下载任务卡片右下角的图标操作。 */
+@Composable
+private fun DownloadTaskAction(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    IconButton(onClick = onClick, modifier = Modifier.size(ControlSize.bar)) {
+        Icon(icon, label, Modifier.size(IconSize.md), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

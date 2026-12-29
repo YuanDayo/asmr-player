@@ -46,6 +46,7 @@ object SettingsAnchors {
     const val SCRIPT_EMBED = "script-embed"
     const val SCRIPT_OVERLAY = "script-overlay"
     const val PLAYBACK_UI = "playback-ui"
+    const val PLAYBACK_MINI = "playback-mini"
     const val PLAYBACK_LIST = "playback-list"
     const val PLAYBACK_MULTI = "playback-multi"
     const val PLAYBACK_EQ = "playback-eq"
@@ -205,6 +206,11 @@ object SettingsSearchIndex {
             "playback-ui", "界面风格", SettingsSearchGroup.PLAYBACK, SettingsSearchPage.PLAYBACK,
             anchor = SettingsAnchors.PLAYBACK_UI,
             keywords = listOf("界面风格", "播放页布局", "紧凑", "大封面", "全页大图"),
+        ),
+        SettingsSearchEntry(
+            "playback-mini", "迷你播放器与迷你球", SettingsSearchGroup.PLAYBACK, SettingsSearchPage.PLAYBACK,
+            anchor = SettingsAnchors.PLAYBACK_MINI,
+            keywords = listOf("迷你播放器", "迷你球", "迷你条", "悬浮球", "收起", "自动收成迷你球"),
         ),
         SettingsSearchEntry(
             "playback-list", "播放列表", SettingsSearchGroup.PLAYBACK, SettingsSearchPage.PLAYBACK,
