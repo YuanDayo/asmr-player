@@ -3,5 +3,6 @@
   "versionCode": 117,
   "notes": "修复页面切换与 DLsite 已购入口来回弹；含云端发现、全局搜索与下载任务卡片等。",
   "url": "https://github.com/YuanDayo/asmr-player/releases",
-  "apkUrl": "https://github.com/YuanDayo/asmr-player/releases/download/v2.6.5/com.kiite.player-2.6.5.apk"
+  "apkUrl": "https://github.com/YuanDayo/asmr-player/releases/download/v2.6.5/com.kiite.player-2.6.5.apk",
+  "sha256": "40caddc844242e0856f626a3d6bdba45f75bfc830bd178cd78addff16ae0468c"
 }
