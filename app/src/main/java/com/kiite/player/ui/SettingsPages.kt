@@ -1298,6 +1298,25 @@ internal fun AboutPage(vm: MainViewModel) {
             Text("B 站主页（UID " + AppInfo.BILIBILI_UID + "）")
         }
     }
+    ThanksCard()
+}
+
+/** 感谢名单：与 README「感谢名单」一节保持一致，新增鸣谢对象只需往这个列表加一行。 */
+private val THANKS_DONORS: List<String> = listOf("外卖被绑架")
+
+@Composable
+private fun ThanksCard() {
+    SectionCard("感谢名单") {
+        THANKS_DONORS.forEach { name ->
+            Text(
+                "特别鸣谢“" + name + "”的捐赠",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        Spacer(Modifier.height(Spacing.xs))
+        FieldHint("感谢每一位愿意支持 Kiite Player 的朋友。捐赠完全自愿，不解锁任何功能。")
+    }
 }
 
 // ---------------- 捐赠 --------------
@@ -1357,6 +1376,7 @@ internal fun DonatePage() {
                 DonateChannelRow(ch) { channel = ch }
             }
         }
+        ThanksCard()
     }
 }
 

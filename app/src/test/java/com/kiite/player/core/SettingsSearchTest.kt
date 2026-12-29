@@ -18,6 +18,17 @@ class SettingsSearchTest {
     }
 
     @Test
+    fun `感谢名单与外卖被绑架能命中关于和捐赠页`() {
+        listOf("感谢名单", "鸣谢", "外卖被绑架").forEach { q ->
+            val results = SettingsSearchIndex.search(q)
+            assertTrue(
+                "查询「$q」应命中关于页或捐赠支持页：$results",
+                results.any { it.page == SettingsSearchPage.ABOUT || it.page == SettingsSearchPage.DONATE },
+            )
+        }
+    }
+
+    @Test
     fun `kkr kikor 歌单 能命中 kikoeru 相关项`() {
         listOf("kkr", "kikor", "歌单").forEach { q ->
             val results = SettingsSearchIndex.search(q)

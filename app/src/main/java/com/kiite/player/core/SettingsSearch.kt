@@ -146,11 +146,11 @@ object SettingsSearchIndex {
         ),
         SettingsSearchEntry(
             "page-donate", "捐赠支持", SettingsSearchGroup.OTHER, SettingsSearchPage.DONATE,
-            keywords = listOf("捐赠", "支持", "作者"),
+            keywords = listOf("捐赠", "支持", "作者", "感谢", "鸣谢", "感谢名单", "外卖被绑架"),
         ),
         SettingsSearchEntry(
             "page-about", "关于", SettingsSearchGroup.OTHER, SettingsSearchPage.ABOUT,
-            keywords = listOf("关于", "版本", "更新", "功能介绍"),
+            keywords = listOf("关于", "版本", "更新", "功能介绍", "感谢", "鸣谢", "感谢名单", "外卖被绑架"),
         ),
         SettingsSearchEntry(
             "appearance-dark", "深色 / 黑夜模式", SettingsSearchGroup.GENERAL, SettingsSearchPage.APPEARANCE,
