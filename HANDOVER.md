@@ -769,5 +769,5 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 
 ### 本机设备 / 环境备忘
 - 手机 `HBX4C19B28008294`（Android 12）当前装的是最新 debug 包（`com.kiite.player` 2.6.3/113，与发布同签名，保留原数据），应用内 DLsite 已登录。
-- 为方便手机上打开 DLsite，当前保留了 USB 反向代理：PC 侧 FlClash `127.0.0.1:7890`；`adb reverse tcp:17890 tcp:7890`；设备 `settings put global http_proxy 127.0.0.1:17890`。撤销：`adb shell settings delete global http_proxy; adb reverse --remove-all`。
+- 曾经的 USB 反向代理（PC 侧 FlClash `127.0.0.1:7890`；`adb reverse tcp:17890 tcp:7890`；设备 `settings put global http_proxy 127.0.0.1:17890`）已于 2026-12-29 撤销：手机恢复直连 Wi-Fi。若手机再出现「连上 Wi-Fi 但没网」，先查 `adb shell settings get global http_proxy` 是否为 `127.0.0.1:17890` 残留（`adb reverse` 隧道丢失后代理还在就会 ERR_PROXY_CONNECTION_FAILED），清理：`adb shell settings delete global http_proxy; adb shell settings delete global global_http_proxy_host; adb shell settings delete global global_http_proxy_port; adb reverse --remove-all`。
 - 构建环境：`JAVA_HOME=D:/android-dev/jdk/jdk-17.0.20.1+1`、`ANDROID_HOME=D:/android-dev/sdk`、`GRADLE_USER_HOME=D:/android-dev/gradle-home`、git 在 `D:/android-dev/git/ucrt64/bin`（PATH 需手动加）。本地探针脚本在仓库 `.tmp/cloud_probe.py`、`.tmp/cdp.py`（已 gitignore）。
