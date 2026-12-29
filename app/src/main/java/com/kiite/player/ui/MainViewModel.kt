@@ -386,6 +386,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * 只是复制一份进应用目录，**不动曲库里的原图**；编号稳定时移动目录也不会丢。
      */
     fun setCustomCoverFromUri(project: ProjectEntry, uri: android.net.Uri) {
+        if (_restrictedMode.value) {
+            restrictedHint()
+            return
+        }
         val key = coverKeyOf(project)
         if (key == null) {
             say("这个作品没有编号也没有路径，无法设置头图")
@@ -426,6 +430,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * 路径可以来自自选头图、DLsite 封面缓存，也可以是作品目录里的图。
      */
     fun saveImageToGallery(path: String, displayName: String) {
+        if (_restrictedMode.value) {
+            restrictedHint()
+            return
+        }
         viewModelScope.launch {
             val outcome = withContext(kotlinx.coroutines.Dispatchers.IO) {
                 com.kiite.player.util.GallerySave.save(getApplication(), java.io.File(path), displayName)
@@ -560,7 +568,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 解压入库的进度 / 结果：下载管理页用它显示「正在解压…」和完成提示。 */
     val extractState: StateFlow<com.kiite.player.domain.ExtractState> = dlsiteBox.extract
 
-    fun extractDownloaded(taskId: String? = null) = dlsiteBox.extractDownloaded(taskId)
+    fun extractDownloaded(taskId: String? = null) {
+        if (_restrictedMode.value) {
+            restrictedHint()
+            return
+        }
+        dlsiteBox.extractDownloaded(taskId)
+    }
 
     fun dismissExtractStatus() = dlsiteBox.dismissExtractStatus()
 
@@ -574,6 +588,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         cookie: String? = null,
         referer: String? = null,
     ) {
+        if (_restrictedMode.value) {
+            restrictedHint()
+            return
+        }
         // 从网页捕获的直链各不相同（分卷作品可能连点几次），按 URL 去重；
         // Cookie/令牌不落盘，只在这里的临时表里等待调度器启动时取用。
         val key = code?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
@@ -607,6 +625,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * 入口页会 302 到 CDN 并下发临时令牌，拿不到时状态里会给出可照做的原因。
      */
     fun downloadDlsiteOwned(code: String) {
+        if (_restrictedMode.value) {
+            restrictedHint()
+            return
+        }
         val key = code.trim().uppercase()
         if (dlsiteBox.isDownloaded(key)) {
             say("本地已有该作品（" + key + "），无需重复下载")
@@ -1637,6 +1659,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 按导入的作品清单逐个补下（已在本机曲库里的跳过）。 */
     fun startRecoveryDownload() {
+        if (_restrictedMode.value) {
+            restrictedHint()
+            return
+        }
         val works = _restoredWorks.value
         if (works.isEmpty()) {
             say("没有可恢复的作品清单，请先导入备份")
@@ -1995,17 +2021,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- 曲库（转发到 LibraryController） ----------
 
-    /** 受限模式：未授予「所有文件访问」时暂停本地扫描/选目录，在线与设置功能照常。 */
-    private val _restrictedMode = MutableStateFlow(false)
+    /**
+     * 受限模式：未授予「所有文件访问」时暂停本地扫描/选目录/下载落盘，在线与设置功能照常。
+     * 初值直接按当前权限判定，避免冷启动时等 AppRoot 的 LaunchedEffect 晚一拍导致误触发扫描。
+     */
+    private val _restrictedMode = MutableStateFlow(
+        !com.kiite.player.util.Permissions.hasAllFilesAccess(getApplication()),
+    )
     val restrictedMode: StateFlow<Boolean> = _restrictedMode.asStateFlow()
 
+    private fun restrictedHint() {
+        say("受限模式：未授予「所有文件访问」，该操作需要授权；在线浏览、收藏、账号与设置仍可用")
+    }
+
     fun setRestrictedMode(enabled: Boolean) {
+        val was = _restrictedMode.value
         _restrictedMode.value = enabled
+        if (enabled) {
+            cancelScan()
+        } else if (was) {
+            // 授权后回到应用：本地扫描自动恢复
+            val s = _settings.value
+            if (s.rootPath != null) rescan()
+        }
     }
 
     fun setRoot(path: String?) {
         if (_restrictedMode.value) {
-            say("受限模式：未授予「所有文件访问」，本地曲库暂不可用；请到权限页或系统设置授权")
+            restrictedHint()
             return
         }
         viewModelScope.launch {
@@ -2016,9 +2059,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun rescan() {
         if (_restrictedMode.value || !com.kiite.player.util.Permissions.hasAllFilesAccess(getApplication())) {
-            if (_restrictedMode.value) {
-                say("受限模式：未授予「所有文件访问」，本地曲库暂不可用；请到权限页或系统设置授权")
-            }
+            if (_restrictedMode.value) restrictedHint()
             return
         }
         library.rescan()
@@ -2274,6 +2315,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 云端作品在本地曲库已有同编号作品时返回（本地项目 + 可播放曲目），否则 null。 */
+    /** 从已加载的收藏 / 发现 / 搜索缓存里反查作品，详情页可先渲染默认页面不必干等网络。 */
+    fun knownCloudWork(source: com.kiite.player.core.CloudSource, id: String): com.kiite.player.core.CloudWork? {
+        val key = id.trim()
+        val norm = if (source == com.kiite.player.core.CloudSource.DLSITE) {
+            com.kiite.player.core.CloudKeys.normalizeDlsiteCode(key) ?: key.uppercase()
+        } else key
+        fun match(w: com.kiite.player.core.CloudWork): Boolean = w.source == source && (
+            w.sourceId.equals(norm, ignoreCase = true) ||
+                (source == com.kiite.player.core.CloudSource.ASMR_ONE && w.numericId?.toString() == norm)
+            )
+        fun find(list: List<com.kiite.player.core.CloudWork>): com.kiite.player.core.CloudWork? = list.firstOrNull(::match)
+        val fav = cloudFavoritesState.value
+        val resolved = find(fav.asmrFavoriteWorks)
+            ?: find(fav.asmrWorks)
+            ?: find(localFavorites.value.map { it.work })
+            ?: find(fav.dlsiteWorks.map { it.work })
+            ?: find(cloudHomeFeed.value.asmr)
+            ?: find(cloudHomeFeed.value.dlsite)
+            ?: find(cloudExplore.value.items)
+        return resolved
+    }
+
     fun localProjectForCloudWork(work: com.kiite.player.core.CloudWork): Pair<ProjectEntry, List<TrackEntry>>? {
         val code = work.sourceId.trim().uppercase().takeIf { it.isNotEmpty() } ?: return null
         val result = library.scan.value ?: return null
@@ -2322,8 +2385,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 say("本地已有该作品，正在播放本地版本")
                 return
             }
+            // 作品已在本地，但这一首（通常是特典单曲）没有匹配到本地文件
+            say("本地已有该作品，但未找到对应的特典曲目")
+            return
         }
-        playCloudTracks(work, tracks, startIndex, lowQuality = lowQuality)
+        say("该作品尚未下载到本机，下载并解压入库后才能播放")
     }
 
     fun playCloudTracks(
@@ -2350,7 +2416,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         playback.playRemote(descriptors, startIndex.coerceIn(0, descriptors.size - 1))
     }
 
-    /** 列表里直接播放在线作品：本地已有则播本地，否则先拉一次详情/选轨再进统一远端播放队列。 */
+    /** 云端作品只播放已下载到本机的版本；未下载时给出明确下载提示。 */
     fun quickPlayCloudWork(work: com.kiite.player.core.CloudWork) {
         val local = localProjectForCloudWork(work)
         if (local != null && local.second.isNotEmpty()) {
@@ -2358,46 +2424,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             say("本地已有该作品，正在播放本地版本")
             return
         }
-        com.kiite.player.playback.RemotePlaybackRuntime.lowQualityPreferred = false
-        viewModelScope.launch {
-            val result = runCatching {
-                when (work.source) {
-                    com.kiite.player.core.CloudSource.ASMR_ONE -> {
-                        val id = work.numericId ?: error("缺少作品 id")
-                        cloudCatalog.fetchAsmrDetail(id)
-                    }
-                    com.kiite.player.core.CloudSource.DLSITE -> cloudCatalog.fetchDlsiteDetail(work.sourceId)
-                    com.kiite.player.core.CloudSource.LOCAL -> error("不是在线作品")
-                }
-            }
-            result.onSuccess { detail ->
-                val tracks = detail.mainTracks
-                if (tracks.isEmpty()) {
-                    say(
-                        when {
-                            detail.dlsiteOwned == false -> "未购买该作品，不能应用内在线播放"
-                            detail.dlsiteLoginRequired -> "请先登录 DLsite 后播放已购作品"
-                            detail.dlsiteCloudflareChallenge -> "需要先完成 DLsite 人机验证"
-                            detail.dlsitePlayable == false -> "该作品类型不支持应用内播放"
-                            else -> detail.error ?: "没有可播放的曲目"
-                        },
-                    )
-                } else {
-                    cloudSubtitles.setRefs(
-                        tracks.mapNotNull { t -> t.subtitleRef?.let { ref -> t.stableKey to ref } }.toMap(),
-                    )
-                    val desc = com.kiite.player.playback.RemotePlaybackRuntime.descriptorsFor(detail.work ?: work, tracks)
-                    if (desc.isEmpty()) {
-                        say("没有可播放的曲目")
-                    } else {
-                        playback.playRemote(desc, 0)
-                        say("开始播放：" + tracks.first().title)
-                    }
-                }
-            }.onFailure { e ->
-                say("在线播放失败：" + (e.message ?: e.javaClass.simpleName))
-            }
-        }
+        say("该作品尚未下载到本机，下载并解压入库后才能播放")
     }
 
     fun playPause() = playback.playPause()
@@ -3522,6 +3549,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setScrollSpeed(v: Float) = viewModelScope.launch { settingsStore.setScrollSpeed(v) }
     fun setFontScale(v: Float) = viewModelScope.launch { settingsStore.setFontScale(v) }
     fun setThemeMode(v: String) = viewModelScope.launch { settingsStore.setThemeMode(v) }
+    fun setDisplayMode(v: String) = viewModelScope.launch {
+        settingsStore.setDisplayMode(com.kiite.player.core.DisplayMode.of(v).id)
+    }
     fun setSkinStyle(v: String) = viewModelScope.launch { settingsStore.setSkinStyle(v) }
     fun setShowPlaylist(v: Boolean) = viewModelScope.launch { settingsStore.setShowPlaylist(v) }
     fun setNoUpdatePrompt(v: Boolean) = viewModelScope.launch { settingsStore.setNoUpdatePrompt(v) }
@@ -4061,4 +4091,6 @@ data class LibraryIntent(
     /** 跨页打开云端作品详情：`"asmrone"` / `"dlsite"`，配合 [cloudId]。 */
     val cloudSource: String? = null,
     val cloudId: String? = null,
+    /** 进曲库后直接打开统一收藏中心（本机收藏 / DLsite / kikoeru）。 */
+    val openFavorites: Boolean = false,
 )

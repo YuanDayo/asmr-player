@@ -14,6 +14,10 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -187,6 +191,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
+import coil.imageLoader
 import coil.request.ImageRequest
 import com.kiite.player.ui.components.AsmrFilterChip
 import com.kiite.player.core.ParallelLayout
@@ -599,14 +604,41 @@ internal fun ImageViewer(
     var scale by remember { mutableStateOf(1f) }
     var offsetX by remember { mutableStateOf(0f) }
     var offsetY by remember { mutableStateOf(0f) }
-    // 未放大时的纵向拖动累计，用来「滑走即隐藏」
+    // 未放大时的拖拽累计：纵向上滑/下滑关闭，横向超过阈值切换上一张 / 下一张（首尾循环）
+    var dragX by remember { mutableStateOf(0f) }
     var dragY by remember { mutableStateOf(0f) }
-    // 换图时复位缩放
+    val releases = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    // 令牌是 @Composable getter，先在组合阶段取好，pointerInput 协程里只做 toPx
+    val swipeThresholdDp = Spacing.xxl + Spacing.xxl + Spacing.sm
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val swipeThresholdPx = with(density) { swipeThresholdDp.toPx() }
+    val closeThresholdPx = with(density) { (Spacing.xxl * 4).toPx() }
+    // 换图时复位缩放与拖拽
     LaunchedEffect(index) {
         scale = 1f
         offsetX = 0f
         offsetY = 0f
         dragY = 0f
+        dragX = 0f
+    }
+    // 预取相邻前后各一张，减少切图白屏
+    val preloadContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(index, images) {
+        if (images.size <= 1) return@LaunchedEffect
+        val loader = preloadContext.imageLoader
+        val neighbors = listOf(
+            (index - 1 + images.size) % images.size,
+            (index + 1) % images.size,
+        ).distinct().filter { it != index }
+        neighbors.forEach { i ->
+            runCatching {
+                loader.enqueue(
+                    ImageRequest.Builder(preloadContext)
+                        .data(imageModel(images[i]))
+                        .build(),
+                )
+            }
+        }
     }
     fun resetZoom() {
         scale = 1f
@@ -648,7 +680,7 @@ internal fun ImageViewer(
             key(index, imageRetry) {
                 SubcomposeAsyncImage(
                     model = imageModel(images[index]),
-                    contentDescription = "图片，双击放大，上滑关闭",
+                    contentDescription = "图片，左右滑动切换，双击放大，上滑关闭",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
@@ -656,8 +688,8 @@ internal fun ImageViewer(
                         .graphicsLayer(
                             scaleX = scale,
                             scaleY = scale,
-                            translationX = offsetX,
-                            translationY = offsetY,
+                            translationX = offsetX + if (scale <= 1.01f) dragX else 0f,
+                            translationY = offsetY + if (scale <= 1.01f) dragY else 0f,
                         )
                         .pointerInput(index) {
                             detectTapGestures(
@@ -666,22 +698,106 @@ internal fun ImageViewer(
                                 },
                             )
                         }
-                        .pointerInput(index) {
-                            detectTransformGestures { _, pan, zoom, _ ->
-                                val next = (scale * zoom).coerceIn(1f, 4f)
-                                if (next > 1.01f) {
-                                    scale = next
-                                    offsetX += pan.x
-                                    offsetY += pan.y
-                                } else {
-                                    scale = 1f
-                                    offsetX = 0f
-                                    offsetY = 0f
-                                    // 没放大时，纵向滑走就关闭
-                                    dragY += pan.y
-                                    if (kotlin.math.abs(dragY) > 120f) onClose()
+                        .pointerInput(index, images.size) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                var anyPressed = true
+                                // 0 = 未锁定，1 = 横向翻页，2 = 纵向关闭
+                                var axis = 0
+                                while (anyPressed) {
+                                    val event = awaitPointerEvent()
+                                    val pressed = event.changes.filter { it.pressed }
+                                    anyPressed = pressed.isNotEmpty()
+                                    if (pressed.size >= 2) {
+                                        // 双指缩放 / 平移：放大后只移动图片，不触发切图
+                                        axis = 0
+                                        val zoom = event.calculateZoom()
+                                        val pan = event.calculatePan()
+                                        val next = (scale * zoom).coerceIn(1f, 4f)
+                                        scale = next
+                                        if (next > 1.01f) {
+                                            offsetX += pan.x
+                                            offsetY += pan.y
+                                            dragX = 0f
+                                            dragY = 0f
+                                        } else {
+                                            offsetX = 0f
+                                            offsetY = 0f
+                                        }
+                                        event.changes.forEach { it.consume() }
+                                    } else if (pressed.size == 1) {
+                                        val change = pressed.first()
+                                        val dx = change.position.x - change.previousPosition.x
+                                        val dy = change.position.y - change.previousPosition.y
+                                        if (dx != 0f || dy != 0f) {
+                                            if (scale > 1.01f) {
+                                                // 放大态：水平 / 垂直拖动都用于平移，不切图、不关闭
+                                                offsetX += dx
+                                                offsetY += dy
+                                            } else {
+                                                if (axis == 0 && (kotlin.math.abs(dx) > 2f || kotlin.math.abs(dy) > 2f)) {
+                                                    axis = if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) 1 else 2
+                                                }
+                                                if (axis == 1) {
+                                                    dragX += dx
+                                                    dragY = 0f
+                                                } else if (axis == 2) {
+                                                    dragY += dy
+                                                    dragX = 0f
+                                                }
+                                            }
+                                            change.consume()
+                                        }
+                                    }
+                                }
+                                // 松手：先记下结果，动画放到 awaitEachGesture 外面执行
+                                var release = 0 // 0 回弹，1 下一张，2 上一张，3 下滑关闭，4 上滑关闭
+                                if (scale <= 1.01f) {
+                                    val tx = dragX
+                                    val ty = dragY
+                                    release = when {
+                                        tx <= -swipeThresholdPx && images.size > 1 -> 1
+                                        tx >= swipeThresholdPx && images.size > 1 -> 2
+                                        ty >= closeThresholdPx -> 3
+                                        ty <= -closeThresholdPx -> 4
+                                        else -> 0
+                                    }
+                                }
+                                releases.value = release
+                            }
+                            when (releases.value) {
+                                1 -> {
+                                    val a = androidx.compose.animation.core.Animatable(dragX)
+                                    a.animateTo(-size.width.toFloat(), Motion.settle()) { dragX = value }
+                                    index = (index + 1) % images.size
+                                    dragX = 0f
+                                }
+                                2 -> {
+                                    val a = androidx.compose.animation.core.Animatable(dragX)
+                                    a.animateTo(size.width.toFloat(), Motion.settle()) { dragX = value }
+                                    index = (index - 1 + images.size) % images.size
+                                    dragX = 0f
+                                }
+                                3, 4 -> {
+                                    val a = androidx.compose.animation.core.Animatable(dragY)
+                                    val target = if (releases.value == 3) size.height.toFloat() else -size.height.toFloat()
+                                    a.animateTo(target, Motion.settle()) { dragY = value }
+                                    onClose()
+                                    dragY = 0f
+                                }
+                                else -> {
+                                    // 松手吸附回原位
+                                    val ax = androidx.compose.animation.core.Animatable(dragX)
+                                    val ay = androidx.compose.animation.core.Animatable(dragY)
+                                    kotlinx.coroutines.coroutineScope {
+                                        launch { ax.animateTo(0f, Motion.settle()) { dragX = value } }
+                                        launch { ay.animateTo(0f, Motion.settle()) { dragY = value } }
+                                    }
                                 }
                             }
+                            releases.value = 0
+                            dragX = 0f
+                            dragY = 0f
                         },
                     loading = {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

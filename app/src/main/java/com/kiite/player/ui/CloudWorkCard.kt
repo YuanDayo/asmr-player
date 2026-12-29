@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
@@ -44,6 +46,9 @@ fun CloudWorkCard(
     badge: String? = null,
     modifier: Modifier = Modifier,
     onPlay: (() -> Unit)? = null,
+    /** 非空时在卡片内显示本机收藏爱心；点击爱心切换本机收藏。 */
+    localFavorite: Boolean? = null,
+    onToggleLocalFavorite: (() -> Unit)? = null,
 ) {
     Row(
         modifier
@@ -112,6 +117,15 @@ fun CloudWorkCard(
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (localFavorite != null && onToggleLocalFavorite != null) {
+            androidx.compose.material3.IconButton(onClick = onToggleLocalFavorite) {
+                Icon(
+                    if (localFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    contentDescription = if (localFavorite) "取消本机收藏" else "加入本机收藏",
+                    tint = if (localFavorite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

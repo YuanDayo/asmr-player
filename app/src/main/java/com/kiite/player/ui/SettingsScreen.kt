@@ -2,6 +2,9 @@
 
 package com.kiite.player.ui
 
+import com.kiite.player.ui.components.CompactSearchField
+
+import androidx.compose.animation.togetherWith
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
@@ -32,6 +35,13 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import com.kiite.player.core.SettingsAnchors
+import com.kiite.player.core.SettingsSearchEntry
+import com.kiite.player.core.SettingsSearchGroup
+import com.kiite.player.core.SettingsSearchIndex
+import com.kiite.player.core.SettingsSearchPage
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.CleaningServices
@@ -233,12 +243,66 @@ fun SettingsScreen(
     /** 首页「已购作品」空态点「去登录 DLsite」：直接拉起登录页，不落在设置主页。 */
     requestLogin: Boolean = false,
     onLoginHandled: () -> Unit = {},
+    /** 云端页「下载管理」：直接落到下载管理子页。 */
+    requestDownloads: Boolean = false,
+    onDownloadsHandled: () -> Unit = {},
+    /** 侧边栏全局搜索点设置项：直接跳到对应分组/子页并高亮。 */
+    requestSearchEntry: SettingsSearchEntry? = null,
+    onSearchEntryHandled: () -> Unit = {},
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var route by remember { mutableStateOf<SettingsRoute>(SettingsRoute.Home) }
     // 记录子页是从哪个一级分组点进来的：子页返回时回到那个分组页，而不是直接回主页
     var lastGroup by remember { mutableStateOf<SettingsGroup?>(null) }
     var showLogin by remember { mutableStateOf(false) }
+    // 设置搜索跳转后的目标行高亮：token 每次跳转递增，短暂高亮后自动清空。
+    var searchFocusAnchor by remember { mutableStateOf<String?>(null) }
+    var searchFocusToken by remember { mutableIntStateOf(0) }
+    val openSearchEntry: (SettingsSearchEntry) -> Unit = { entry ->
+        val page = entry.page?.let { p ->
+            when (p) {
+                SettingsSearchPage.PROFILE -> SettingsPage.PROFILE
+                SettingsSearchPage.APPEARANCE -> SettingsPage.APPEARANCE
+                SettingsSearchPage.LIBRARY -> SettingsPage.LIBRARY
+                SettingsSearchPage.SCRIPT -> SettingsPage.SCRIPT
+                SettingsSearchPage.PLAYBACK -> SettingsPage.PLAYBACK
+                SettingsSearchPage.DOWNLOADS -> SettingsPage.DOWNLOADS
+                SettingsSearchPage.COMPAT -> SettingsPage.COMPAT
+                SettingsSearchPage.BACKUP -> SettingsPage.BACKUP
+                SettingsSearchPage.TRANSFER -> SettingsPage.TRANSFER
+                SettingsSearchPage.DEBUG -> SettingsPage.DEBUG
+                SettingsSearchPage.ABOUT -> SettingsPage.ABOUT
+                SettingsSearchPage.DONATE -> SettingsPage.DONATE
+                SettingsSearchPage.TERMS -> SettingsPage.TERMS
+                SettingsSearchPage.DISCLAIMER -> SettingsPage.DISCLAIMER
+            }
+        }
+        val group = when (entry.group) {
+            SettingsSearchGroup.HOME -> SettingsGroup.GENERAL
+            SettingsSearchGroup.GENERAL -> SettingsGroup.GENERAL
+            SettingsSearchGroup.TOOLS -> SettingsGroup.TOOLS
+            SettingsSearchGroup.DATA -> SettingsGroup.DATA
+            SettingsSearchGroup.PLAYBACK -> SettingsGroup.PLAYBACK
+            SettingsSearchGroup.LEGAL -> SettingsGroup.LEGAL
+            SettingsSearchGroup.OTHER -> SettingsGroup.OTHER
+        }
+        // 搜索结果返回时直接回设置主页，符合「搜索进入、返回退出」的预期
+        lastGroup = null
+        route = if (page != null) SettingsRoute.Page(page) else SettingsRoute.Group(group)
+        searchFocusAnchor = entry.anchor
+        searchFocusToken++
+    }
+    LaunchedEffect(searchFocusToken) {
+        if (searchFocusAnchor != null) {
+            kotlinx.coroutines.delay(1900L)
+            searchFocusAnchor = null
+        }
+    }
+    LaunchedEffect(requestSearchEntry?.id) {
+        val entry = requestSearchEntry ?: return@LaunchedEffect
+        openSearchEntry(entry)
+        onSearchEntryHandled()
+    }
     LaunchedEffect(requestProfile) {
         if (requestProfile) {
             lastGroup = null
@@ -253,10 +317,25 @@ fun SettingsScreen(
             onLoginHandled()
         }
     }
+    LaunchedEffect(requestDownloads) {
+        if (requestDownloads) {
+            lastGroup = SettingsGroup.DATA
+            route = SettingsRoute.Page(SettingsPage.DOWNLOADS)
+            onDownloadsHandled()
+        }
+    }
     // 登录页开着时把整层 chrome 交出去（顶栏、导航胶囊、左右切页都让位），
     // 否则「完成」被顶栏压住点不到。离场（含整页被销毁）时一定复位。
     LaunchedEffect(showLogin) { onOverlayChange(showLogin) }
-    DisposableEffect(Unit) { onDispose { onOverlayChange(false) } }
+    // 设置二级 / 三级页：迷你条收成右侧迷你球（miniBarOnly 由 AppRoot 渲染球）
+    val settingsSecondary = route != SettingsRoute.Home || showLogin
+    LaunchedEffect(settingsSecondary) { vm.setMiniBarOnly(settingsSecondary) }
+    DisposableEffect(Unit) {
+        onDispose {
+            vm.setMiniBarOnly(false)
+            onOverlayChange(false)
+        }
+    }
     // 重复点「设置」标签：返回设置主页（已在主页时由 SettingsHome 自己滚回顶部）
     //
     // 只对**变化**反应：计数是全局的，用户上一轮在别处重复点过同一标签时，本页首次组合
@@ -280,9 +359,24 @@ fun SettingsScreen(
         } else {
             // 主页 ↔ 分组页 ↔ 子页面之间淡切，去掉原来 `if/else` 的硬切；
             // 设置页是整页滚动内容，用 150ms 淡变足够顺，也不像整屏平移那样每帧重绘。
-            Crossfade(
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalSettingsSearchFocus provides SettingsSearchFocus(searchFocusAnchor, searchFocusToken),
+            ) {
+            // 主页 → 分组 → 子页：前进从右侧推入，返回从左侧推回（与作品/云端二级页同一套具名转场）
+            fun routeDepth(r: SettingsRoute): Int = when (r) {
+                SettingsRoute.Home -> 0
+                is SettingsRoute.Group -> 1
+                is SettingsRoute.Page -> 2
+            }
+            androidx.compose.animation.AnimatedContent(
                 targetState = route,
-                animationSpec = Motion.standard(Motion.SHORT),
+                transitionSpec = {
+                    if (routeDepth(targetState) >= routeDepth(initialState)) {
+                        com.kiite.player.ui.theme.pagePushIn() togetherWith com.kiite.player.ui.theme.pagePushOut()
+                    } else {
+                        com.kiite.player.ui.theme.pagePopIn() togetherWith com.kiite.player.ui.theme.pagePopOut()
+                    }
+                },
                 label = "settingsPage",
             ) { target ->
                 when (target) {
@@ -291,12 +385,15 @@ fun SettingsScreen(
                         settings = settings,
                         onOpenProfile = {
                             lastGroup = null
+                            searchFocusAnchor = null
                             route = SettingsRoute.Page(SettingsPage.PROFILE)
                         },
                         onOpenGroup = { group ->
                             lastGroup = null
+                            searchFocusAnchor = null
                             route = SettingsRoute.Group(group)
                         },
+                        onOpenSearchEntry = openSearchEntry,
                     )
                     is SettingsRoute.Group -> SettingsGroupPage(
                         vm = vm,
@@ -304,9 +401,13 @@ fun SettingsScreen(
                         group = target.group,
                         onOpenPage = { page ->
                             lastGroup = target.group
+                            searchFocusAnchor = null
                             route = SettingsRoute.Page(page)
                         },
-                        onBack = { route = SettingsRoute.Home },
+                        onBack = {
+                            searchFocusAnchor = null
+                            route = SettingsRoute.Home
+                        },
                     )
                     is SettingsRoute.Page -> SettingsSubPage(
                         vm = vm,
@@ -314,9 +415,11 @@ fun SettingsScreen(
                         page = target.page,
                         onLogin = { showLogin = true },
                     ) {
+                        searchFocusAnchor = null
                         route = lastGroup?.let { SettingsRoute.Group(it) } ?: SettingsRoute.Home
                     }
                 }
+            }
             }
         }
     }
@@ -330,8 +433,11 @@ internal fun SettingsHome(
     settings: AppSettings,
     onOpenProfile: () -> Unit,
     onOpenGroup: (SettingsGroup) -> Unit,
+    onOpenSearchEntry: (SettingsSearchEntry) -> Unit = {},
 ) {
     val loginState by vm.dlsiteLoginState.collectAsStateWithLifecycle()
+    val favoritesState by vm.cloudFavoritesState.collectAsStateWithLifecycle()
+    var searchQuery by remember { mutableStateOf("") }
     val settingsScroll = rememberScrollState()
     // 顶栏不再是固定条：往上滑时它才淡入成磨砂条，这里把滚动进度报上去
     com.kiite.player.ui.theme.TrackTopBar(settingsScroll)
@@ -345,18 +451,29 @@ internal fun SettingsHome(
         // 大标题：跟着内容一起滚走，替代以前那条固定的「设置」（参考 HyperOS 的大标题）
         androidx.compose.material3.Text(
             "设置",
-            modifier = Modifier.padding(start = Spacing.lg, top = Spacing.sm, bottom = Spacing.xs),
+            modifier = Modifier.padding(start = Spacing.lg + TouchTarget.min + Spacing.xs, top = Spacing.sm, bottom = Spacing.xs),
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
         )
         Spacer(Modifier.height(Spacing.xs))
-
+        CompactSearchField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = "搜索设置",
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.md, vertical = Spacing.xs),
+        )
+        if (searchQuery.isNotBlank()) {
+            SettingsSearchResults(searchQuery, onOpenSearchEntry)
+        } else {
         MiuixSettingsGroup {
             MiuixSettingsRow(
                 icon = Icons.Default.Person,
                 title = SettingsPage.PROFILE.label,
                 summary = (if (settings.nickname.isBlank()) "昵称与头像（随备份一起走）" else settings.nickname) +
-                    " · DLsite " + dlsiteStateLabel(loginState),
+                    " · DLsite " + dlsiteStateLabel(loginState) +
+                    " · kikoeru " + kikoeruAccountLabel(favoritesState),
             ) { onOpenProfile() }
             SettingsGroup.entries.forEach { group ->
                 MiuixDivider()
@@ -389,8 +506,54 @@ internal fun SettingsHome(
                 ) { vm.debugPlayDlsiteFirst() }
             }
         }
-
+        }
         Spacer(Modifier.height(Spacing.xl))
+    }
+}
+
+/** 设置搜索结果：标题 + 面包屑（分组 › 页面），点击跳转并定位高亮。 */
+@Composable
+internal fun SettingsSearchResults(
+    query: String,
+    onOpen: (SettingsSearchEntry) -> Unit,
+) {
+    val results = remember(query) { SettingsSearchIndex.search(query) }
+    if (results.isEmpty()) {
+        Text(
+            "没有找到匹配的设置项，换个关键词试试（如「深色」「缓存」「kikoeru」）。",
+            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.lg),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.xs)) {
+        results.forEach { entry ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = Spacing.xs)
+                    .clip(asmrShape(Radius.lg))
+                    .background(asmrRowColor())
+                    .clickable { onOpen(entry) }
+                    .padding(horizontal = Spacing.gap14, vertical = Spacing.md),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(entry.title, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        entry.breadcrumb,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Icon(
+                    Icons.Default.ChevronRight,
+                    null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
@@ -471,12 +634,14 @@ internal fun ToolsSettingsGroup(vm: MainViewModel) {
                 unmatchedProjects > 0 -> "有 " + unmatchedProjects + " 部作品缺台本，点开逐首指定"
                 else -> "全部音频都匹配到了台本"
             },
+            anchor = SettingsAnchors.TOOLS_REPORT,
         ) { showScriptReport = true }
         MiuixDivider()
         MiuixSettingsRow(
             icon = Icons.Default.CheckCircle,
             title = "作品体检",
             summary = "空作品 · 可疑小文件 · 跨作品重复检测",
+            anchor = SettingsAnchors.TOOLS_AUDIT,
         ) { showAudit = true }
     }
     if (showScriptReport) {
@@ -557,6 +722,7 @@ internal fun DataSettingsGroup(
                 " 条 · 今日 " + com.kiite.player.core.HistoryMath.formatDuration(
                 com.kiite.player.core.HistoryMath.todayMs(history.dailyListenedMs, System.currentTimeMillis()),
             ),
+            anchor = SettingsAnchors.DATA_BOOKMARKS,
         ) { showBookmarks = true }
     }
     if (showBookmarks) {
@@ -616,6 +782,7 @@ internal fun OtherSettingsGroup(vm: MainViewModel, onOpenPage: (SettingsPage) ->
             summary = "封面与图片缓存 " +
                 com.kiite.player.data.CacheManager.format(cacheBytes) +
                 " · 不删曲库与已下载文件",
+            anchor = SettingsAnchors.OTHER_CACHE,
         ) { showClearCache = true }
         MiuixDivider()
         MiuixSettingsRow(
@@ -685,6 +852,7 @@ internal fun MiuixSettingsRow(
     icon: ImageVector,
     title: String,
     summary: String?,
+    anchor: String? = null,
     onClick: () -> Unit,
 ) {
     // 深色模式下外层分组已经是深色大卡片，行再贴一张「亮一档的小卡」就成了
@@ -719,20 +887,27 @@ internal fun MiuixSettingsRow(
             )
         }
     }
-    if (dark) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-        ) { content() }
+    val row: @Composable () -> Unit = {
+        if (dark) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+            ) { content() }
+        } else {
+            MiuixCard(
+                modifier = Modifier.fillMaxWidth(),
+                color = asmrRowColor(),
+                insideMargin = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md),
+                onClick = onClick,
+            ) { content() }
+        }
+    }
+    if (anchor != null) {
+        SettingsSearchTarget(anchor, Modifier.fillMaxWidth()) { row() }
     } else {
-        MiuixCard(
-            modifier = Modifier.fillMaxWidth(),
-            color = asmrRowColor(),
-            insideMargin = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md),
-            onClick = onClick,
-        ) { content() }
+        row()
     }
 }
 
@@ -934,7 +1109,14 @@ internal fun ProfilePage(vm: MainViewModel, settings: AppSettings, onLogin: () -
             icon = Icons.Default.Save,
         )
 
-        // DLsite 是账号相关能力，挪进个人资料：设置主页不再单独占一行。
+        // 平台账号：kikoeru（asmr.one）与 DLsite 同列在个人资料里。
+        MiuixDivider()
+        Text(
+            "平台账号",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        KikoeruAccountSection(vm)
         MiuixDivider()
         Text(
             "DLsite 账号与下载",
@@ -1370,30 +1552,37 @@ internal fun DownloadTaskRow(
  * 标题 → 内容 12dp；字段标签 → 控件 8dp；说明段与上一块 6dp。
  */
 @Composable
-internal fun SectionCard(title: String, content: @Composable () -> Unit) {
-    MiuixCard(
-        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.sm),
-        cornerRadius = Radius.lg,
-        insideMargin = PaddingValues(Spacing.lg),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .width(Stroke.medium)
-                    .height(SettingsDim.sectionBar)
-                    .background(MaterialTheme.colorScheme.primary),
-            )
-            Spacer(Modifier.width(Spacing.sm))
-            Text(
-                title,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = SettingsDim.sectionTracking,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+internal fun SectionCard(title: String, anchor: String? = null, content: @Composable () -> Unit) {
+    val card: @Composable () -> Unit = {
+        MiuixCard(
+            modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.sm),
+            cornerRadius = Radius.lg,
+            insideMargin = PaddingValues(Spacing.lg),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .width(Stroke.medium)
+                        .height(SettingsDim.sectionBar)
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+                Spacer(Modifier.width(Spacing.sm))
+                Text(
+                    title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = SettingsDim.sectionTracking,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(Spacing.md))
+            content()
         }
-        Spacer(Modifier.height(Spacing.md))
-        content()
+    }
+    if (anchor != null) {
+        SettingsSearchTarget(anchor, Modifier.fillMaxWidth()) { card() }
+    } else {
+        card()
     }
 }
 

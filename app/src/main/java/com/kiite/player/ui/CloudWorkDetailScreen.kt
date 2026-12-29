@@ -115,6 +115,13 @@ fun CloudWorkDetailScreen(
         CloudDetailState(source = source, id = id, loading = true)
     }
     val favorites by vm.localFavorites.collectAsStateWithLifecycle()
+    val favoritesState by vm.cloudFavoritesState.collectAsStateWithLifecycle()
+    val exploreState by vm.cloudExplore.collectAsStateWithLifecycle()
+    val homeFeedState by vm.cloudHomeFeed.collectAsStateWithLifecycle()
+    val seedWork = remember(source, id, favoritesState, exploreState, homeFeedState, favorites) {
+        vm.knownCloudWork(source, id)
+    }
+    val displayDetail = if (detail.work == null && seedWork != null) detail.copy(work = seedWork) else detail
     val settings by vm.settings.collectAsStateWithLifecycle()
     val currentRemote by vm.currentRemote.collectAsStateWithLifecycle()
     val dlsiteMeta by vm.dlsite.collectAsStateWithLifecycle()
@@ -135,8 +142,7 @@ fun CloudWorkDetailScreen(
                     if (vm.localProjectForCloudWork(w) != null) {
                         vm.playCloudOrLocal(w, detail.mainTracks, 0)
                     } else {
-                        vm.playCloudTracks(w, detail.mainTracks, 0)
-                        vm.say("开始播放 DLsite Play：" + w.title + "（优化版音质）")
+                        vm.say("该作品尚未下载到本机，请先下载后再播放")
                     }
                 }
                 detail.dlsiteLoginRequired || detail.dlsiteCloudflareChallenge -> Unit
@@ -175,15 +181,16 @@ fun CloudWorkDetailScreen(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        val work = detail.work
+        val work = displayDetail.work
         when {
-            detail.loading -> {
+            // 只有完全未知作品（没有收藏/发现/搜索缓存）才整页加载；有缓存时先渲染默认详情页
+            detail.loading && work == null -> {
                 com.kiite.player.ui.components.SubPageTopBar(title = "云端详情", onBack = onBack, titleStyle = MaterialTheme.typography.titleLarge)
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     InlineLoading(text = "正在加载云端详情…", style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            !detail.error.isNullOrBlank() -> {
+            !detail.error.isNullOrBlank() && work == null -> {
                 com.kiite.player.ui.components.SubPageTopBar(title = "云端详情", onBack = onBack, titleStyle = MaterialTheme.typography.titleLarge)
                 Column(
                     Modifier.fillMaxSize().padding(Spacing.xl),
@@ -205,7 +212,7 @@ fun CloudWorkDetailScreen(
                     Text("没有找到作品", style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            settings.hideR18 && detail.isBlockedByR18 -> {
+            settings.hideR18 && (work?.isR18 == true) -> {
                 com.kiite.player.ui.components.SubPageTopBar(title = "云端详情", onBack = onBack, titleStyle = MaterialTheme.typography.titleLarge)
                 Column(
                     Modifier.fillMaxSize().padding(Spacing.xl),
@@ -223,8 +230,8 @@ fun CloudWorkDetailScreen(
             }
             else -> CloudDetailBody(
                 vm = vm,
-                detail = detail,
-                work = work,
+                detail = displayDetail,
+                work = work!!,
                 favorites = favorites,
                 currentRemoteKey = currentRemote?.stableKey,
                 dlsiteMeta = dlsiteMeta,
@@ -294,8 +301,13 @@ private fun CloudDetailBody(
     val scan by vm.scan.collectAsStateWithLifecycle()
     val localTracks = remember(work, scan) { vm.localProjectForCloudWork(work)?.second.orEmpty() }
     val hasLocalCopy = localTracks.isNotEmpty()
-    val canPlay = hasLocalCopy || (detail.mainTracks.isNotEmpty() &&
-        (detail.source == CloudSource.ASMR_ONE || detail.dlsitePlayable == true))
+    // 只有已下载到本机（并在本地曲库识别到）的作品才能播放；云端只展示详情与下载入口
+    val canPlay = hasLocalCopy
+    val downloadFirstHint = if (work.source == CloudSource.DLSITE) {
+        "该作品尚未下载到本机：请先下载并解压入库，随后可播放本地版本"
+    } else {
+        "该作品尚未下载到本机：请先点「下载」保存并解压入库，随后可播放本地版本"
+    }
     val coverUrl = work.coverUrl?.takeIf { it.isNotBlank() }
     var showCoverViewer by remember { mutableStateOf(false) }
     if (showCoverViewer && coverUrl != null) {
@@ -357,10 +369,16 @@ private fun CloudDetailBody(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 PrimaryAction(
-                    text = "播放全部",
-                    icon = Icons.Default.PlayArrow,
-                    enabled = canPlay,
-                    onClick = { vm.playCloudOrLocal(work, detail.mainTracks, 0, lowQuality = lowQuality) },
+                    text = if (hasLocalCopy) "播放全部" else "需要先下载",
+                    icon = if (hasLocalCopy) Icons.Default.PlayArrow else Icons.Default.Download,
+                    enabled = true,
+                    onClick = {
+                        if (hasLocalCopy) {
+                            vm.playCloudOrLocal(work, detail.mainTracks, 0, lowQuality = lowQuality)
+                        } else {
+                            vm.say(downloadFirstHint)
+                        }
+                    },
                     modifier = Modifier.weight(1f),
                 )
                 if (detail.source == CloudSource.ASMR_ONE && onDownloadAsmr != null) {
@@ -387,6 +405,57 @@ private fun CloudDetailBody(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs),
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.primary,
+                )
+            }
+            item(key = "local-tracks-header") {
+                CloudSectionTitle("本地曲目　" + localTracks.size + " 曲")
+            }
+            itemsIndexed(localTracks, key = { _, t -> "local:" + t.path }) { index, track ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { vm.playTrack(track, localTracks) }
+                        .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        (index + 1).toString().padStart(2, '0'),
+                        modifier = Modifier.width(Spacing.xxl),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(Spacing.sm))
+                    Text(
+                        track.baseName,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Icon(
+                        Icons.Default.PlayArrow,
+                        "播放 " + track.baseName,
+                        tint = scheme.primary,
+                    )
+                }
+            }
+        } else {
+            item(key = "download-first-hint") {
+                Text(
+                    "尚未下载到本机：下载并解压入库后才能播放；当前仅展示云端详情与下载入口。",
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (!detail.error.isNullOrBlank() && hasLocalCopy) {
+            item(key = "detail-error") {
+                Text(
+                    detail.error!!,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.error,
                 )
             }
         }
@@ -449,7 +518,16 @@ private fun CloudDetailBody(
                 }
             }
         }
-        if (detail.source == CloudSource.ASMR_ONE) {
+        if (detail.source == CloudSource.ASMR_ONE && !hasLocalCopy) {
+            if (detail.loading) {
+                item(key = "detail-loading") {
+                    InlineLoading(
+                        text = "正在加载曲目信息…",
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
             item(key = "quality") {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs),
@@ -468,7 +546,7 @@ private fun CloudDetailBody(
                 }
             }
             item(key = "main-header") {
-                CloudSectionTitle("曲目　" + detail.mainTracks.size + " 曲")
+                CloudSectionTitle("曲目　" + detail.mainTracks.size + " 曲（下载后可播放）")
             }
             if (detail.mainTracks.isEmpty()) {
                 item(key = "tracks-empty") {
@@ -484,8 +562,9 @@ private fun CloudDetailBody(
                 CloudTrackRow(
                     track = track,
                     index = index,
-                    playing = currentRemoteKey == track.stableKey,
-                    onClick = { vm.playCloudOrLocal(work, detail.mainTracks, index, lowQuality = lowQuality) },
+                    playing = false,
+                    locked = true,
+                    onClick = { vm.say(downloadFirstHint) },
                 )
             }
             if (detail.bonusTracks.isNotEmpty()) {
@@ -504,25 +583,30 @@ private fun CloudDetailBody(
                     CloudTrackRow(
                         track = track,
                         index = index,
-                        playing = currentRemoteKey == track.stableKey,
-                        onClick = {
-                            vm.playCloudOrLocal(
-                                work, listOf(track), 0,
-                                lowQuality = lowQuality, indexFallback = false,
-                            )
-                        },
+                        playing = false,
+                        locked = true,
+                        onClick = { vm.say(downloadFirstHint) },
                     )
                 }
             }
             item(key = "source-foot") {
                 Text(
-                    "在线流为 asmr.one 镜像提供的公开播放地址；断网或镜像异常时可重试，字幕加载失败不影响音频。",
+                    "未下载的作品仅展示曲目清单；先下载并解压入库，即可在本地曲库中播放。",
                     modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.lg),
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.onSurfaceVariant,
                 )
             }
-        } else {
+        } else if (!hasLocalCopy) {
+            if (detail.loading) {
+                item(key = "detail-loading") {
+                    InlineLoading(
+                        text = "正在加载作品信息…",
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
             item(key = "dlsite-play") {
                 val code = work.sourceId
                 val officialPlayUrl = com.kiite.player.core.DlsiteAuth.playUrl(code)
@@ -549,8 +633,9 @@ private fun CloudDetailBody(
                     CloudTrackRow(
                         track = track,
                         index = index,
-                        playing = currentRemoteKey == track.stableKey,
-                        onClick = { vm.playCloudOrLocal(work, detail.mainTracks, index) },
+                        playing = false,
+                        locked = true,
+                        onClick = { vm.say(downloadFirstHint) },
                     )
                 }
             }
@@ -562,8 +647,9 @@ private fun CloudDetailBody(
                     CloudTrackRow(
                         track = track,
                         index = index,
-                        playing = currentRemoteKey == track.stableKey,
-                        onClick = { vm.playCloudOrLocal(work, listOf(track), 0, indexFallback = false) },
+                        playing = false,
+                        locked = true,
+                        onClick = { vm.say(downloadFirstHint) },
                     )
                 }
             }
@@ -707,9 +793,12 @@ private fun CloudTrackRow(
     index: Int,
     playing: Boolean,
     onClick: () -> Unit,
+    /** 未下载到本机：只展示下载态，点击提示先下载。 */
+    locked: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val badges = listOfNotNull(
+        if (locked) "需要先下载" else null,
         track.durationMs?.takeIf { it > 0 }?.let { TimeFormat.clock(it) },
         track.subtitleRef?.let { "字幕" },
         track.format?.uppercase()?.takeIf { it.isNotBlank() },
@@ -726,11 +815,20 @@ private fun CloudTrackRow(
                     .background(if (playing) scheme.primary else scheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    (index + 1).toString().padStart(2, '0'),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (playing) scheme.onPrimary else scheme.onSurfaceVariant,
-                )
+                if (locked) {
+                    Icon(
+                        Icons.Default.Download,
+                        "需要先下载",
+                        Modifier.size(IconSize.sm),
+                        tint = scheme.onSurfaceVariant,
+                    )
+                } else {
+                    Text(
+                        (index + 1).toString().padStart(2, '0'),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (playing) scheme.onPrimary else scheme.onSurfaceVariant,
+                    )
+                }
             }
         },
         onClick = onClick,

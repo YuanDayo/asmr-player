@@ -149,6 +149,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.kiite.player.core.LibraryFilterItem
+import com.kiite.player.core.DisplayMode
 import com.kiite.player.core.LibraryFilterSpec
 import com.kiite.player.core.LibraryOrigin
 import com.kiite.player.core.ProjectEntry
@@ -280,12 +281,21 @@ fun LibraryScreen(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit = {}) {
 @Composable
 internal fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val displayMode = DisplayMode.of(settings.displayMode)
+    val restrictedMode by vm.restrictedMode.collectAsStateWithLifecycle()
     val scan by vm.scan.collectAsStateWithLifecycle()
     val scanning by vm.scanning.collectAsStateWithLifecycle()
     val selectedProject by vm.selectedProject.collectAsStateWithLifecycle()
     val manualLinks by vm.manualLinks.collectAsStateWithLifecycle()
     val currentTrack by vm.currentTrack.collectAsStateWithLifecycle()
     var showRootPicker by remember { mutableStateOf(false) }
+    val openRootPicker: () -> Unit = {
+        if (restrictedMode) {
+            vm.say("受限模式：未授予「所有文件访问」，选择目录需要先授权；在线浏览、收藏、账号与设置仍可用")
+        } else {
+            showRootPicker = true
+        }
+    }
     // 曲库筛选条件放在页面层：窄屏进作品详情时列表会离开组合，筛选不能跟着丢；
     // rememberSaveable 让进程被杀/配置变化后也能恢复。
     val libraryFilters = rememberSaveable(saver = LibraryFilterState.Saver) { LibraryFilterState() }
@@ -346,6 +356,13 @@ internal fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Uni
         vm.selectProject(path)
         vm.clearLibraryProjectIntent()
     }
+    // 快捷抽屉「收藏夹」：切到曲库后直接打开统一收藏中心
+    LaunchedEffect(homeProjectIntent?.openFavorites) {
+        if (homeProjectIntent?.openFavorites == true) {
+            cloudNav.openFavorites()
+            vm.consumeLibraryIntent()
+        }
+    }
     // 播放页「查看作品详情」跨页直达云端详情（远端曲目用）
     LaunchedEffect(homeProjectIntent?.cloudSource, homeProjectIntent?.cloudId) {
         val source = homeProjectIntent?.cloudSource ?: return@LaunchedEffect
@@ -363,22 +380,33 @@ internal fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Uni
     // 这两个站点只能「按词搜」（没有可浏览的首页），所以落点是「搜索页 + 云端来源」，
     // 而不是把用户丢进一个空列表 —— 那才是计划里说的「假入口」。
     var seedSourceTab by remember { mutableIntStateOf(0) }
+    var seedQuery by remember { mutableStateOf<String?>(null) }
     // 顶栏云图标和首页「更多」共用同一套云端探索：打开曲库搜索页并展开 kikoeru 云端结果
     val openCloudExplorePage: () -> Unit = {
         seedSourceTab = 3
+        seedQuery = null
         searchPageOpen = true
     }
     LaunchedEffect(homeProjectIntent?.source) {
         val source = homeProjectIntent?.source ?: return@LaunchedEffect
         seedSourceTab = if (source == "asmrone") 3 else 2
-        searchPageOpen = true
+        seedQuery = homeProjectIntent?.query
+        if (displayMode != DisplayMode.ONLINE) searchPageOpen = true
         // 消费一次就清空：否则退出搜索页再回曲库，还会被上一轮的来源套住
         vm.consumeLibraryIntent()
     }
     // 搜索页关掉后把来源种子清回 0：下次从顶栏放大镜进来要回到「曲目 / 作品」，
     // 不能还停在上一轮的 DLsite 云端栏。
+    var searchPageWasOpen by remember { mutableStateOf(false) }
     LaunchedEffect(searchPageOpen) {
-        if (!searchPageOpen) seedSourceTab = 0
+        if (searchPageOpen) {
+            searchPageWasOpen = true
+        } else if (searchPageWasOpen) {
+            // 只在「打开过又关闭」时清空种子；在线显示模式下搜索页从 never-open，不能误清外部搜索入口带进来的条件
+            searchPageWasOpen = false
+            seedSourceTab = 0
+            seedQuery = null
+        }
     }
 
     // 二级页面（下载页 / 作品页 / asmr.one 选文件）打开期间要通知外层「别接左右划切页」。
@@ -446,21 +474,72 @@ internal fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Uni
         )
     }
 
-    val rootPath = settings.rootPath
-    if (rootPath == null) {
-        EmptyLibrary(onChoose = { showRootPicker = true })
+    if (displayMode == DisplayMode.ONLINE) {
+        val topBar = LocalTopBarMetrics.current
+        Box(Modifier.fillMaxSize().padding(top = topBar.safeTop)) {
+            ProjectList(
+                vm = vm,
+                scan = scan,
+                coverOf = { vm.dlsiteCoverOf(it) },
+                currentPath = currentTrack?.path,
+                onPickScript = {},
+                onDownload = { downloadCode = it },
+                onBuy = { buyCode = it },
+                onAsmrBrowse = { asmrBrowse = it },
+                onAsmrPick = { cloudNav.openPicker(it) },
+                onAsmrDetail = {
+                    cloudNav.openDetail(com.kiite.player.core.CloudSource.ASMR_ONE, it.id.toString())
+                },
+                onDlsiteDetail = {
+                    cloudNav.openDetail(com.kiite.player.core.CloudSource.DLSITE, it)
+                },
+                onOpen = { vm.selectProject(it) },
+                showSearch = false,
+                searchOnly = true,
+                onlineOnly = true,
+                initialSourceTab = if (seedSourceTab >= 2) seedSourceTab else 3,
+                initialQuery = seedQuery,
+                listState = listState,
+                header = {
+                    Column(Modifier.fillMaxWidth().padding(start = Spacing.lg + ControlSize.bar + Spacing.sm, end = Spacing.md, top = Spacing.sm)) {
+                        Text(
+                            "在线内容",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            "云端探索 · 收藏与已购（受限模式下同样可用）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                onOpenFavorites = { cloudNav.openFavorites() },
+                onChangeRoot = openRootPicker,
+                reportOpen = scriptReportOpen,
+                onReportChange = { scriptReportOpen = it },
+            )
+        }
         return
     }
 
-    // 根目录失效（被删/移动/SD 卡拔出/权限收回）：给明确的修复路径，而不是停在旧列表
-    if (!File(rootPath).isDirectory) {
-        ErrorState(
-            title = "曲库目录不存在或不可读",
-            description = rootPath + "\n目录可能已被删除、移动，或存储权限被收回。重新选择一个目录即可恢复使用。",
-            icon = Icons.Default.FolderOpen,
-            action = { PrimaryAction(text = "重新选择文件夹", onClick = { showRootPicker = true }) },
-        )
-        return
+    val rootPath = settings.rootPath
+    if (!restrictedMode) {
+        if (rootPath == null) {
+            EmptyLibrary(onChoose = openRootPicker)
+            return
+        }
+
+        // 根目录失效（被删/移动/SD 卡拔出/权限收回）：给明确的修复路径，而不是停在旧列表
+        if (!File(rootPath).isDirectory) {
+            ErrorState(
+                title = "曲库目录不存在或不可读",
+                description = rootPath + "\n目录可能已被删除、移动，或存储权限被收回。重新选择一个目录即可恢复使用。",
+                icon = Icons.Default.FolderOpen,
+                action = { PrimaryAction(text = "重新选择文件夹", onClick = openRootPicker) },
+            )
+            return
+        }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -481,7 +560,7 @@ internal fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Uni
             Row(Modifier.fillMaxSize()) {
                 Column(Modifier.weight(1f).fillMaxHeight().padding(top = topBar.safeTop)) {
                     RootHeader(
-                        rootPath = rootPath,
+                        rootPath = rootPath.orEmpty(),
                         scanning = scanning,
                         projectCount = scan?.projectCount ?: 0,
                         trackCount = scan?.trackCount ?: 0,
@@ -489,7 +568,7 @@ internal fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Uni
                                                 onToggleSearch = { searchPageOpen = true },
                         onOpenOnline = openCloudExplorePage,
                         onRescan = { vm.refreshCloudShelf(); vm.rescan() },
-                        onChangeRoot = { showRootPicker = true },
+                        onChangeRoot = openRootPicker,
                         onOpenReport = { scriptReportOpen = true },
                     )
                     if (scanning && scan == null) {
@@ -516,7 +595,7 @@ internal fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Uni
                         listState = listState,
                         filters = libraryFilters,
                         compact = true,
-                        onChangeRoot = { showRootPicker = true },
+                        onChangeRoot = openRootPicker,
                         reportOpen = scriptReportOpen,
                         onReportChange = { scriptReportOpen = it },
                     )
@@ -624,7 +703,7 @@ internal fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Uni
                                 // 大标题块：ProjectList 把它当列表第一项塞进滚动容器
                                 header = {
                                     RootHeader(
-                                        rootPath = rootPath,
+                                        rootPath = rootPath.orEmpty(),
                                         scanning = scanning,
                                         projectCount = scan?.projectCount ?: 0,
                                         trackCount = scan?.trackCount ?: 0,
@@ -632,11 +711,11 @@ internal fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Uni
                                                                                 onToggleSearch = { searchPageOpen = true },
                         onOpenOnline = openCloudExplorePage,
                                         onRescan = { vm.refreshCloudShelf(); vm.rescan() },
-                                        onChangeRoot = { showRootPicker = true },
+                                        onChangeRoot = openRootPicker,
                                         onOpenReport = { scriptReportOpen = true },
                                     )
                                 },
-                                onChangeRoot = { showRootPicker = true },
+                                onChangeRoot = openRootPicker,
                                 reportOpen = scriptReportOpen,
                                 onReportChange = { scriptReportOpen = it },
                             )
@@ -714,9 +793,10 @@ internal fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Uni
                         searchOnly = true,
                         // 首页「DLsite / asmr.one」入口带来的来源（否则为 0，与改动前一致）
                         initialSourceTab = seedSourceTab,
+                        initialQuery = seedQuery,
                         listState = searchListState,
                         header = null,
-                        onChangeRoot = { showRootPicker = true },
+                        onChangeRoot = openRootPicker,
                         reportOpen = scriptReportOpen,
                         onReportChange = { scriptReportOpen = it },
                     )
@@ -776,8 +856,8 @@ internal fun RootHeader(
     // 大标题：曲库的「名字」放在内容里（参考图 4），跟着内容一起滚走；
     // 上滑之后由顶栏里那颗小标题接手 —— 以前这颗一直是固定在顶栏里的。
     androidx.compose.material3.Text(
-        "曲库",
-        modifier = Modifier.padding(start = Spacing.lg, top = Spacing.sm),
+        "作品",
+        modifier = Modifier.padding(start = Spacing.lg + ControlSize.bar + Spacing.sm, top = Spacing.sm),
         style = MaterialTheme.typography.headlineMedium,
         fontWeight = FontWeight.Bold,
     )
@@ -1000,6 +1080,12 @@ internal fun ProjectList(
      * 就是在那两个站里搜；不给的话（默认 0）与改动前完全一致。
      */
     initialSourceTab: Int = 0,
+    /** 外部搜索入口预填的关键词（如云端发现页的搜索框）。 */
+    initialQuery: String? = null,
+    /** 在线模式：只渲染在线内容（搜索 + 云端探索结果），不依赖本地曲库。 */
+    onlineOnly: Boolean = false,
+    /** 在线模式头部「收藏中心」入口。 */
+    onOpenFavorites: () -> Unit = {},
     /** 由外层持有，便于「上滑收起顶部 / 回到顶部」。 */
     listState: LazyListState,
     /**
@@ -1020,6 +1106,9 @@ internal fun ProjectList(
     header: (@Composable () -> Unit)? = null,
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val displayMode = DisplayMode.of(settings.displayMode)
+    val restrictedMode by vm.restrictedMode.collectAsStateWithLifecycle()
+    val permissionCtx = androidx.compose.ui.platform.LocalContext.current
     val scanning by vm.scanning.collectAsStateWithLifecycle()
     // 扫描失败原因：不再只靠一闪而过的提示，列表顶部保留可见的报告与重试入口
     val scanError by vm.scanError.collectAsStateWithLifecycle()
@@ -1042,6 +1131,9 @@ internal fun ProjectList(
     // 筛选状态委托给页级持有者（见 LibraryFilterState 注释）：本函数内继续用普通变量读写，
     // 进详情再返回时条件不变，列表也不必重扫一遍筛选项。
     var query by filters.query
+    LaunchedEffect(initialQuery, onlineOnly) {
+        if (!initialQuery.isNullOrBlank()) query = initialQuery
+    }
     // 筛选拆成两个：台本（有/无）+ 年龄限制（成人/全年龄），各自二级弹窗
     var scriptFilter by filters.scriptFilter
     var ratingFilter by filters.ratingFilter
@@ -1367,33 +1459,7 @@ internal fun ProjectList(
     }
     // 已识别的作品数量变了就重建筛选项
     val q0 = vm.dlsiteCount
-    if (all.isEmpty() && cloudShelfItems.isEmpty()) {
-        // 受限模式（未授权所有文件访问）：给出持续提示与再次授权入口
-        val restrictedMode by vm.restrictedMode.collectAsStateWithLifecycle()
-        if (restrictedMode) {
-            val permissionCtx = androidx.compose.ui.platform.LocalContext.current
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(
-                    Modifier.padding(LibraryDim.pad28),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text("受限模式", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(Spacing.itemGap))
-                    Text(
-                        "未授予「所有文件访问」，本地曲库扫描暂不可用；在线浏览、收藏与设置仍可正常使用。授权后会自动恢复扫描。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(Spacing.gap14))
-                    PrimaryAction(
-                        text = "去授权",
-                        onClick = { Permissions.requestAllFilesAccess(permissionCtx) },
-                    )
-                }
-            }
-            return
-        }
+    if (!onlineOnly && !restrictedMode && all.isEmpty() && cloudShelfItems.isEmpty()) {
         // 空态三分：扫描中（骨架屏）/ 扫描完没找到，不让新用户在扫描期间误以为「没找到」
         if (scanning) {
             val message = buildString {
@@ -1655,8 +1721,8 @@ internal fun ProjectList(
     } // end if (compact) / else
     } // end filterBlock
     // 宽屏左栏标题固定：筛选头留在栏外，不跟着列表滚走
-    // （独立搜索页也不要这一套：搜索框由搜索页自己出，这里再铺一遍就是两条搜索框）
-    if (header == null && !searchOnly) filterBlock()
+    // （独立搜索页 / 在线模式也不要这一套：搜索框由页面自己出，这里再铺一遍就是两条搜索框）
+    if (header == null && !searchOnly && !onlineOnly) filterBlock()
     androidx.activity.compose.BackHandler(enabled = batch) {
         batch = false
         selected = emptySet()
@@ -1777,6 +1843,7 @@ internal fun ProjectList(
         AppDialog(
             onDismissRequest = { batchFailures = emptyList() },
             title = "部分作品未能移除",
+            scrollable = false,
         ) {
             Text(
                 "以下 " + batchFailures.size + " 部没有处理成功（其余已处理）：",
@@ -1856,7 +1923,7 @@ internal fun ProjectList(
     }
     // 「管理智能收藏」：改名条件看说明、删除不要的
     if (smartManageSheet) {
-        AppDialog(onDismissRequest = { smartManageSheet = false }, title = "管理智能收藏") {
+        AppDialog(onDismissRequest = { smartManageSheet = false }, title = "管理智能收藏", scrollable = false) {
             Column(Modifier.heightIn(max = Containers.scrollMaxHeight).verticalScroll(rememberScrollState())) {
                 if (smartCollections.isEmpty()) {
                     Text("还没有保存的智能收藏。筛好条件后点「存为智能收藏」即可。", style = MaterialTheme.typography.bodySmall)
@@ -2038,8 +2105,8 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
     }
     // 搜索时把命中的单曲也列出来，可以直接选具体音频（不必进作品再找）
     // 记住过滤结果：查询没变就不重复全库过滤，滚动更顺滑
-    val trackMatches = remember(scan, query) {
-        if (query.isBlank()) {
+    val trackMatches = remember(scan, query, onlineOnly) {
+        if (onlineOnly || query.isBlank()) {
             emptyList()
         } else {
             (scan?.tracks ?: emptyList()).filter {
@@ -2054,10 +2121,16 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
     // 意图，不属于某一次查询。
     // 搜索不再区分「本地/云端」两套界面：默认只显示本地结果，云端结果折叠在下方按需展开。
     var localTab by rememberSaveable { mutableIntStateOf(if (initialSourceTab == 1) 1 else 0) }
-    var cloudExpanded by rememberSaveable { mutableStateOf(initialSourceTab >= 2) }
-    var cloudSourceKey by rememberSaveable { mutableStateOf(if (initialSourceTab == 3) "asmrone" else "dlsite") }
+    var cloudExpanded by rememberSaveable { mutableStateOf(initialSourceTab >= 2 || onlineOnly) }
+    var cloudSourceKey by rememberSaveable { mutableStateOf(if (initialSourceTab == 3 || (onlineOnly && initialSourceTab < 2)) "asmrone" else "dlsite") }
+    LaunchedEffect(initialSourceTab, onlineOnly) {
+        if (initialSourceTab >= 2) {
+            cloudExpanded = true
+            cloudSourceKey = if (initialSourceTab == 3) "asmrone" else "dlsite"
+        }
+    }
     // 当前列表是否处于「铺作品卡」的那一页（本地曲目命中 / 作品命中；云端结果另在下方折叠区）
-    val showingProjects = (query.isBlank() && !searchOnly) || (localTab == 1 && query.isNotBlank())
+    val showingProjects = !onlineOnly && ((query.isBlank() && !searchOnly) || (localTab == 1 && query.isNotBlank()))
     val activeCloudSource = if (cloudSourceKey == "asmrone") {
         com.kiite.player.core.CloudSource.ASMR_ONE
     } else {
@@ -2065,9 +2138,12 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
     }
     val activeCloudSort = if (activeCloudSource == com.kiite.player.core.CloudSource.DLSITE) cloudSortDlsite else cloudSortAsmr
     val cloudOnlySubtitle = cloudSubtitleOnly && activeCloudSource == com.kiite.player.core.CloudSource.ASMR_ONE
-    val searchContext = searchOnly || query.isNotBlank() || trackHits.isNotEmpty()
-    val showCloudExplore = cloudExpanded && (searchOnly || query.isNotBlank())
-    LaunchedEffect(cloudExpanded, activeCloudSource, query, activeCloudSort, cloudSubtitleOnly, settings.hideR18, searchOnly, cloudAscending, cloudTagId, cloudCircleId, cloudVaId) {
+    val searchContext = onlineOnly || searchOnly || query.isNotBlank() || trackHits.isNotEmpty()
+    // 从「云端」页或首页入口带 source 进来时，即使显示模式是「本地」也放行云端搜索
+    val cloudSearchAllowed = displayMode != DisplayMode.LOCAL || initialSourceTab >= 2
+    val showCloudExplore = cloudSearchAllowed &&
+        (onlineOnly || (cloudExpanded && (searchOnly || query.isNotBlank())))
+    LaunchedEffect(cloudExpanded, activeCloudSource, query, activeCloudSort, cloudSubtitleOnly, settings.hideR18, searchOnly, displayMode, onlineOnly, cloudAscending, cloudTagId, cloudCircleId, cloudVaId) {
         if (!showCloudExplore) return@LaunchedEffect
         if (query.isNotBlank()) kotlinx.coroutines.delay(250L)
         vm.openCloudExplore(
@@ -2217,6 +2293,9 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
         // 顶栏按 TrackTopBar 上报的进度淡入小标题。筛选头紧随其后，一起滚走。
         val h = header
         if (searchOnly) {
+            if (h != null) {
+                item(key = "root-header", contentType = "header") { h() }
+            }
             // 独立搜索页：第一项就是大搜索框（进入即聚焦），下面接历史 / 结果
             item(key = "search-page-field", contentType = "search") {
                 Column(Modifier.fillMaxWidth()) {
@@ -2227,7 +2306,7 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
                             if (it.isBlank()) scrollListToTop()
                         },
                         onSubmit = { vm.recordSearch(it) },
-                        autoFocus = true,
+                        autoFocus = !onlineOnly,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = Spacing.md, vertical = Spacing.itemGap),
@@ -2245,7 +2324,11 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
                         // 来源已经落在云端时不能再说「切到云端再搜」—— 那是句用户已经照做的话。
                         if (searchHistory.isEmpty()) {
                             Text(
-                                "输入作品名、RJ 编号或曲目名搜索。优先显示本地结果，云端结果可在下方展开浏览或搜索。",
+                                if (onlineOnly) {
+                                    "输入作品名、RJ 编号或曲目名搜索在线内容，或直接在下方浏览 DLsite / kikoeru。"
+                                } else {
+                                    "输入作品名、RJ 编号或曲目名搜索。优先显示本地结果，云端结果可在下方展开浏览或搜索。"
+                                },
                                 modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2258,8 +2341,35 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
             item(key = "root-header", contentType = "header") { h() }
             item(key = "filter-header", contentType = "filter") { filterBlock() }
         }
+        // 受限模式：本地曲库区显示为暂停提示卡，不再替代整个曲库页（在线入口 / 云端结果照常可用）
+        if (restrictedMode && all.isEmpty() && showingProjects && !searchOnly) {
+            item(key = "restricted-local", contentType = "empty") {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Spacing.md, vertical = Spacing.gap10)
+                        .clip(asmrShape(Radius.md))
+                        .background(asmrRowColor())
+                        .then(asmrBorder(asmrShape(Radius.md)))
+                        .padding(horizontal = Spacing.gap14, vertical = Spacing.md),
+                ) {
+                    Text("本地曲库已暂停（受限模式）", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(Spacing.itemGap))
+                    Text(
+                        "未授予「所有文件访问」，本地曲库、扫描与下载落盘暂不可用；在线浏览、收藏、账号与设置仍可正常使用。授权后会自动恢复扫描。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(Spacing.sm))
+                    PrimaryAction(
+                        text = "去授权",
+                        onClick = { Permissions.requestAllFilesAccess(permissionCtx) },
+                    )
+                }
+            }
+        }
         // 扫描失败报告：失败后保留在列表顶部，给出原因与原地重试，不会静默停在旧列表
-        if (!searchOnly && scanError != null && !scanning) {
+        if (!searchOnly && !onlineOnly && !restrictedMode && displayMode != DisplayMode.ONLINE && scanError != null && !scanning) {
             item(key = "scan-error", contentType = "error") {
                 Row(
                     Modifier
@@ -2350,7 +2460,8 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
         // 在线收藏区：asmr.one 收藏 / DLsite 已购与本地作品同级出现在曲库里，
         // 点卡片打开云端详情，点下载直接走既有下载链路（完成入库后自动变成普通本地作品）
         // 只有来源筛选时在线收藏区继续显示（按 DLsite / asmr.one 过滤），其它本地筛选才隐藏
-        val showCloudShelf = !searchOnly && showingProjects && !batch && !spec.copy(origin = null).hasActiveFilters
+        val showCloudShelf = (onlineOnly || (!searchOnly && showingProjects)) &&
+            displayMode != DisplayMode.LOCAL && !batch && !spec.copy(origin = null).hasActiveFilters
         if (showCloudShelf && cloudShelfItems.isNotEmpty()) {
             item(key = "cloud-shelf-header") { CloudShelfHeader(cloudShelfItems.size) }
             if (settings.projectLayout == "list") {
@@ -2385,7 +2496,7 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
                 }
             }
         }
-        if (all.isEmpty() && !scanning && !searchOnly && showingProjects) {
+        if (!onlineOnly && !restrictedMode && displayMode != DisplayMode.ONLINE && all.isEmpty() && !scanning && !searchOnly && showingProjects) {
             item(key = "local-empty-hint") {
                 Text(
                     "本地曲库还没有作品：点上方在线收藏的下载按钮保存到曲库，或重新选择曲库目录。",
@@ -2396,7 +2507,7 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
             }
         }
         // 本地曲目 / 作品切换（不再放「本地 / 云端」大分段；云端结果折叠在本地结果下方）
-        if (query.isNotBlank() || trackHits.isNotEmpty()) {
+        if (!onlineOnly && displayMode != DisplayMode.ONLINE && (query.isNotBlank() || trackHits.isNotEmpty())) {
             item(key = "hits-tabs") {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.itemGap),
@@ -2437,7 +2548,7 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
             }
         }
         // 曲目没命中时不要留一片空白：给一句指引，把人导到「作品命中 / DLsite 在线」
-        if (query.isNotBlank() && localTab == 0 && trackHits.isEmpty()) {
+        if (!onlineOnly && displayMode != DisplayMode.ONLINE && query.isNotBlank() && localTab == 0 && trackHits.isEmpty()) {
             item(key = "hit-empty") {
                 Text(
                     "没有匹配的本地曲目。可以切到上方的「作品」，或在下方展开云端搜索结果。",
@@ -2588,7 +2699,7 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
         // 云端探索搜索（融合进曲库搜索）：空查询也能按排序浏览，输入关键词则搜索。
         // asmr.one 行支持浏览作品页 / 原生下载（走文件选择页）；DLsite 行已购直接下载、未购进购买页。
         // 云端结果：默认折叠在本地结果下方，点击展开后才加载并显示；空查询展开时是云端探索浏览。
-        if (searchContext) {
+        if (searchContext && cloudSearchAllowed) {
             item(key = "cloud-expand-header") {
                 Row(
                     Modifier
@@ -2597,7 +2708,7 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
                         .clip(asmrShape(Radius.md))
                         .background(asmrRowColor())
                         .then(asmrBorder(asmrShape(Radius.md)))
-                        .clickable { cloudExpanded = !cloudExpanded }
+                        .clickable(enabled = !onlineOnly) { cloudExpanded = !cloudExpanded }
                         .padding(horizontal = Spacing.gap14, vertical = Spacing.gap10),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -2610,16 +2721,19 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
                     Spacer(Modifier.width(Spacing.gap10))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            if (query.isBlank()) "云端探索" else "云端搜索",
+                            when {
+                                onlineOnly -> "在线内容"
+                                query.isBlank() -> "云端探索"
+                                else -> "云端搜索"
+                            },
                             style = MaterialTheme.typography.titleSmall,
                         )
                         Text(
-                            if (cloudExpanded) {
-                                "DLsite / asmr.one · 点击收起"
-                            } else if (query.isBlank()) {
-                                "DLsite 已购 / asmr.one 热门与分类浏览 · 点击展开"
-                            } else {
-                                "在 DLsite / asmr.one 搜索「" + query.trim() + "」· 点击展开"
+                            when {
+                                onlineOnly -> "DLsite 已购 / kikoeru 探索与收藏 · 受限模式下同样可用"
+                                cloudExpanded -> "DLsite / asmr.one · 点击收起"
+                                query.isBlank() -> "DLsite 已购 / asmr.one 热门与分类浏览 · 点击展开"
+                                else -> "在 DLsite / asmr.one 搜索「" + query.trim() + "」· 点击展开"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2627,16 +2741,26 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Icon(
-                        if (cloudExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        if (cloudExpanded) "收起云端结果" else "展开云端结果",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(IconSize.md),
-                    )
+                    if (onlineOnly) {
+                        IconButton(onClick = onOpenFavorites) {
+                            Icon(
+                                Icons.Default.Favorite,
+                                "收藏中心",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    } else {
+                        Icon(
+                            if (cloudExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            if (cloudExpanded) "收起云端结果" else "展开云端结果",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(IconSize.md),
+                        )
+                    }
                 }
             }
         }
-        if (cloudExpanded && (searchOnly || query.isNotBlank())) {
+        if (onlineOnly || (cloudExpanded && (searchOnly || query.isNotBlank()))) {
             item(key = "cloud-controls") {
                 val isDlsite = activeCloudSource == com.kiite.player.core.CloudSource.DLSITE
                 val sorts = if (isDlsite) DLSITE_SEARCH_SORTS else ASMR_SEARCH_SORTS
@@ -2803,6 +2927,13 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
                         "已按「隐藏 R18」过滤云端结果",
                         Modifier.padding(horizontal = Spacing.gap18, vertical = Spacing.xs),
                         style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    !cloudExploreState.loading && cloudExploreState.error.isNullOrBlank() &&
+                        cloudExploreState.items.isEmpty() -> Text(
+                        "没有匹配的在线作品，换个关键词或切换 DLsite / kikoeru 试试。",
+                        Modifier.padding(horizontal = Spacing.gap18, vertical = Spacing.md),
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

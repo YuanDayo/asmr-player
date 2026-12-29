@@ -1,5 +1,7 @@
 package com.kiite.player.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -21,26 +23,40 @@ class CloudNavState(initial: CloudRouteStack = CloudRouteStack()) {
     var stack by mutableStateOf(initial)
         private set
 
+    /** 最近一次导航方向：入栈 = true（前进），出栈 = false（返回）。 */
+    var forward by mutableStateOf(true)
+        private set
+
     val current: CloudRoute? get() = stack.current
     val isOpen: Boolean get() = stack.isOpen
 
     fun openFavorites() {
+        forward = true
         stack = stack.openFavorites()
     }
 
+    fun openDiscover() {
+        forward = true
+        stack = stack.openDiscover()
+    }
+
     fun openDetail(source: CloudSource, id: String) {
+        forward = true
         stack = stack.openDetail(source, id)
     }
 
     fun openWeb(code: String, url: String) {
+        forward = true
         stack = stack.openWeb(code, url)
     }
 
     fun openPicker(work: AsmrOneWork) {
+        forward = true
         stack = stack.openPicker(work)
     }
 
     fun back() {
+        forward = false
         stack = stack.back()
     }
 
@@ -62,8 +78,16 @@ fun rememberCloudNavState(): CloudNavState = remember { CloudNavState() }
  *  - 收藏中心的首次刷新由宿主触发，从详情返回不再重复请求。
  */
 @Composable
-fun CloudNavHost(vm: MainViewModel, nav: CloudNavState) {
-    val route = nav.current ?: return
+fun CloudNavHost(
+    vm: MainViewModel,
+    nav: CloudNavState,
+    onOpenCloudSearch: (String, String?) -> Unit = { _, _ -> },
+) {
+    val current = nav.current
+    // 退场动画期间 nav.current 已经为空：保留最后一次有效路由，退出动画才有内容可滑出
+    var lastRoute by remember { mutableStateOf<CloudRoute?>(current) }
+    if (current != null) lastRoute = current
+    val route = current ?: lastRoute ?: return
     val holder = rememberSaveableStateHolder()
     var favoritesRefreshed by rememberSaveable { mutableStateOf(false) }
     if (route is CloudRoute.Favorites) {
@@ -75,31 +99,50 @@ fun CloudNavHost(vm: MainViewModel, nav: CloudNavState) {
             }
         }
     }
-    holder.SaveableStateProvider(route.stateKey()) {
-        when (route) {
-            CloudRoute.Favorites -> CloudFavoritesScreen(
-                vm = vm,
-                onBack = { nav.back() },
-                onOpenAsmrDetail = { nav.openDetail(CloudSource.ASMR_ONE, it.toString()) },
-                onOpenDlsiteDetail = { nav.openDetail(CloudSource.DLSITE, it) },
-            )
-            is CloudRoute.Detail -> CloudWorkDetailScreen(
-                vm = vm,
-                source = route.source,
-                id = route.id,
-                onBack = { nav.back() },
-                onDownloadAsmr = { nav.openPicker(it) },
-                onOpenDlsiteWeb = { code, url -> nav.openWeb(code, url) },
-            )
-            is CloudRoute.DlsiteWeb -> DlsiteDownloadScreen(
-                vm = vm,
-                code = route.code,
-                owned = false,
-                startUrl = route.url,
-                heading = "DLsite 官方页面 · " + route.code,
-                hint = "官方页面用于查看、验证或试听；完成后返回云端详情继续",
-            ) { nav.back() }
-            is CloudRoute.AsmrPicker -> AsmrOnePickerScreen(vm, route.work) { nav.back() }
+    androidx.compose.animation.AnimatedContent(
+        targetState = route,
+        transitionSpec = {
+            if (nav.forward) {
+                com.kiite.player.ui.theme.pagePushIn() togetherWith com.kiite.player.ui.theme.pagePushOut()
+            } else {
+                com.kiite.player.ui.theme.pagePopIn() togetherWith com.kiite.player.ui.theme.pagePopOut()
+            }
+        },
+        modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+        label = "cloudRoute",
+    ) { target ->
+        holder.SaveableStateProvider(target.stateKey()) {
+            when (target) {
+                CloudRoute.Discover -> CloudDiscoverScreen(
+                    vm = vm,
+                    onBack = { nav.back() },
+                    onOpenFavorites = { nav.openFavorites() },
+                    onOpenDetail = { source, id -> nav.openDetail(source, id) },
+                )
+                CloudRoute.Favorites -> CloudFavoritesScreen(
+                    vm = vm,
+                    onBack = { nav.back() },
+                    onOpenAsmrDetail = { nav.openDetail(CloudSource.ASMR_ONE, it.toString()) },
+                    onOpenDlsiteDetail = { nav.openDetail(CloudSource.DLSITE, it) },
+                )
+                is CloudRoute.Detail -> CloudWorkDetailScreen(
+                    vm = vm,
+                    source = target.source,
+                    id = target.id,
+                    onBack = { nav.back() },
+                    onDownloadAsmr = { nav.openPicker(it) },
+                    onOpenDlsiteWeb = { code, url -> nav.openWeb(code, url) },
+                )
+                is CloudRoute.DlsiteWeb -> DlsiteDownloadScreen(
+                    vm = vm,
+                    code = target.code,
+                    owned = false,
+                    startUrl = target.url,
+                    heading = "DLsite 官方页面 · " + target.code,
+                    hint = "官方页面用于查看、验证或试听；完成后返回云端详情继续",
+                ) { nav.back() }
+                is CloudRoute.AsmrPicker -> AsmrOnePickerScreen(vm, target.work) { nav.back() }
+            }
         }
     }
 }

@@ -1,6 +1,9 @@
 package com.kiite.player.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -34,12 +37,15 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingBag
@@ -125,6 +131,7 @@ fun HomeScreen(
     onOverlayChange: (Boolean) -> Unit = {},
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val displayMode = com.kiite.player.core.DisplayMode.of(settings.displayMode)
     val restrictedMode by vm.restrictedMode.collectAsStateWithLifecycle()
     val restrictedCtx = androidx.compose.ui.platform.LocalContext.current
     val scan by vm.scan.collectAsStateWithLifecycle()
@@ -223,7 +230,14 @@ fun HomeScreen(
     }
 
     if (cloudNav.isOpen) {
-        CloudNavHost(vm = vm, nav = cloudNav)
+        CloudNavHost(
+            vm = vm,
+            nav = cloudNav,
+            onOpenCloudSearch = { source, query ->
+                cloudNav.clear()
+                openLibraryWith(LibraryIntent(source = source, query = query, resetFilters = true))
+            },
+        )
         return
     }
     if (showBookmarks) {
@@ -257,7 +271,7 @@ fun HomeScreen(
                         Column(Modifier.weight(1f)) {
                             Text("受限模式", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "未授予「所有文件访问」，本地曲库与扫描暂不可用；在线浏览、收藏与设置可用。",
+                                "在线浏览、收藏、账号与设置可用；本地曲库、扫描与下载落盘需授权。",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -279,10 +293,73 @@ fun HomeScreen(
                 )
             }
 
+            if (displayMode == com.kiite.player.core.DisplayMode.ONLINE) {
+                item(key = "online-discover") {
+                    TapCard(onClick = { cloudNav.openDiscover() }) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(Spacing.lg),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Default.Cloud,
+                                null,
+                                Modifier.size(IconSize.md),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(Spacing.sm))
+                            Column(Modifier.weight(1f)) {
+                                Text("云端发现", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "DLsite / kikoeru 热门与来源 · 在线搜索",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowForward,
+                                null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                item(key = "online-search") {
+                    TapCard(onClick = {
+                        openLibraryWith(LibraryIntent(source = "asmrone", resetFilters = true))
+                    }) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(Spacing.lg),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Default.Search,
+                                null,
+                                Modifier.size(IconSize.md),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(Spacing.sm))
+                            Column(Modifier.weight(1f)) {
+                                Text("搜索在线内容", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "按作品名 / RJ 编号搜 DLsite 与 kikoeru",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowForward,
+                                null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
             // 扫描 / 匹配状态条：替代原来一闪而过的「扫描完成」Toast，未匹配数是可点的
             val matchedCount = scan?.tracks?.count { it.hasScript } ?: 0
             val unmatchedCount = scan?.tracks?.count { !it.hasScript && it.path !in ignoredScripts } ?: 0
-            if (unmatchedCount > 0) {
+            if (unmatchedCount > 0 && displayMode != com.kiite.player.core.DisplayMode.ONLINE) {
                 item(key = "scan-status") {
                     TapCard(onClick = { scriptWizardOpen = true }) {
                         Row(
@@ -317,7 +394,7 @@ fun HomeScreen(
             }
 
             // 首屏主角：继续收听那一张（封面 / 进度 / 当前台本句预览）
-            item(key = "recent") {
+            if (displayMode != com.kiite.player.core.DisplayMode.ONLINE) item(key = "recent") {
                 RecentCard(
                     record = recent,
                     available = recentAvailable,
@@ -336,7 +413,7 @@ fun HomeScreen(
             }
 
             // 书签区：首页除了「继续收听」也能直接回到标过的句子 / 时间点
-            item(key = "bookmarks") {
+            if (displayMode != com.kiite.player.core.DisplayMode.ONLINE) item(key = "bookmarks") {
                 HomeBookmarkSection(
                     bookmarks = bookmarks,
                     onOpen = { bm -> vm.openBookmark(bm) },
@@ -345,7 +422,7 @@ fun HomeScreen(
             }
 
             // 四个本地快捷入口压成一行横向胶囊，不再和主角卡抢同一档视觉权重
-            item(key = "quick") {
+            if (displayMode != com.kiite.player.core.DisplayMode.ONLINE) item(key = "quick") {
                 QuickActions(
                     // 最近播放 = 一集一集接着听，落点是播放历史，而不是「曲库换了排序」
                     onRecent = { subPage = HomeSubPage.HISTORY },
@@ -359,33 +436,10 @@ fun HomeScreen(
                 )
             }
 
-            item(key = "cloud_discover") {
-                CloudDiscoverSection(
-                    vm = vm,
-                    onOpenExplore = { source ->
-                        openLibraryWith(
-                            LibraryIntent(
-                                source = if (source == com.kiite.player.core.CloudSource.ASMR_ONE) "asmrone" else "dlsite",
-                                resetFilters = true,
-                            ),
-                        )
-                    },
-                    onOpenFavorites = { cloudNav.openFavorites() },
-                    onOpenAsmrDetail = { cloudNav.openDetail(com.kiite.player.core.CloudSource.ASMR_ONE, it.toString()) },
-                    onOpenDlsiteDetail = { cloudNav.openDetail(com.kiite.player.core.CloudSource.DLSITE, it) },
-                )
-            }
 
-            item(key = "sources") {
-                // DLsite 与 asmr.one 合并成「发现与下载」区域，降权为列表行而不是大卡
-                SourcesSection(
-                    onOpenDlsite = { openLibraryWith(LibraryIntent(source = "dlsite", resetFilters = true)) },
-                    onOpenAsmrOne = { openLibraryWith(LibraryIntent(source = "asmrone", resetFilters = true)) },
-                )
-            }
 
             // 累计收听 / 收听时长缩成一行克制统计，点击进统计页
-            item(key = "stats") {
+            if (displayMode != com.kiite.player.core.DisplayMode.ONLINE) item(key = "stats") {
                 TapCard(onClick = { subPage = HomeSubPage.STATS }) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.gap10),
@@ -411,7 +465,7 @@ fun HomeScreen(
                 }
             }
 
-            item(key = "suggest") {
+            if (displayMode != com.kiite.player.core.DisplayMode.ONLINE) item(key = "suggest") {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -478,7 +532,7 @@ fun HomeScreen(
                 }
             }
 
-            if (people.isNotEmpty()) {
+            if (people.isNotEmpty() && displayMode != com.kiite.player.core.DisplayMode.ONLINE) {
                 item(key = "people") {
                     Column {
                         Row(
@@ -521,7 +575,7 @@ fun HomeScreen(
                 }
             }
 
-            item(key = "goal") {
+            if (displayMode != com.kiite.player.core.DisplayMode.ONLINE) item(key = "goal") {
                 AsmrCard {
                     Row(
                         Modifier.fillMaxWidth().padding(Spacing.lg),
@@ -563,36 +617,6 @@ fun HomeScreen(
                 }
             }
 
-            item(key = "purchases") {
-                TapCard(onClick = { subPage = HomeSubPage.PURCHASES }) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(Spacing.lg),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Default.ShoppingCart,
-                            null,
-                            Modifier.size(IconSize.md),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(Modifier.width(Spacing.sm))
-                        Column(Modifier.weight(1f)) {
-                            Text("已购作品", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                if (purchases.isEmpty()) "DLsite 已购作品会集中显示在这里"
-                                else "共 " + purchases.size + " 部，点开查看与下载",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowForward,
-                            null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
 
         }
 

@@ -19,7 +19,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -82,8 +85,12 @@ fun CloudDiscoverSection(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                TextAction(text = "收藏", onClick = onOpenFavorites)
-                TextAction(text = "更多", onClick = { onOpenExplore(source) })
+                IconButton(onClick = onOpenFavorites) {
+                    Icon(Icons.Default.FavoriteBorder, "收藏中心", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton(onClick = { onOpenExplore(source) }) {
+                    Icon(Icons.Default.MoreHoriz, "浏览全部", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -119,7 +126,9 @@ fun CloudDiscoverSection(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    TextAction(text = "重试", onClick = { vm.loadCloudHomeFeed() })
+                    IconButton(onClick = { vm.loadCloudHomeFeed() }) {
+                        Icon(Icons.Default.Refresh, "重试", tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
             val list = if (source == CloudSource.ASMR_ONE) state.asmr else state.dlsite

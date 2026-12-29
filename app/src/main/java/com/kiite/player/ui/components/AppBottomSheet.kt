@@ -2,6 +2,8 @@ package com.kiite.player.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -67,11 +71,14 @@ fun AppBottomSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     title: String? = null,
-    /** 内容区最大高度；列表型内容建议给 440dp，超过就内部滚动。 */
+    /** 内容区最大高度；列表型内容建议给 440dp，超过就内部滚动；null 默认屏高 88%。 */
     maxContentHeight: Dp? = null,
+    /** 内容区是否由弹层统一包一层纵向滚动（内部自带 LazyColumn 的调用方传 false）。 */
+    scrollable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState()
+    // 直接停在完整展开态：长表单不再先以半屏态出现，避免按钮藏在折叠下方
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
@@ -89,7 +96,12 @@ fun AppBottomSheet(
     ) {
         SheetGlass {
             SheetArrive {
-                SheetContentFrame(title = title, maxContentHeight = maxContentHeight, content = content)
+                SheetContentFrame(
+                    title = title,
+                    maxContentHeight = maxContentHeight,
+                    scrollable = scrollable,
+                    content = content,
+                )
             }
         }
     }
@@ -162,10 +174,14 @@ private fun SheetArrive(content: @Composable () -> Unit) {
 private fun SheetContentFrame(
     title: String?,
     maxContentHeight: Dp? = null,
+    scrollable: Boolean = true,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier.fillMaxWidth().navigationBarsPadding()) {
+    // 无论调用方给多大的 maxContentHeight，都不超过屏高 88%（给键盘和状态栏留位）
+    val screenLimit = LocalConfiguration.current.screenHeightDp.dp * 0.88f
+    val limit = minOf(maxContentHeight ?: screenLimit, screenLimit)
+    Column(modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
         if (title != null) {
             // 标题：左右同档内边距、离顶部留一格，字重跟页面标题一致。
             // 以前 start=xl / end=lg 且上边距为 0，标题贴在顶角圆弧里，看着是「歪」的。
@@ -182,9 +198,9 @@ private fun SheetContentFrame(
             )
         }
         Column(
-            Modifier.then(
-                if (maxContentHeight != null) Modifier.heightIn(max = maxContentHeight) else Modifier,
-            ),
+            Modifier
+                .heightIn(max = limit)
+                .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier),
             content = content,
         )
         Spacer(Modifier.height(Spacing.lg))

@@ -157,6 +157,8 @@ data class AppSettings(
      * 一次写成当前版本 —— 刚看完引导不该马上再看一份教程。
      */
     val featureTourSeen: Int = 0,
+    /** 内容显示模式：local 本地 / online 在线 / fusion 融合（默认，沿用旧行为）。 */
+    val displayMode: String = "fusion",
 )
 
 private val Context.dataStore by preferencesDataStore(name = "asmr_settings")
@@ -232,6 +234,7 @@ class SettingsStore(private val context: Context) {
         val ONBOARDING_SEEN = booleanPreferencesKey("onboarding_seen")
         val ONBOARDING_VERSION = intPreferencesKey("onboarding_version")
         val FEATURE_TOUR_SEEN = intPreferencesKey("feature_tour_seen")
+        val DISPLAY_MODE = stringPreferencesKey("display_mode")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -309,6 +312,7 @@ class SettingsStore(private val context: Context) {
             onboardingVersion = p[Keys.ONBOARDING_VERSION] ?: 0,
             // 没有这个 key 的旧安装 = 0（没看过教程）→ 升级后弹一次新功能教程
             featureTourSeen = p[Keys.FEATURE_TOUR_SEEN] ?: 0,
+            displayMode = p[Keys.DISPLAY_MODE] ?: "fusion",
         )
     }
 
@@ -384,6 +388,9 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setLyricLyricsOnly(value: Boolean) =
         context.dataStore.edit { it[Keys.LYRIC_LYRICS_ONLY] = value }
+
+    suspend fun setDisplayMode(value: String) =
+        context.dataStore.edit { it[Keys.DISPLAY_MODE] = value }
 
     suspend fun setThemeFromCover(value: Boolean) =
         context.dataStore.edit { it[Keys.THEME_FROM_COVER] = value }

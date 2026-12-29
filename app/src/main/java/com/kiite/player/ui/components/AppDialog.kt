@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -25,16 +27,28 @@ import com.kiite.player.ui.theme.Containers
 import com.kiite.player.ui.theme.Radius
 import com.kiite.player.ui.theme.Spacing
 
-/** 统一对话框容器：标题 + 任意内容，圆角与内边距跟底部弹层一致。 */
+/**
+ * 统一弹窗容器（WP-6）：保留 AppDialog 调用签名，视觉统一为从底部弹出的 AppBottomSheet。
+ * 表单 / 选择 / 结果 / 提示全部走这里；沉浸式全屏页面不使用它。
+ */
 @Composable
 fun AppDialog(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     title: String? = null,
+    /** 内容自己带滚动容器（如 verticalScroll / LazyColumn）时传 false，避免嵌套滚动。 */
+    scrollable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismissRequest) {
-        DialogContentFrame(title = title, modifier = modifier, content = content)
+    AppBottomSheet(
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        title = title,
+        scrollable = scrollable,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl)) {
+            content()
+        }
     }
 }
 
@@ -84,26 +98,31 @@ fun ConfirmDialog(
     dismissLabel: String = "取消",
     destructive: Boolean = false,
 ) {
-    val textSlot: (@Composable () -> Unit)? = text?.let { t ->
-        { Text(t, style = MaterialTheme.typography.bodyMedium) }
+    AppBottomSheet(onDismissRequest = onDismiss, title = title) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl)) {
+            if (text != null) {
+                Text(text, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(Spacing.md))
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextAction(
+                    text = dismissLabel,
+                    onClick = onDismiss,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(Spacing.lg))
+                TextAction(
+                    text = confirmLabel,
+                    onClick = onConfirm,
+                    color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = asmrShape(Radius.xl),
-        containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
-        text = textSlot,
-        confirmButton = {
-            TextAction(
-                text = confirmLabel,
-                onClick = onConfirm,
-                color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-            )
-        },
-        dismissButton = {
-            TextAction(text = dismissLabel, onClick = onDismiss, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        },
-    )
 }
 
 // ---------------- 预览 ----------------

@@ -264,7 +264,7 @@ internal fun PlayerMoreSheet(
         title = "更多",
         maxContentHeight = PlayerDim.box600,
     ) {
-        Column(Modifier.verticalScroll(scrollState)) { content() }
+        Column(Modifier.fillMaxWidth()) { content() }
         Spacer(Modifier.height(Spacing.lg))
     }
 }
@@ -288,11 +288,7 @@ internal fun WorkInfoSheet(
         title = "作品详细",
         maxContentHeight = PlayerDim.box600,
     ) {
-        Column(
-            Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.lg),
-        ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg)) {
             if (remote != null) {
                 Text(
                     remote.title.ifBlank { track.baseName },
@@ -486,11 +482,7 @@ internal fun AudioFxSheet(
         title = "音效",
         maxContentHeight = PlayerDim.box600,
     ) {
-        Column(
-            Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.lg),
-        ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg)) {
             com.kiite.player.ui.components.AudioFxControls(
                 fx = fx,
                 onApply = onApply,
@@ -515,12 +507,12 @@ internal fun SleepTimerSheet(vm: MainViewModel, onDismiss: () -> Unit) {
     } else {
         null
     }
-    com.kiite.player.ui.components.AppBottomSheet(
+    if (!customOpen) com.kiite.player.ui.components.AppBottomSheet(
         onDismissRequest = onDismiss,
         title = "定时停止",
         maxContentHeight = PlayerDim.box600,
     ) {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth()) {
             com.kiite.player.ui.components.SheetSectionLabel("按曲目边界停止")
             com.kiite.player.ui.components.SheetAction(
                 label = "关闭定时",
@@ -608,7 +600,7 @@ internal fun AbLoopSheet(
         title = "A-B 复读",
         maxContentHeight = PlayerDim.box600,
     ) {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth()) {
             com.kiite.player.ui.components.SheetSectionLabel(
                 com.kiite.player.playback.AbLoopMath.statusLabel(abState),
             )

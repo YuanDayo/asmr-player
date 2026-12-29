@@ -521,7 +521,7 @@ TextButton(onClick = { deleteConfirm = false }) { Text("取消") }
             }
         }
         if (titleMatches.active) {
-            AppDialog(onDismissRequest = { vm.dismissDlsiteTitleMatches() }, title = "按标题识别 DLsite 作品") {
+            AppDialog(scrollable = false, onDismissRequest = { vm.dismissDlsiteTitleMatches() }, title = "按标题识别 DLsite 作品") {
                 Column(Modifier.fillMaxWidth()) {
                     Text(
                         "用文件夹名「" + titleMatches.query + "」搜到的结果，选一个正确的作品；确认后会自动抓标题和封面。",
@@ -1603,7 +1603,7 @@ internal fun WorkEditDialog(
     val hidden = remember(project.path) {
         mutableStateListOf<String>().apply { addAll(meta.hidden) }
     }
-    AppDialog(onDismissRequest = onDismiss, title = "编辑作品") {
+    AppDialog(scrollable = false, onDismissRequest = onDismiss, title = "编辑作品") {
         Column(
             Modifier
                 .heightIn(max = Containers.scrollMaxHeight)

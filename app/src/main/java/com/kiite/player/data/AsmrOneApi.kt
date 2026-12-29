@@ -288,11 +288,22 @@ class AsmrOneApi(
         return json.decodeFromString(AsmrOneSearchResponse.serializer(), resp.text())
     }
 
-    suspend fun playlists(token: String): List<com.kiite.player.core.AsmrPlaylist> {
-        val resp = request(resolveBase(), "/api/playlist/get-playlists?page=1&pageSize=96&filterBy=all", token = token)
+    suspend fun playlistsPage(
+        token: String,
+        page: Int = 1,
+        pageSize: Int = 100,
+    ): com.kiite.player.core.AsmrPlaylistListResponse {
+        val resp = request(
+            resolveBase(),
+            "/api/playlist/get-playlists?page=$page&pageSize=$pageSize&filterBy=all",
+            token = token,
+        )
         if (resp.status !in 200..299) throw AsmrOneHttpException(resp.status, resp.text().take(120))
-        return json.decodeFromString(com.kiite.player.core.AsmrPlaylistListResponse.serializer(), resp.text()).playlists
+        return json.decodeFromString(com.kiite.player.core.AsmrPlaylistListResponse.serializer(), resp.text())
     }
+
+    suspend fun playlists(token: String): List<com.kiite.player.core.AsmrPlaylist> =
+        playlistsPage(token).playlists
 
     suspend fun playlistWorks(token: String, playlistId: String, page: Int = 1, pageSize: Int = 50): AsmrOneSearchResponse {
         val pid = URLEncoder.encode(playlistId, Charsets.UTF_8.name())

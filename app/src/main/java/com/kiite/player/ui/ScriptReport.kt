@@ -89,7 +89,7 @@ fun ScriptReportDialog(
     }
 
     // 整屏向导改底部弹层：候选多时自然滚动，不再挤在居中小对话框里
-    AppBottomSheet(onDismissRequest = onDismiss, title = "台本匹配向导") {
+    AppBottomSheet(onDismissRequest = onDismiss, title = "台本匹配向导", scrollable = false) {
         val data = plan
         if (data == null) {
             Row(

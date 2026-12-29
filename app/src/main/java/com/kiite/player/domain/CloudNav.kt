@@ -12,6 +12,7 @@ import com.kiite.player.core.CloudSource
  *  - [AsmrPicker]：详情里打开的 asmr.one 文件选择页。
  */
 sealed interface CloudRoute {
+    data object Discover : CloudRoute
     data object Favorites : CloudRoute
     data class Detail(val source: CloudSource, val id: String) : CloudRoute
     data class DlsiteWeb(val code: String, val url: String) : CloudRoute
@@ -20,6 +21,7 @@ sealed interface CloudRoute {
 
 /** 路由的保存状态键：SaveableStateHolder 按它恢复各层的 tab / 滚动位置。 */
 fun CloudRoute.stateKey(): String = when (this) {
+    CloudRoute.Discover -> "cloud:discover"
     CloudRoute.Favorites -> "cloud:favorites"
     is CloudRoute.Detail -> "cloud:detail:" + source.name + ":" + id
     is CloudRoute.DlsiteWeb -> "cloud:web:" + code + ":" + url.hashCode()
@@ -36,6 +38,9 @@ data class CloudRouteStack(val routes: List<CloudRoute> = emptyList()) {
 
     fun openFavorites(): CloudRouteStack =
         if (current == CloudRoute.Favorites) this else push(CloudRoute.Favorites)
+
+    fun openDiscover(): CloudRouteStack =
+        if (current == CloudRoute.Discover) this else push(CloudRoute.Discover)
 
     fun openDetail(source: CloudSource, id: String): CloudRouteStack {
         val normalized = when (source) {

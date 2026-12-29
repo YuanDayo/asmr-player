@@ -41,6 +41,10 @@ fun MainViewModel.downloadAsmrOne(
     files: List<AsmrOneTreeNode>? = null,
     rootName: String? = null,
 ) {
+    if (restrictedMode.value) {
+        say("受限模式：未授予「所有文件访问」，下载落盘需要授权；在线浏览、收藏与账号仍可用")
+        return
+    }
     val title = work.title ?: work.sourceId ?: ("#" + work.id)
     val result = downloadBoard.submit(
         kind = DownloadTaskKind.ASMRONE,

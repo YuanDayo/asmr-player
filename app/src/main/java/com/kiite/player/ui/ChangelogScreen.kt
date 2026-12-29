@@ -53,7 +53,7 @@ fun ChangelogDialog(onDismiss: () -> Unit, onShowTour: (() -> Unit)? = null) {
     var text by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { text = readChangelog(context) }
 
-    AppDialog(onDismissRequest = onDismiss, title = "更新日志 · v" + AppInfo.VERSION_NAME) {
+    AppDialog(scrollable = false, onDismissRequest = onDismiss, title = "更新日志 · v" + AppInfo.VERSION_NAME) {
         Box(
             Modifier
                 .heightIn(max = Containers.scrollMaxHeight)

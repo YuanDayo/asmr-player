@@ -308,7 +308,7 @@ fun ScriptLineCalibrationDialog(
     val lines = ui.parsed?.timedLines.orEmpty()
     val line = lines.getOrNull(index) ?: return
     val shift = ui.calibration.lines[index]
-    AppDialog(onDismissRequest = onDismiss) {
+    AppDialog(scrollable = false, onDismissRequest = onDismiss) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("第 " + (index + 1) + " 句")
@@ -454,7 +454,7 @@ fun ScriptBatchCalibrationDialog(
     val cal = ui.calibration
     val adjusted = CalibrationMath.adjustedInRange(cal, range)
 
-    AppDialog(onDismissRequest = onDismiss) {
+    AppDialog(scrollable = false, onDismissRequest = onDismiss) {
         Column {
             Text("批量校准")
             Text(

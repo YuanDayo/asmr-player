@@ -80,7 +80,7 @@ fun FolderPickerDialog(
         loading = false
     }
 
-    AppBottomSheet(onDismissRequest = onDismiss, title = "选择文件夹") {
+    AppBottomSheet(onDismissRequest = onDismiss, title = "选择文件夹", scrollable = false) {
         Column(Modifier.fillMaxWidth()) {
             Text(
                 current.absolutePath,

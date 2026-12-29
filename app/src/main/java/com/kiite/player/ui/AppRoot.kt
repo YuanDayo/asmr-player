@@ -42,10 +42,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
@@ -70,6 +73,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -87,6 +91,9 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -110,6 +117,8 @@ import com.kiite.player.ui.components.InlineLoading
 import com.kiite.player.ui.components.PrimaryAction
 import com.kiite.player.ui.components.SecondaryAction
 import com.kiite.player.ui.components.TextAction
+import com.kiite.player.core.SettingsSearchEntry
+import com.kiite.player.core.SettingsSearchIndex
 import com.kiite.player.ui.theme.ControlSize
 import com.kiite.player.ui.theme.Elevation
 import com.kiite.player.ui.theme.concentricRadius
@@ -135,6 +144,7 @@ import com.kiite.player.ui.theme.Motion
 import com.kiite.player.ui.theme.pressScale
 import com.kiite.player.ui.theme.Radius
 import com.kiite.player.ui.theme.Spacing
+import com.kiite.player.ui.theme.TouchTarget
 import com.kiite.player.ui.theme.sharedNowPlayingCover
 import com.kiite.player.ui.theme.tabTransition
 import com.kiite.player.ui.theme.fadeThrough
@@ -169,14 +179,15 @@ private object RootDim {
 /** 超过该宽度按「宽屏」处理：曲库 / 播放页切双栏布局。 */
 internal val WideScreenMinWidth = RootDim.box600
 
-/** 左右划切页的触发距离（手指横向位移）。 */
-private val SwipeTabThreshold = 72.dp
+/** 左右划切页的触发距离（手指横向位移）：放宽到 40dp，避免「划一下换不了」。 */
+private val SwipeTabThreshold = 40.dp
 
-// 页面下标：0 首页 / 1 曲库 / 2 播放页（虚拟，不进底栏）/ 3 设置。
+// 页面下标：0 首页 / 1 作品（原曲库）/ 2 云端 / 3 播放页（虚拟，不进底栏）/ 4 设置。
 private const val TAB_HOME = 0
 private const val TAB_LIBRARY = 1
-private const val TAB_PLAYER = 2
-private const val TAB_SETTINGS = 3
+private const val TAB_CLOUD = 2
+private const val TAB_PLAYER = 3
+private const val TAB_SETTINGS = 4
 
 /** 屏幕左右边缘的「系统返回手势」区：从这一带起手的横滑不是切页。 */
 private val SwipeEdgeGuard = 24.dp
@@ -223,13 +234,14 @@ private fun Modifier.swipeBetweenTabs(
                 if (!claimed) {
                     dx = change.position.x - down.position.x
                     val dy = change.position.y - down.position.y
+                    val ax = kotlin.math.abs(dx)
+                    val ay = kotlin.math.abs(dy)
                     when {
-                        // 里层已经接管（列表滚动 / 滑块 / 翻页）
+                        // 被里层（滑块 / 横向列表）接管：这次触摸直接放弃，不抢子元素手势
                         change.isConsumed -> abandoned = true
                         // 更接近纵向：这是在滚动，不是切页
-                        kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.3f -> abandoned = true
-                        kotlin.math.abs(dx) > trigger &&
-                            kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.6f -> claimed = true
+                        ay > ax * 1.25f && ay > trigger * 0.4f -> abandoned = true
+                        ax > trigger && ax > ay * 1.2f -> claimed = true
                     }
                 }
                 if (abandoned) break
@@ -257,7 +269,9 @@ fun AppRoot(vm: MainViewModel = viewModel()) {
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                granted = Permissions.hasAllFilesAccess(context)
+                val hasAccess = Permissions.hasAllFilesAccess(context)
+                granted = hasAccess
+                vm.setRestrictedMode(!hasAccess)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -267,7 +281,11 @@ fun AppRoot(vm: MainViewModel = viewModel()) {
     if (!granted && !restricted) {
         PermissionScreen(
             onGrant = { Permissions.requestAllFilesAccess(context) },
-            onRecheck = { granted = Permissions.hasAllFilesAccess(context) },
+            onRecheck = {
+                val hasAccess = Permissions.hasAllFilesAccess(context)
+                granted = hasAccess
+                vm.setRestrictedMode(!hasAccess)
+            },
             onContinueRestricted = { restricted = true },
         )
     } else {
@@ -304,7 +322,7 @@ private fun PermissionScreen(
             TextAction(text = "暂不授权，进入受限模式", onClick = onContinueRestricted)
             Spacer(Modifier.height(Spacing.xs))
             Text(
-                "受限模式下可浏览在线内容、收藏与设置；本地曲库扫描暂不可用，之后授权即可恢复。",
+                "受限模式下在线浏览、收藏、账号与设置可用；本地曲库、扫描与下载落盘需授权。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -437,6 +455,91 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
 
     // 版本更新后自动弹一次更新日志
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val cloudFavState by vm.cloudFavoritesState.collectAsStateWithLifecycle()
+    val scan by vm.scan.collectAsStateWithLifecycle()
+    val localFavorites by vm.localFavorites.collectAsStateWithLifecycle()
+    // 右侧快捷侧边栏：顶栏按钮 / 主页左滑打开，点遮罩 / 返回键 / 右上角把手关闭。
+    var quickDrawerOpen by rememberSaveable { mutableStateOf(false) }
+    var settingsDownloadsRequest by remember { mutableStateOf(false) }
+    var settingsEntryRequest by remember { mutableStateOf<SettingsSearchEntry?>(null) }
+    // 侧边栏全局搜索：本地作品 + 收藏里的云端作品，配 SettingsSearchIndex 一起搜
+    val sidebarWorks = remember(scan, localFavorites, cloudFavState) {
+        val out = ArrayList<SidebarWork>()
+        scan?.projects.orEmpty().forEach { p ->
+            val code = p.code.orEmpty()
+            val folder = p.path.substringAfterLast('/').ifBlank { p.path }
+            out += SidebarWork(
+                key = "local:" + p.path,
+                title = p.name,
+                subtitle = listOfNotNull(
+                    code.takeIf { it.isNotBlank() },
+                    folder.takeIf { it != p.name && it.isNotBlank() },
+                    "本地作品",
+                ).joinToString(" · "),
+                keywords = listOf(code, p.name, folder, p.path).joinToString(" "),
+                projectPath = p.path,
+            )
+        }
+        localFavorites.forEach { fav ->
+            val w = fav.work
+            val src = when (w.source) {
+                com.kiite.player.core.CloudSource.ASMR_ONE -> "asmrone"
+                com.kiite.player.core.CloudSource.DLSITE -> "dlsite"
+                else -> null
+            }
+            out += SidebarWork(
+                key = "fav:" + w.key,
+                title = w.title,
+                subtitle = listOfNotNull(
+                    "本机收藏",
+                    w.sourceId.takeIf { it.isNotBlank() },
+                    w.circleName?.takeIf { it.isNotBlank() },
+                ).joinToString(" · "),
+                keywords = listOf(w.title, w.sourceId, w.circleName.orEmpty(), w.tags.joinToString(" ")).joinToString(" "),
+                cover = w.coverUrl,
+                cloudSource = src,
+                cloudId = if (w.source == com.kiite.player.core.CloudSource.ASMR_ONE) {
+                    w.numericId?.toString() ?: w.sourceId
+                } else w.sourceId,
+            )
+        }
+        cloudFavState.asmrFavoriteWorks.forEach { w ->
+            out += SidebarWork(
+                key = "asmr:" + w.key,
+                title = w.title,
+                subtitle = listOfNotNull(
+                    "kikoeru 喜欢",
+                    w.sourceId.takeIf { it.isNotBlank() },
+                    w.circleName?.takeIf { it.isNotBlank() },
+                ).joinToString(" · "),
+                keywords = listOf(w.title, w.sourceId, w.circleName.orEmpty(), w.tags.joinToString(" ")).joinToString(" "),
+                cover = w.coverUrl,
+                cloudSource = "asmrone",
+                cloudId = w.numericId?.toString() ?: w.sourceId,
+            )
+        }
+        cloudFavState.dlsiteWorks.forEach { entry ->
+            val w = entry.work
+            out += SidebarWork(
+                key = "dlsite:" + w.key,
+                title = w.title,
+                subtitle = listOfNotNull(
+                    "DLsite 收藏",
+                    w.sourceId.takeIf { it.isNotBlank() },
+                ).joinToString(" · "),
+                keywords = listOf(w.title, w.sourceId, w.circleName.orEmpty()).joinToString(" "),
+                cover = w.coverUrl,
+                cloudSource = "dlsite",
+                cloudId = w.sourceId,
+            )
+        }
+        out.distinctBy { it.key }
+    }
+    // 迷你播放器：可在迷你条与右侧迷你球之间随时切换；进入二三级页面自动收缩成球
+    var miniUserCollapsed by rememberSaveable { mutableStateOf(false) }
+    // 二级 / 三级页自动收成球；用户在该页手动展开时记在这里，回一级页自动恢复迷你条
+    var miniExpandedOnSecondary by rememberSaveable { mutableStateOf(false) }
+    var miniBallOffsetPx by remember { mutableFloatStateOf(0f) }
     val videoFull by vm.videoFullscreen.collectAsStateWithLifecycle()
     val chromeHidden by vm.chromeHidden.collectAsStateWithLifecycle()
     val miniBarOverlay by vm.miniBarOverlay.collectAsStateWithLifecycle()
@@ -617,18 +720,24 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
     // 的操作条，也挡住它自己那颗「完成」，所以整条一起让位（不只是导航胶囊）。
     // 拖拽期间这条栏必须留在组合里：手势的 pointerInput 就挂在迷你条上，
     // 一退出组合，drag 回调当场被取消 —— 卡片会僵在半路，松手也收不到。
-    // 在线作品详情页：顶栏/导航胶囊按 chromeHidden 隐藏，但迷你播放条要显示（只有迷你条）
-    val overlayMiniBar = miniBarOverlay && !videoFull && !videoMode && !playerOpen && hasNowPlaying
-    // 本地作品详情页：底部只保留迷你条（没有在播曲目时整条底栏都不出场）
-    val localDetailMiniBar = miniBarOnly && !videoFull && !videoMode && !playerOpen && hasNowPlaying
-    val showFloatingBar = (
-        !videoFull && !videoMode && !playerOpen &&
-            ((!chromeHidden && !libraryOverlay && (!miniBarOnly || hasNowPlaying)) || overlayMiniBar || localDetailMiniBar)
-        ) || lifting
-    val miniBarShown = (!playerOpen && !libraryOverlay && hasNowPlaying) ||
-        (overlayMiniBar && hasNowPlaying) || (lifting && hasNowPlaying)
+    // 一级页（首页 / 作品 / 云端 / 设置）正常显示迷你条 + 导航胶囊。
+    val inPrimaryPage = !chromeHidden && !libraryOverlay && !miniBarOnly && !miniBarOverlay
+    val inSecondaryPage = !inPrimaryPage
+    // 进入二级 / 三级页面自动收缩成迷你球；回到一级页恢复迷你条（用户主动收起单独记）
+    LaunchedEffect(inSecondaryPage) {
+        if (inSecondaryPage) miniExpandedOnSecondary = false
+    }
+    val miniCollapsedNow = if (inSecondaryPage) !miniExpandedOnSecondary else miniUserCollapsed
+    val dockAvailable = !playerOpen && hasNowPlaying && !videoFull && !videoMode
+    val showBarDock = dockAvailable && !miniCollapsedNow
+    val showBallDock = dockAvailable && miniCollapsedNow
+    val showFloatingBar = (!videoFull && !videoMode && !playerOpen && inPrimaryPage) ||
+        (showBarDock && !inPrimaryPage) || lifting
+    val miniBarShown = showBarDock || (lifting && hasNowPlaying)
     // 本地/云端作品详情页都不显示页面切换胶囊
     val showNavCapsule = !playerOpen && !libraryOverlay && !miniBarOverlay && !miniBarOnly
+    // 迷你球：任意页面可收起 / 已进入二三级页面
+    val miniBallShown = showBallDock
     val gapPx = with(density) { Spacing.sm.roundToPx() }
     val barHeightPx = (if (showNavCapsule) navBarPx else 0) + gapPx +
         if (miniBarShown) miniBarPx + gapPx else 0
@@ -692,83 +801,100 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
             Modifier.fillMaxSize().padding(padding),
             contentAlignment = Alignment.TopCenter,
         ) {
+            val tabPages = remember { listOf(TAB_HOME, TAB_LIBRARY, TAB_CLOUD, TAB_SETTINGS) }
+            val tabPager = rememberPagerState(initialPage = slotOf(tab), pageCount = { tabPages.size })
+            val tabSwipeEnabled = !videoFull && !videoMode && !libraryOverlay && !playerOpen && !quickDrawerOpen
+            // 外部切页（底栏 / 卡片跳转 / 抽屉）驱动 Pager 滑动；Pager 自身带跟手拖动与弹簧吸附
+            LaunchedEffect(tab) {
+                val target = slotOf(tab)
+                if (tabPager.currentPage != target || tabPager.targetPage != target) {
+                    tabPager.animateScrollToPage(target)
+                }
+            }
+            LaunchedEffect(tabPager) {
+                snapshotFlow { tabPager.currentPage to tabPager.isScrollInProgress }
+                    .collect { (page, scrolling) ->
+                        if (!scrolling) {
+                            val target = pageOf(page)
+                            if (target != tab) tab = target
+                        }
+                    }
+            }
             Box(
                 // 页面内容注册为磨砂模糊源：悬浮栏 / 顶栏能对滚过的内容做高斯模糊
                 Modifier
                     .let { if (wide) it.fillMaxSize() else it.fillMaxHeight().widthIn(max = RootDim.box760) }
-                    .hazeSource(LocalHazeState.current)
-                    // 左右划切页：视频全屏时不接管，那里自己的手势优先级更高；
-                    // 曲库二级页（WebView）打开时也不接管，否则网页里的右滑会被当成「切到播放页」
-                    .swipeBetweenTabs(
-                        // 播放页已经不在标签页体系里（它是盖在上面的一层），
-                        // 左右划只在曲库与设置之间生效
-                        enabled = !videoFull && !videoMode && !libraryOverlay && !playerOpen,
-                        onSwipeLeft = {
-                            tab = when (tab) {
-                                TAB_HOME -> TAB_LIBRARY
-                                TAB_LIBRARY -> TAB_SETTINGS
-                                else -> tab
-                            }
-                        },
-                        onSwipeRight = {
-                            tab = when (tab) {
-                                TAB_SETTINGS -> TAB_LIBRARY
-                                TAB_LIBRARY -> TAB_HOME
-                                else -> tab
-                            }
-                        },
-                    ),
+                    .hazeSource(LocalHazeState.current),
             ) {
-            // 标签页切换：按方向轻微滑动 + 淡入淡出，页面之间有连贯感
-            AnimatedContent(
-                targetState = tab,
-                transitionSpec = { tabTransition(forward = targetState > initialState) },
-                label = "tabContent",
-            ) { page ->
-                // AnimatedContentScope 本身实现了 AnimatedVisibilityScope。
-                // 必须在这里存一份：进到内层 Box 之后 `this` 就变成 BoxScope 了。
-                val pageScope = this
-                // 曲库 / 设置是长列表，内容直接延伸到悬浮栏后面，滚动留白由各自列表处理
-                Box(Modifier.fillMaxSize()) {
-                    CompositionLocalProvider(
-                        LocalSharedElementScope provides pageScope,
-                        // 共享封面的 key 带 trackId：换歌后两端 key 不相等，自动降级成普通进出场，
-                        // 不会出现「新封面从上一首的位置飞进来」
-                        LocalNowPlayingTrack provides (current?.path ?: currentRemote?.stableKey),
-                        LocalCoverFlight provides coverFlying,
-                    ) {
-                        when (page) {
-                            // 首页也跑在 Miuix 主题里：卡片、按压反馈、图标块与曲库/设置同一套
-                            TAB_HOME -> AsmrMiuixTheme {
-                                HomeScreen(
+                HorizontalPager(
+                    state = tabPager,
+                    modifier = Modifier.fillMaxSize(),
+                    userScrollEnabled = tabSwipeEnabled,
+                    key = { index -> tabPages[index] },
+                ) { pageIndex ->
+                    val page = tabPages[pageIndex]
+                    Box(Modifier.fillMaxSize()) {
+                        CompositionLocalProvider(
+                            // 共享封面的 key 带 trackId：换歌后两端 key 不相等，自动降级成普通进出场
+                            LocalNowPlayingTrack provides (current?.path ?: currentRemote?.stableKey),
+                            LocalCoverFlight provides coverFlying,
+                        ) {
+                            when (page) {
+                                // 首页也跑在 Miuix 主题里：卡片、按压反馈、图标块与曲库/设置同一套
+                                TAB_HOME -> AsmrMiuixTheme {
+                                    HomeScreen(
+                                        vm,
+                                        onOpenSettings = { tab = TAB_SETTINGS },
+                                        onOpenLibrary = { tab = TAB_LIBRARY },
+                                        // 点头像 / 昵称：切到设置并直接落在「个人资料」
+                                        onOpenProfile = {
+                                            settingsProfileRequest = true
+                                            tab = TAB_SETTINGS
+                                        },
+                                        onOpenDlsiteLogin = {
+                                            settingsLoginRequest = true
+                                            tab = TAB_SETTINGS
+                                        },
+                                        onOverlayChange = { libraryOverlay = it },
+                                    )
+                                }
+                                TAB_LIBRARY -> LibraryScreen(vm, onOverlayChange = { libraryOverlay = it })
+                                TAB_CLOUD -> AsmrMiuixTheme {
+                                    CloudScreen(
+                                        vm = vm,
+                                        onOpenCloudSearch = { source, query ->
+                                            vm.requestLibrary(
+                                                LibraryIntent(source = source, query = query, resetFilters = true),
+                                            )
+                                            tab = TAB_LIBRARY
+                                        },
+                                        onOpenDownloads = {
+                                            settingsDownloadsRequest = true
+                                            tab = TAB_SETTINGS
+                                        },
+                                        onOpenProfile = {
+                                            settingsEntryRequest = SettingsSearchIndex.entry("profile-kikoeru")
+                                            tab = TAB_SETTINGS
+                                        },
+                                        onOverlayChange = { libraryOverlay = it },
+                                    )
+                                }
+                                else -> SettingsScreen(
                                     vm,
-                                    onOpenSettings = { tab = TAB_SETTINGS },
-                                    onOpenLibrary = { tab = TAB_LIBRARY },
-                                    // 点头像 / 昵称：切到设置并直接落在「个人资料」
-                                    onOpenProfile = {
-                                        settingsProfileRequest = true
-                                        tab = TAB_SETTINGS
-                                    },
-                                    onOpenDlsiteLogin = {
-                                        settingsLoginRequest = true
-                                        tab = TAB_SETTINGS
-                                    },
                                     onOverlayChange = { libraryOverlay = it },
+                                    requestProfile = settingsProfileRequest,
+                                    onProfileHandled = { settingsProfileRequest = false },
+                                    requestLogin = settingsLoginRequest,
+                                    onLoginHandled = { settingsLoginRequest = false },
+                                    requestDownloads = settingsDownloadsRequest,
+                                    onDownloadsHandled = { settingsDownloadsRequest = false },
+                                    requestSearchEntry = settingsEntryRequest,
+                                    onSearchEntryHandled = { settingsEntryRequest = null },
                                 )
                             }
-                            TAB_LIBRARY -> LibraryScreen(vm, onOverlayChange = { libraryOverlay = it })
-                            else -> SettingsScreen(
-                                vm,
-                                onOverlayChange = { libraryOverlay = it },
-                                requestProfile = settingsProfileRequest,
-                                onProfileHandled = { settingsProfileRequest = false },
-                                requestLogin = settingsLoginRequest,
-                                onLoginHandled = { settingsLoginRequest = false },
-                            )
                         }
                     }
                 }
-            }
             }
             // 后台任务覆盖层：列出所有进行中的任务（互不覆盖），扫描可取消
             if (busyTasks.isNotEmpty()) {
@@ -812,7 +938,7 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
     // 进出场走 AnimatedVisibility：以前是 `if`，折叠播放页 / 切沉浸时顶栏「啪」地消失，
     // 和卡片慢慢收起的节奏对不上，用户读成「切换不连贯」。
     AnimatedVisibility(
-        visible = !videoFull && !videoMode && !chromeHidden && !immersivePlayer && !libraryOverlay,
+        visible = !videoFull && !videoMode && !chromeHidden && !immersivePlayer && !libraryOverlay && !readerMode,
         enter = fadeIn(Motion.enter(Motion.SHORT)) +
             slideInVertically(Motion.enter(Motion.MEDIUM)) { -it },
         exit = fadeOut(Motion.exit(Motion.FLASH)) +
@@ -830,6 +956,8 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
             vm = vm,
             themeMode = settings.themeMode,
             insets = topBarInsets,
+            // 四个一级页（首页 / 作品 / 云端 / 设置）共用这颗侧边栏入口。
+            onOpenDrawer = { quickDrawerOpen = true },
             // 播放页的返回键改由页面自己画（见 PlayerScreen 折叠态那条注释）。
             // 栏里再画一颗就是两颗箭头叠在同一格上，而且栏会被播放页整块盖住 ——
             // 位置对、看得见、按得着三件事只能由页面保证。
@@ -930,6 +1058,9 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
                                         subtitle = current?.folderName ?: currentRemote?.artist.orEmpty(),
                                         cover = if (current != null) coverPath else currentRemote?.coverUrl,
                                         onToggle = { vm.playPause() },
+                                        onCollapse = {
+                                            if (inSecondaryPage) miniExpandedOnSecondary = false else miniUserCollapsed = true
+                                        },
                                         // 点一下：直接回到上次退出时的那一档（半屏或全屏），落点在 DataStore 里
                                         onOpen = {
                                             vm.setPlayerExpanded(settings.playerStop == 2)
@@ -995,6 +1126,44 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
                     }
                 }
             }
+            }
+        }
+    }
+
+    // 迷你球：可拖动上下位置，点击展开成迷你条，右下角小按钮直接暂停 / 播放
+    val ballTravelPx = with(density) { maxHeight.toPx() * 0.32f }
+    AnimatedVisibility(
+        visible = miniBallShown,
+        enter = fadeIn(Motion.enter(Motion.SHORT)) +
+            androidx.compose.animation.scaleIn(Motion.enter(Motion.MEDIUM), initialScale = 0.35f) +
+            androidx.compose.animation.slideInHorizontally(Motion.enter(Motion.MEDIUM)) { it / 2 },
+        exit = fadeOut(Motion.exit(Motion.SHORT)) +
+            androidx.compose.animation.scaleOut(Motion.exit(Motion.SHORT), targetScale = 0.35f) +
+            androidx.compose.animation.slideOutHorizontally(Motion.exit(Motion.SHORT)) { it / 2 },
+        modifier = Modifier
+            .align(Alignment.CenterEnd)
+            .padding(end = Spacing.md)
+            .offset { androidx.compose.ui.unit.IntOffset(0, miniBallOffsetPx.roundToInt()) }
+            .zIndex(3f),
+    ) {
+        if (hasNowPlaying) {
+            val nowKey = current?.path ?: currentRemote?.stableKey ?: ""
+            CompositionLocalProvider(
+                LocalSharedElementScope provides this,
+                LocalNowPlayingTrack provides nowKey,
+            ) {
+                MiniPlayerBall(
+                    vm = vm,
+                    cover = if (current != null) coverPath else currentRemote?.coverUrl,
+                    title = current?.baseName ?: currentRemote?.title.orEmpty(),
+                    onExpand = {
+                        if (inSecondaryPage) miniExpandedOnSecondary = true else miniUserCollapsed = false
+                    },
+                    onDragY = { dy ->
+                        val next = (miniBallOffsetPx + dy).coerceIn(-ballTravelPx, ballTravelPx)
+                        miniBallOffsetPx = next
+                    },
+                )
             }
         }
     }
@@ -1162,6 +1331,61 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
             },
         )
     }
+    QuickSideDrawerOverlay(
+        visible = quickDrawerOpen,
+        displayMode = com.kiite.player.core.DisplayMode.of(settings.displayMode),
+        asmrLoggedIn = cloudFavState.asmrLoggedIn,
+        asmrAccountName = cloudFavState.asmrAccountName,
+        asmrExpired = !cloudFavState.asmrError.isNullOrBlank() && !cloudFavState.asmrLoggedIn,
+        nickname = settings.nickname,
+        avatarPath = settings.avatarPath,
+        onClose = { quickDrawerOpen = false },
+        onOpenProfile = {
+            quickDrawerOpen = false
+            settingsEntryRequest = SettingsSearchIndex.entry("profile-kikoeru")
+            settingsProfileRequest = true
+            tab = TAB_SETTINGS
+        },
+        onSelectDisplayMode = { vm.setDisplayMode(it.id) },
+        onOpenDlsite = {
+            quickDrawerOpen = false
+            vm.requestLibrary(LibraryIntent(source = "dlsite", resetFilters = true))
+            tab = TAB_LIBRARY
+        },
+        onOpenKikoeru = {
+            quickDrawerOpen = false
+            vm.requestLibrary(LibraryIntent(source = "asmrone", resetFilters = true))
+            tab = TAB_LIBRARY
+        },
+        onOpenFavorites = {
+            quickDrawerOpen = false
+            vm.requestLibrary(LibraryIntent(openFavorites = true))
+            tab = TAB_LIBRARY
+        },
+        onOpenSettings = {
+            quickDrawerOpen = false
+            tab = TAB_SETTINGS
+        },
+        works = sidebarWorks,
+        onOpenWork = { w ->
+            quickDrawerOpen = false
+            when {
+                w.projectPath != null -> {
+                    vm.requestLibrary(LibraryIntent(projectPath = w.projectPath))
+                    tab = TAB_LIBRARY
+                }
+                w.cloudSource != null && w.cloudId != null -> {
+                    vm.requestLibrary(LibraryIntent(cloudSource = w.cloudSource, cloudId = w.cloudId))
+                    tab = TAB_LIBRARY
+                }
+            }
+        },
+        onOpenSettingsEntry = { entry ->
+            quickDrawerOpen = false
+            settingsEntryRequest = entry
+            tab = TAB_SETTINGS
+        },
+    )
     }
     }
     }
@@ -1189,6 +1413,7 @@ private fun FloatingTopBar(
     vm: MainViewModel,
     themeMode: String,
     insets: WindowInsets,
+    onOpenDrawer: (() -> Unit)? = null,
     /**
      * 非空时，在标题左边画一个返回键（播放页用）。
      *
@@ -1231,6 +1456,20 @@ private fun FloatingTopBar(
                     .padding(horizontal = Spacing.lg),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // 快捷抽屉入口：一级页常驻，不跟滚动进度淡入。
+                onOpenDrawer?.let { open ->
+                    IconButton(
+                        onClick = open,
+                        modifier = Modifier.size(ControlSize.bar),
+                    ) {
+                        Icon(
+                            Icons.Default.Menu,
+                            "打开快捷栏",
+                            Modifier.size(IconSize.lg),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
                 // 播放页的全屏态没有底部导航胶囊，出口就是这个返回键：放在栏最左，
                 // 和标题同一行。它**不跟进度淡入** —— 栏里唯一能点的东西，任何时候都得在。
                 onBack?.let { back ->
@@ -1274,7 +1513,8 @@ private fun FloatingTopBar(
                         Text(
                             when (tab) {
                                 TAB_HOME -> "首页"
-                                TAB_LIBRARY -> "曲库"
+                                TAB_LIBRARY -> "作品"
+                                TAB_CLOUD -> "云端"
                                 TAB_PLAYER -> "正在播放"
                                 else -> "设置"
                             },
@@ -1285,7 +1525,8 @@ private fun FloatingTopBar(
                             Text(
                                 when (tab) {
                                     TAB_HOME -> "HOME / DASHBOARD"
-                                    TAB_LIBRARY -> "LIBRARY / LOCAL"
+                                    TAB_LIBRARY -> "WORKS / LIBRARY"
+                                    TAB_CLOUD -> "CLOUD"
                                     TAB_PLAYER -> "NOW PLAYING"
                                     else -> "SETTINGS"
                                 },
@@ -1343,17 +1584,19 @@ private fun FloatingTopBar(
  * 只有「首页 / 曲库 / 设置」三格：播放页入口从底栏撤掉了，改成点迷你播放条进（半屏），
  * 上滑才是全屏。页面下标是 0 首页 / 1 曲库 / 2 播放页 / 3 设置，这里按 [slotOf] 映射成三格。
  */
-/** 页面下标 → 导航胶囊格子（0 首页 / 1 曲库 / 2 设置；播放页回落到首页格）。 */
+/** 页面下标 → 导航胶囊格子（0 首页 / 1 作品 / 2 云端 / 3 设置；播放页回落到首页格）。 */
 private fun slotOf(page: Int): Int = when (page) {
     TAB_LIBRARY -> 1
-    TAB_SETTINGS -> 2
+    TAB_CLOUD -> 2
+    TAB_SETTINGS -> 3
     else -> 0
 }
 
 /** 导航胶囊格子 → 页面下标。播放页不在胶囊里，只能由迷你条进入。 */
 private fun pageOf(slot: Int): Int = when (slot) {
     1 -> TAB_LIBRARY
-    2 -> TAB_SETTINGS
+    2 -> TAB_CLOUD
+    3 -> TAB_SETTINGS
     else -> TAB_HOME
 }
 
@@ -1365,8 +1608,9 @@ private fun FloatingNavBar(tab: Int, onSelect: (Int) -> Unit) {
     val dark = scheme.background.luminance() < 0.5f
     val items = listOf(
         Triple(0, "首页", Icons.Default.Home),
-        Triple(1, "曲库", Icons.Default.LibraryMusic),
-        Triple(2, "设置", Icons.Default.Settings),
+        Triple(1, "作品", Icons.Default.LibraryMusic),
+        Triple(2, "云端", Icons.Default.Cloud),
+        Triple(3, "设置", Icons.Default.Settings),
     )
     // 播放页（tab = TAB_PLAYER）不属于这三格，胶囊停在「首页」那一格（播放页整页都看不到它）
     val slot = slotOf(tab)
@@ -1477,6 +1721,100 @@ private fun FloatingNavBar(tab: Int, onSelect: (Int) -> Unit) {
     }
 }
 
+@Composable
+private fun MiniPlayerBall(
+    vm: MainViewModel,
+    cover: String?,
+    title: String,
+    onExpand: () -> Unit,
+    onDragY: (Float) -> Unit,
+) {
+    val ui by vm.player.collectAsStateWithLifecycle()
+    val scheme = MaterialTheme.colorScheme
+    val expandThreshold = with(LocalDensity.current) { (Spacing.xxl + Spacing.xl).toPx() }
+    Box(Modifier.size(Spacing.xxl + Spacing.xxl + Spacing.gap10)) {
+        // 主圆球：点击展开成迷你条；上下拖动改变位置；向左滑也能展开
+        Box(
+            Modifier
+                .align(Alignment.TopStart)
+                .size(Spacing.xxl + Spacing.xxl)
+                .shadow(Elevation.raised, androidx.compose.foundation.shape.CircleShape)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(scheme.surface)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onExpand,
+                )
+                .pointerInput(Unit) {
+                    var totalDx = 0f
+                    detectDragGestures(
+                        onDragStart = { totalDx = 0f },
+                        onDragEnd = {
+                            if (totalDx < -expandThreshold) onExpand()
+                            totalDx = 0f
+                        },
+                        onDragCancel = { totalDx = 0f },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            totalDx += dragAmount.x
+                            onDragY(dragAmount.y)
+                        },
+                    )
+                }
+                .semantics {
+                    contentDescription = "迷你播放器：" + title + "，点击展开"
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (cover != null) {
+                AsyncImage(
+                    model = coverModel(cover),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().sharedNowPlayingCover(),
+                )
+            } else {
+                Icon(
+                    Icons.Default.LibraryMusic,
+                    null,
+                    tint = scheme.primary,
+                )
+            }
+        }
+        // 右下角播放 / 暂停小按钮：视觉 40dp，点击区 48dp
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .size(TouchTarget.min)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { vm.playPause() },
+                )
+                .semantics {
+                    contentDescription = if (ui.isPlaying) "暂停" else "播放"
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .size(ControlSize.bar)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(scheme.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (ui.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(IconSize.sm),
+                    tint = scheme.onPrimary,
+                )
+            }
+        }
+    }
+}
+
 /**
  * 迷你条的数据壳：在这个子组件里收集播放进度状态，
  * 让每 400ms 一次的 positionMs tick 只重组迷你条，而不是整个 MainScaffold。
@@ -1490,6 +1828,7 @@ private fun MiniPlayerCard(
     onToggle: () -> Unit,
     onOpen: () -> Unit,
     onLift: () -> Unit,
+    onCollapse: () -> Unit = {},
     onLiftStart: () -> Unit = {},
     onLiftDrag: (Float) -> Unit = {},
     onLiftEnd: () -> Unit = {},
@@ -1507,6 +1846,7 @@ private fun MiniPlayerCard(
         onToggle = onToggle,
         onOpen = onOpen,
         onLift = onLift,
+        onCollapse = onCollapse,
         onLiftStart = onLiftStart,
         onLiftDrag = onLiftDrag,
         onLiftEnd = onLiftEnd,
@@ -1524,6 +1864,7 @@ private fun MiniPlayer(
     onToggle: () -> Unit,
     onOpen: () -> Unit,
     onLift: () -> Unit,
+    onCollapse: () -> Unit = {},
     onLiftStart: () -> Unit = {},
     onLiftDrag: (Float) -> Unit = {},
     onLiftEnd: () -> Unit = {},
@@ -1541,6 +1882,7 @@ private fun MiniPlayer(
     val liftEndNow by rememberUpdatedState(onLiftEnd)
     val liftCancelNow by rememberUpdatedState(onLiftCancel)
     val liftOpenNow by rememberUpdatedState(onLift)
+    val collapseNow by rememberUpdatedState(onCollapse)
     // 整卡一个按压状态：只做「略缩 + 轻微变暗」，绝不碰模糊层。
     //
     // 以前这条卡片的按压反馈只挂在里面的播放键上（0.88 倍），整条按下没有任何反馈；
@@ -1597,6 +1939,9 @@ private fun MiniPlayer(
                             if (dy > -liftPx * 3f) liftCancelNow() else liftEndNow()
                         } else if (dy < -liftPx) {
                             liftOpenNow()
+                        } else if (dy > liftPx * 0.7f) {
+                            // 向下拖 = 收起为迷你球
+                            collapseNow()
                         }
                     },
                     onDragCancel = {
@@ -1683,6 +2028,16 @@ private fun MiniPlayer(
                             tint = scheme.primary,
                         )
                     }
+                }
+                IconButton(
+                    onClick = collapseNow,
+                    modifier = Modifier.size(ControlSize.bar),
+                ) {
+                    Icon(
+                        Icons.Default.KeyboardArrowRight,
+                        "收起为迷你球",
+                        tint = scheme.onSurfaceVariant,
+                    )
                 }
             }
             // 进度：贴着胶囊底边的 2dp 细线，比独立进度条省一行高度

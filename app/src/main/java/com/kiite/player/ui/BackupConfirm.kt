@@ -64,11 +64,7 @@ fun BackupExportConfirmDialog(
     var includeCredentials by remember { mutableStateOf(false) }
     AppDialog(onDismissRequest = onDismiss, title = "导出备份文件？") {
         // 正文可滚动：大字体下说明与两项勾选会超过弹窗高度，不能让确认按钮滚出屏幕。
-        Column(
-            Modifier
-                .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState()),
-        ) {
+        Column(Modifier.fillMaxWidth()) {
             Text(
                 "文件包含当前设置、头像、已购清单、作品清单，以及播放历史、书签、续播进度、台本校准、标签、作品元数据、自定义封面图片、自定义背景与导入台本等本地数据（超大的文件会跳过并在导入预览中提示）。",
                 style = MaterialTheme.typography.bodyMedium,
@@ -176,11 +172,7 @@ internal fun BackupImportDialog(
         // 真机 1080×2400 上 7 个数据文件的预览正文超过弹窗高度（窗口高 710dp），
         // 之前正文不可滚动、底部按钮被挤到屏幕外只剩 9px —— 这里正文吃剩余高度可滚动，
         // 按钮固定在底部始终可点。
-        Column(
-            Modifier
-                .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState()),
-        ) {
+        Column(Modifier.fillMaxWidth()) {
             BackupImportContent(
                 preview = preview,
                 mode = mode,

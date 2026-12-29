@@ -631,8 +631,13 @@ fun PlayerScreen(
     var moreAdvancedExpanded by remember { mutableStateOf(false) }
     // 全屏看封面：双击曲目卡封面、或「更多 → 全屏看封面」都进这个状态
     var coverViewer by remember { mutableStateOf(false) }
-    // 「更多」里的两个信息类弹层：作品详细、音效
-    var showWorkInfo by remember { mutableStateOf(false) }
+    // WP-9 播放页 v2：台本全文 / 作品详情整页 / 睡眠定时弹层
+    var scriptFullV2 by remember { mutableStateOf(false) }
+    // 新布局（界面风格=大封面）下仍需要回到旧卡片的功能（台本校准等）
+    var legacyExpanded by remember { mutableStateOf(false) }
+    var workDetailV2 by remember { mutableStateOf(false) }
+    var v2SleepSheet by remember { mutableStateOf(false) }
+    var v2ImageIndex by remember(track?.path) { mutableIntStateOf(0) }
     var showAudioFx by remember { mutableStateOf(false) }
     var confirmEmbed by remember { mutableStateOf(false) }
     var abSheet by remember { mutableStateOf(false) }
@@ -1030,7 +1035,7 @@ fun PlayerScreen(
                     )
                 }
                 // 查看图片已挪到「常用」区（图片是高频查看项，不该埋在折叠的高级里）
-                add(MoreItem(Icons.Default.Info, "作品详细", dismissOnClick = false, onClick = { showWorkInfo = true }))
+                add(MoreItem(Icons.Default.Info, "作品详细", dismissOnClick = false, onClick = { workDetailV2 = true }))
                 if (!isRemote) {
                     add(MoreItem(Icons.Default.Warning, "资源诊断", dismissOnClick = false, onClick = { showDiagnostics = true }))
                 }
@@ -1050,8 +1055,14 @@ fun PlayerScreen(
                             "校准",
                             selected = showCalibration,
                             onClick = {
-                                vm.setPlayerExpanded(true)
-                                showCalibration = true
+                                if (showCalibration) {
+                                    showCalibration = false
+                                    legacyExpanded = false
+                                } else {
+                                    vm.setPlayerExpanded(true)
+                                    legacyExpanded = true
+                                    showCalibration = true
+                                }
                             },
                         ),
                     )
@@ -1184,7 +1195,11 @@ fun PlayerScreen(
                             ui = script,
                             vm = vm,
                             expanded = showCalibration,
-                            onToggle = { showCalibration = !showCalibration },
+                            onToggle = {
+                                val next = !showCalibration
+                                showCalibration = next
+                                if (!next) legacyExpanded = false
+                            },
                             onOpenBatch = { batchCalibration = true },
                             onPickScript = { showScriptPicker = true },
                             onCopyOffset = { copyOffsetDialog = true },
@@ -1274,17 +1289,6 @@ fun PlayerScreen(
             AbLoopSheet(vm = vm, abState = abState, onDismiss = { abSheet = false })
         }
 
-        // 作品详细：DLsite 抓到的元信息 + 这条音频自己的实情（文件/体积/时长/台本）
-        if (showWorkInfo) {
-            WorkInfoSheet(
-                dlsite = workProject?.path?.let { vm.dlsiteOf(it) },
-                project = workProject,
-                track = current,
-                remote = if (isRemote) remoteTrack else null,
-                remoteSubtitleState = if (isRemote) remoteSubtitle else null,
-                onDismiss = { showWorkInfo = false },
-            )
-        }
         // 音效：与设置页那份共用 AudioFxControls，改完立刻作用于输出
         if (showAudioFx) {
             AudioFxSheet(
@@ -1646,8 +1650,18 @@ fun PlayerScreen(
         val isBig = layout == "big"
         val canCollapse = !isBig && !reading && !showPlaylist && !showImages
         val open = expanded || !canCollapse
-        androidx.compose.runtime.LaunchedEffect(open, reading, wide) {
-            vm.setReaderMode(reading)
+        // 竖屏展开态在「界面风格=大封面」时使用 v2 主界面；紧凑 / 全页大图继续走旧卡片。
+        // 校准等旧卡片功能临时置 legacyExpanded=true；台本全文 / 作品详情是 v2 的整页舞台。
+        val showMainV2 = !wide && expanded && layout == "new" && !reading &&
+            !showPlaylist && !showImages && !scriptFullV2 && !workDetailV2 && !legacyExpanded
+        val showV2Stage = showMainV2 || scriptFullV2 || workDetailV2
+        val v2FullStage = !wide && showV2Stage
+        androidx.compose.runtime.LaunchedEffect(expanded) {
+            if (!expanded) legacyExpanded = false
+        }
+        androidx.compose.runtime.LaunchedEffect(open, reading, wide, v2FullStage) {
+            // v2 整页舞台（主界面/台本全文/作品详情）自己画顶栏，同时隐藏 AppRoot 的全局顶栏与 ⌄
+            vm.setReaderMode(reading || v2FullStage)
             when {
                 // 横屏没有档位之分：进来就收，硬切也不影响观感（顶栏本来就不是横屏的出口）
                 wide -> vm.setChromeHidden(true)
@@ -1788,6 +1802,7 @@ fun PlayerScreen(
             // 0 高度，屏幕上什么也没变，用户看到的就是「点了没反应」。
             // canCollapse / open / 顶栏收口都提到分支之前了：横屏也要收顶栏，
             // 那两个 effect 不能再留在这一支里（见上方「页面外壳」）。
+            if (!showV2Stage) {
             val density = LocalDensity.current
             val sheetScope = rememberCoroutineScope()
             val pageHpx = with(density) { pageH.toPx() }
@@ -1827,7 +1842,7 @@ fun PlayerScreen(
              */
             val progress = remember { Animatable(if (open) 1f else 0f) }
             androidx.compose.runtime.LaunchedEffect(open) {
-                progress.animateTo(if (open) 1f else 0f, Motion.standard(Motion.MEDIUM))
+                progress.animateTo(if (open) 1f else 0f, Motion.settle())
             }
             val progressOf: () -> Float = { progress.value }
 
@@ -1904,7 +1919,7 @@ fun PlayerScreen(
             /** 收下去：整页往下走出屏幕，走完再告诉外面「这一层关了」。 */
             val closeNow: () -> Unit = {
                 sheetScope.launch {
-                    dismissed.animateTo(1f, Motion.exit(Motion.MEDIUM))
+                    dismissed.animateTo(1f, Motion.settle())
                     onExit()
                 }
             }
@@ -2029,12 +2044,12 @@ fun PlayerScreen(
                     // 半屏（或从全屏一路拖到底）继续下滑：过两成屏高就真的收下去
                     if (dismissed.value > 0.22f) {
                         sheetScope.launch {
-                            dismissed.animateTo(1f, Motion.exit(Motion.MEDIUM))
+                            dismissed.animateTo(1f, Motion.settle())
                             onExit()
                         }
                     } else {
                         sheetScope.launch {
-                            dismissed.animateTo(0f, Motion.standard(Motion.MEDIUM))
+                            dismissed.animateTo(0f, Motion.settle())
                         }
                     }
                 } else {
@@ -2043,7 +2058,7 @@ fun PlayerScreen(
                     sheetScope.launch {
                         progress.animateTo(
                             if (toOpen) 1f else 0f,
-                            Motion.standard(Motion.MEDIUM),
+                            Motion.settle(),
                         )
                     }
                 }
@@ -2504,6 +2519,142 @@ fun PlayerScreen(
             }   // Column（卡片内容）
             }   // Box（卡片本体：裁剪 + 玻璃 + 底色）
             }   // Box（封面 + 卡片）
+            }
+        }
+        // ── WP-9 原型 v2 ────────────────────────────────────────────────
+        // 竖屏展开态的三屏：播放主界面（整页覆盖）、台本全文、作品详情。
+        // 折叠半屏 / 阅读模式 / 播放列表 / 图片 / 横屏双栏继续走原有路径，保证既有能力不丢。
+        if (showMainV2) {
+            val dlsiteMeta = remember(workProject?.path) { workProject?.path?.let { vm.dlsiteOf(it) } }
+            val contextLabel = listOfNotNull(
+                (workProject?.name ?: current.folderName).takeIf { it.isNotBlank() },
+                dlsiteMeta?.circle?.takeIf { it.isNotBlank() },
+            ).distinct().joinToString(" · ").ifBlank { current.folderName }
+            val metaLine = listOfNotNull(
+                workCode.takeIf { it.isNotBlank() },
+                dlsiteMeta?.tags?.take(2)?.takeIf { it.isNotEmpty() }?.joinToString(" / "),
+                dlsiteMeta?.voiceActors?.take(2)?.takeIf { it.isNotEmpty() }?.joinToString(" / "),
+            ).joinToString(" · ").ifBlank { current.folderName }
+            val v2FavoriteAction: (() -> Unit)? = if (isRemote) null else {
+                { workProject?.let { vm.setFavorite(it, !favorite) } }
+            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .then(if (settings.immersive) Modifier else Modifier.statusBarsPadding())
+                    .navigationBarsPadding(),
+            ) {
+                PlayerMainV2(
+                    title = current.baseName,
+                    contextLabel = contextLabel,
+                    metaLine = metaLine,
+                    cover = cover,
+                    coverTint = coverTint,
+                    favorite = favorite,
+                    onToggleFavorite = v2FavoriteAction,
+                    script = script,
+                    positionMs = ui.positionMs,
+                    durationMs = ui.durationMs,
+                    isPlaying = ui.isPlaying,
+                    onSeek = { vm.seekTo(it) },
+                    onToggle = { vm.playPause() },
+                    onPrev = { vm.previous() },
+                    onNext = { vm.next() },
+                    playMode = playMode,
+                    onCyclePlayMode = { vm.cyclePlayMode() },
+                    bookmarkCount = com.kiite.player.core.BookmarkMath.ofTrack(bookmarks, current.path).size,
+                    onOpenBookmarks = { showBookmarks = true },
+                    onOpenPlaylist = { showPlaylist = true; showImages = false },
+                    onOpenSleep = { v2SleepSheet = true },
+                    onOpenMore = { moreSheet = true },
+                    onOpenScript = { scriptFullV2 = true },
+                    onPickScript = { showScriptPicker = true },
+                    onOpenWorkDetail = { workDetailV2 = true },
+                    onToggleLayout = { vm.setPlayerLayout("big") },
+                    onCollapse = { vm.setPlayerExpanded(false) },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        if (scriptFullV2) {
+            val subtitle = listOfNotNull(
+                (workProject?.name ?: current.folderName).takeIf { it.isNotBlank() },
+                workCode.takeIf { it.isNotBlank() },
+            ).distinct().joinToString(" · ")
+            PlayerScriptFullV2(
+                title = current.baseName,
+                subtitle = subtitle,
+                script = script,
+                positionMs = ui.positionMs,
+                durationMs = ui.durationMs,
+                autoScroll = settings.autoScroll,
+                scrollSpeed = settings.scrollSpeed,
+                fontScale = settings.scriptFontScale,
+                lineHeightScale = settings.scriptLineHeight,
+                fontFamily = settings.scriptFontFamily,
+                scriptTheme = settings.scriptTheme,
+                images = images,
+                imageIndex = if (images.isEmpty()) 0 else v2ImageIndex.coerceIn(0, images.size - 1),
+                onImageIndexChange = { v2ImageIndex = it },
+                onOpenImage = { viewerIndex = it },
+                onSeek = { vm.seekTo(it) },
+                onLongPressLine = { if (!isRemote) calibrateLine = it },
+                bookmarkedLines = bookmarkedLines,
+                onToggleBookmark = { vm.toggleLineBookmark(it) },
+                allowLineActions = !isRemote,
+                readingKey = readingKey,
+                savedReading = savedReading,
+                onSaveReading = { vm.saveReadingPosition(it) },
+                onCycleFontScale = {
+                    val next = if (settings.scriptFontScale >= 1.55f) 0.9f else settings.scriptFontScale + 0.2f
+                    vm.setFontScale(next)
+                },
+                onOpenInfo = { workDetailV2 = true },
+                onPickScript = { showScriptPicker = true },
+                onClose = { scriptFullV2 = false },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (workDetailV2) {
+            val dlsiteMeta = remember(workProject?.path) { workProject?.path?.let { vm.dlsiteOf(it) } }
+            val subtitle = listOfNotNull(
+                (workProject?.name ?: current.folderName).takeIf { it.isNotBlank() },
+                workCode.takeIf { it.isNotBlank() },
+            ).distinct().joinToString(" · ")
+            val metaLine = listOfNotNull(
+                workCode.takeIf { it.isNotBlank() },
+                dlsiteMeta?.circle?.takeIf { it.isNotBlank() },
+                dlsiteMeta?.voiceActors?.take(2)?.takeIf { it.isNotEmpty() }?.joinToString(" / "),
+            ).joinToString(" · ")
+            PlayerWorkDetailV2(
+                title = dlsiteMeta?.title?.takeIf { it.isNotBlank() } ?: current.baseName,
+                subtitle = subtitle,
+                metaLine = metaLine,
+                cover = cover,
+                script = script,
+                images = images,
+                synopsis = dlsiteMeta?.synopsis,
+                onBack = { workDetailV2 = false },
+                onPlayAll = {
+                    val workTracks = workProject?.let { vm.tracksOfProject(it.path) }.orEmpty()
+                    val queue = workTracks.ifEmpty { playlist }
+                    val first = queue.firstOrNull()
+                    if (first != null) vm.playTrack(first, queue) else vm.seekTo(0L)
+                    workDetailV2 = false
+                    scriptFullV2 = false
+                },
+                onOpenScript = {
+                    workDetailV2 = false
+                    scriptFullV2 = true
+                },
+                onOpenImage = { viewerIndex = it },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (v2SleepSheet) {
+            SleepTimerSheet(vm = vm, onDismiss = { v2SleepSheet = false })
         }
     }
 }

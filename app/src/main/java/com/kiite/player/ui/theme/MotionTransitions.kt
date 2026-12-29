@@ -193,12 +193,21 @@ fun veilOut(): ExitTransition = fadeOut(Motion.exit(Motion.SHORT))
  * 返回时退出走 1/6 屏、加速曲线 —— 退得快一点，用户想的是「回去」而不是「看动画」。
  */
 fun pagePushIn(): EnterTransition =
-    slideInHorizontally(Motion.enter(Motion.MEDIUM)) { full -> full / 6 } +
+    slideInHorizontally(Motion.settle()) { full -> full / 6 } +
         fadeIn(Motion.enter(Motion.SHORT))
 
 fun pagePushOut(): ExitTransition =
-    slideOutHorizontally(Motion.exit(Motion.MEDIUM)) { full -> full / 6 } +
+    slideOutHorizontally(Motion.settle()) { full -> full / 6 } +
         fadeOut(Motion.exit(Motion.SHORT))
 
 /** 被二级页盖住的曲库：进来时原地淡入，不要反向平移（那会像两页在错位）。 */
 fun pageRevealIn(): EnterTransition = fadeIn(Motion.enter(Motion.MEDIUM))
+
+/** 返回上一级：新页从左侧推入，旧页向右退出，与 [pagePushIn] / [pagePushOut] 对称。 */
+fun pagePopIn(): EnterTransition =
+    slideInHorizontally(Motion.settle()) { full -> -full / 6 } +
+        fadeIn(Motion.enter(Motion.SHORT))
+
+fun pagePopOut(): ExitTransition =
+    slideOutHorizontally(Motion.settle()) { full -> full / 6 } +
+        fadeOut(Motion.exit(Motion.SHORT))

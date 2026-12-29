@@ -243,9 +243,9 @@ private fun darkScheme(style: SkinStyle): ColorScheme = when (style) {
         secondary = Color(0xFF9C8FBA), onSecondary = Color(0xFF1B1428),
         secondaryContainer = Color(0xFF322A47), onSecondaryContainer = Color(0xFFD9CEEB),
         tertiary = Color(0xFFC2A8CC), onTertiary = Color(0xFF2E1B33),
-        background = Color(0xFF100E15), onBackground = Color(0xFFF1EEF6),
-        surface = Color(0xFF1B1822), onSurface = Color(0xFFF1EEF6),
-        surfaceVariant = Color(0xFF2A2635), onSurfaceVariant = Color(0xFF9D97AA),
+        background = Color(0xFF0A0810), onBackground = Color(0xFFF1EEF6),
+        surface = Color(0xFF121019), onSurface = Color(0xFFF1EEF6),
+        surfaceVariant = Color(0xFF1D1A28), onSurfaceVariant = Color(0xFFA29CB0),
         outline = Color(0x99D9CEEB), outlineVariant = Color(0x2ED9CEEB),
         error = Color(0xFFFF6B6B), onError = Color(0xFF3A0A0A),
     )
@@ -255,53 +255,53 @@ private fun darkScheme(style: SkinStyle): ColorScheme = when (style) {
         secondary = Color(0xFF6FC8D4), onSecondary = Color(0xFF0E1418),
         secondaryContainer = Color(0xFF6FC8D4), onSecondaryContainer = Color(0xFF0E1418),
         background = Color(0xFF000000), onBackground = Color(0xFFFFFFFF),
-        surface = Color(0xFF1C1C1E), onSurface = Color(0xFFFFFFFF),
-        surfaceVariant = Color(0xFF2C2C2E), onSurfaceVariant = Color(0xFF98989D),
-        outline = Color(0xFF3A3A3C), outlineVariant = Color(0xFF2C2C2E),
+        surface = Color(0xFF111113), onSurface = Color(0xFFFFFFFF),
+        surfaceVariant = Color(0xFF1A1A1C), onSurfaceVariant = Color(0xFF9C9CA1),
+        outline = Color(0xFF2A2A2C), outlineVariant = Color(0xFF1F1F21),
     )
     SkinStyle.BRIGHT -> darkColorScheme(
         primary = Color(0xFFF5D90A), onPrimary = Color(0xFF111111),
         secondary = Color(0xFFF5D90A), onSecondary = Color(0xFF111111),
         secondaryContainer = Color(0xFFF5D90A), onSecondaryContainer = Color(0xFF111111),
-        background = Color(0xFF121210), onBackground = Color(0xFFF4F3EE),
-        surface = Color(0xFF1E1E19), onSurface = Color(0xFFF4F3EE),
-        surfaceVariant = Color(0xFF2A2A23), onSurfaceVariant = Color(0xFFB9B6AC),
+        background = Color(0xFF0C0C0B), onBackground = Color(0xFFF4F3EE),
+        surface = Color(0xFF151512), onSurface = Color(0xFFF4F3EE),
+        surfaceVariant = Color(0xFF20201B), onSurfaceVariant = Color(0xFFB9B6AC),
         outline = Color(0xFFF4F3EE), outlineVariant = Color(0xFF3A3A31),
     )
     SkinStyle.DEEP_SEA -> darkColorScheme(
         primary = Color(0xFF7FC8E8), onPrimary = Color(0xFF00323F), secondary = Color(0xFFE8B96A),
-        background = Color(0xFF101619), surface = Color(0xFF182025), surfaceVariant = Color(0xFF243038),
+        background = Color(0xFF0A1013), surface = Color(0xFF10171B), surfaceVariant = Color(0xFF1A252C),
     )
     SkinStyle.MINT -> darkColorScheme(
         primary = Color(0xFF7FD8C4), onPrimary = Color(0xFF00312A), secondary = Color(0xFF8FD3B6),
-        background = Color(0xFF0C1614), surface = Color(0xFF14201D), surfaceVariant = Color(0xFF1F2E2A),
+        background = Color(0xFF08100E), surface = Color(0xFF0F1917), surfaceVariant = Color(0xFF172622),
     )
     SkinStyle.SAKURA -> darkColorScheme(
         primary = Color(0xFFF0A9BC), onPrimary = Color(0xFF3E1220), secondary = Color(0xFFE7C6D2),
-        background = Color(0xFF1A1114), surface = Color(0xFF241A1E), surfaceVariant = Color(0xFF33252A),
+        background = Color(0xFF130C0F), surface = Color(0xFF1B1317), surfaceVariant = Color(0xFF281C21),
     )
     SkinStyle.PAPER -> darkColorScheme(
         primary = Color(0xFFD8C39A), onPrimary = Color(0xFF2A2216), secondary = Color(0xFFC9A227),
-        background = Color(0xFF16130E), surface = Color(0xFF201C15), surfaceVariant = Color(0xFF2E281E),
+        background = Color(0xFF100D0A), surface = Color(0xFF19150F), surfaceVariant = Color(0xFF241E16),
     )
 }
 
 private fun presetBrush(preset: BackgroundPreset, dark: Boolean): Brush? = when (preset) {
     BackgroundPreset.NONE -> null
     BackgroundPreset.DEEP_SEA -> Brush.verticalGradient(
-        listOf(Color(0xFF0B1A22), Color(0xFF12303D)).takeIf { dark }
+        listOf(Color(0xFF071117), Color(0xFF0C2029)).takeIf { dark }
             ?: listOf(Color(0xFFDCEEF7), Color(0xFFF8FBFD)),
     )
     BackgroundPreset.SAKURA -> Brush.verticalGradient(
-        listOf(Color(0xFF241419), Color(0xFF3A222A)).takeIf { dark }
+        listOf(Color(0xFF180D11), Color(0xFF25161C)).takeIf { dark }
             ?: listOf(Color(0xFFFBE7EC), Color(0xFFFFF8FA)),
     )
     BackgroundPreset.MINT -> Brush.verticalGradient(
-        listOf(Color(0xFF0C1D1A), Color(0xFF16332C)).takeIf { dark }
+        listOf(Color(0xFF081410), Color(0xFF0E211C)).takeIf { dark }
             ?: listOf(Color(0xFFDFF3EC), Color(0xFFF6FCF9)),
     )
     BackgroundPreset.PAPER -> Brush.verticalGradient(
-        listOf(Color(0xFF1C1811), Color(0xFF2A2318)).takeIf { dark }
+        listOf(Color(0xFF14110C), Color(0xFF1E1911)).takeIf { dark }
             ?: listOf(Color(0xFFF7EFDD), Color(0xFFFEFCF6)),
     )
 }

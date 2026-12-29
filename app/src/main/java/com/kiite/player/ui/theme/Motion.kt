@@ -2,8 +2,11 @@ package com.kiite.player.ui.theme
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import kotlin.math.roundToInt
 
@@ -74,6 +77,16 @@ object Motion {
 
     /** 普通变化：尺寸 / 颜色 / 位置。 */
     fun <T> standard(base: Int = MEDIUM): TweenSpec<T> = tween(ms(base), easing = Standard)
+
+    /**
+     * 拖拽松手后的物理收敛：弹簧回弹 / 吸附。
+     * 系统动画缩放为 0 时直接跳到目标，避免关掉动画后还在晃。
+     */
+    fun <T> settle(
+        dampingRatio: Float = Spring.DampingRatioNoBouncy,
+        stiffness: Float = Spring.StiffnessMediumLow,
+    ): FiniteAnimationSpec<T> =
+        if (scale <= 0.01f) tween(0) else spring(dampingRatio = dampingRatio, stiffness = stiffness)
 
     /** 进入：减速，起步快、落位稳。 */
     fun <T> enter(base: Int = MEDIUM): TweenSpec<T> = tween(ms(base), easing = Decelerate)

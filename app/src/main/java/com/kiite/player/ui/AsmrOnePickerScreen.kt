@@ -175,7 +175,7 @@ fun AsmrOnePickerScreen(
             var showRaw by remember { mutableStateOf(false) }
             if (showRaw) {
                 val raw = com.kiite.player.data.AsmrOneClient.lastTreeRaw
-                AppDialog(onDismissRequest = { showRaw = false }, title = "原始文件树（" + raw.length + " 字符）") {
+                AppDialog(scrollable = false, onDismissRequest = { showRaw = false }, title = "原始文件树（" + raw.length + " 字符）") {
                     Text(
                         raw.take(8000).ifEmpty { "（空）" },
                         style = MaterialTheme.typography.labelSmall,

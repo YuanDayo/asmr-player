@@ -138,15 +138,15 @@ fun ScriptPickerDialog(
             if (loading) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            LazyColumn(Modifier.heightIn(max = Containers.scrollMaxHeight)) {
-                items(dirs, key = { "d:" + it.absolutePath }) { dir ->
+            Column(Modifier.fillMaxWidth()) {
+                dirs.forEach { dir ->
                     ListItem(
                         headlineContent = { Text(dir.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingContent = { Icon(Icons.Default.Folder, null) },
                         modifier = Modifier.clickable { current = dir },
                     )
                 }
-                items(scripts, key = { "f:" + it.absolutePath }) { file ->
+                scripts.forEach { file ->
                     ListItem(
                         headlineContent = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text("台本文件") },
@@ -155,13 +155,11 @@ fun ScriptPickerDialog(
                     )
                 }
                 if (dirs.isEmpty() && scripts.isEmpty() && !loading) {
-                    item {
-                        Text(
-                            "（这里没有台本文件）",
-                            Modifier.padding(Spacing.lg),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
+                    Text(
+                        "（这里没有台本文件）",
+                        Modifier.padding(Spacing.lg),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
         }

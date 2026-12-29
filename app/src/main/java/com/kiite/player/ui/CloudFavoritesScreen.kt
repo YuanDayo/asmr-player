@@ -21,7 +21,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -43,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +60,7 @@ import com.kiite.player.ui.components.InlineLoading
 import com.kiite.player.ui.components.PrimaryAction
 import com.kiite.player.ui.components.SecondaryAction
 import com.kiite.player.ui.components.TextAction
+import com.kiite.player.ui.theme.Radius
 import com.kiite.player.ui.theme.Spacing
 
 /**
@@ -75,6 +79,8 @@ fun CloudFavoritesScreen(
     // tab / 筛选状态用 rememberSaveable：进入详情再返回时由 CloudNavHost 的
     // SaveableStateHolder 恢复，不会被重置回第一个 tab。
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    // kikoeru：按收藏夹（歌单）列表进入，点开某个收藏夹再看里面的作品
+    var asmrFolderOpen by rememberSaveable { mutableStateOf(false) }
     var showDlsiteLogin by remember { mutableStateOf(false) }
     var showAsmrLogin by remember { mutableStateOf(false) }
     var folderFilter by rememberSaveable { mutableStateOf<String?>(null) }
@@ -82,6 +88,8 @@ fun CloudFavoritesScreen(
     var playlistWork by remember { mutableStateOf<CloudWork?>(null) }
 
     BackHandler { onBack() }
+    // 收藏夹内返回先回「全部收藏夹」，再按一次才退出收藏中心
+    BackHandler(enabled = asmrFolderOpen) { asmrFolderOpen = false }
     DisposableEffect(Unit) {
         vm.setChromeHidden(true)
         onDispose { vm.setChromeHidden(false) }
@@ -125,7 +133,7 @@ fun CloudFavoritesScreen(
     ) {
         com.kiite.player.ui.components.SubPageTopBar(
             title = "收藏",
-            onBack = onBack,
+            onBack = { if (asmrFolderOpen) asmrFolderOpen = false else onBack() },
             modifier = Modifier.padding(vertical = Spacing.xs),
             titleStyle = MaterialTheme.typography.titleLarge,
             actions = {
@@ -141,11 +149,15 @@ fun CloudFavoritesScreen(
             tabs.forEachIndexed { index, (label, count) ->
                 AsmrFilterChip(
                     selected = tab == index,
-                    onClick = { tab = index },
+                    onClick = {
+                        tab = index
+                        if (index != 2) asmrFolderOpen = false
+                    },
                     label = { Text(label + if (count > 0) " $count" else "") },
                 )
             }
         }
+        val localFavKeys = remember(localFavorites) { localFavorites.map { it.work.key }.toSet() }
         LazyColumn(Modifier.fillMaxSize()) {
             when (tab) {
                 0 -> {
@@ -166,9 +178,13 @@ fun CloudFavoritesScreen(
                         item(key = "all-empty") { FavoritesHint("还没有收藏：可在作品详情点「本机收藏」，或登录平台同步收藏。") }
                     }
                     itemsIndexed(merged, key = { _, p -> "all:" + p.first.key }) { _, (work, badge) ->
-                        CloudWorkCard(work = work, badge = badge, onClick = {
-                            openWork(work, onOpenAsmrDetail, onOpenDlsiteDetail)
-                        })
+                        CloudWorkCard(
+                            work = work,
+                            badge = badge,
+                            onClick = { openWork(work, onOpenAsmrDetail, onOpenDlsiteDetail) },
+                            localFavorite = work.key in localFavKeys,
+                            onToggleLocalFavorite = { vm.toggleLocalFavorite(work) },
+                        )
                     }
                 }
                 1 -> {
@@ -176,14 +192,13 @@ fun CloudFavoritesScreen(
                         item(key = "local-empty") { FavoritesHint("还没有本机收藏（免登录，可在任意云端作品详情页添加）。") }
                     }
                     itemsIndexed(localFavorites, key = { _, f -> "local:" + f.work.key }) { _, fav ->
-                        Column {
-                            CloudWorkCard(work = fav.work, badge = "本机收藏", onClick = {
-                                openWork(fav.work, onOpenAsmrDetail, onOpenDlsiteDetail)
-                            })
-                            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.gap18), horizontalArrangement = Arrangement.End) {
-                                TextAction(text = "取消本机收藏", onClick = { vm.toggleLocalFavorite(fav.work) })
-                            }
-                        }
+                        CloudWorkCard(
+                            work = fav.work,
+                            badge = "本机收藏",
+                            onClick = { openWork(fav.work, onOpenAsmrDetail, onOpenDlsiteDetail) },
+                            localFavorite = true,
+                            onToggleLocalFavorite = { vm.toggleLocalFavorite(fav.work) },
+                        )
                     }
                 }
                 2 -> {
@@ -217,6 +232,20 @@ fun CloudFavoritesScreen(
                                     )
                                     TextAction(text = "退出登录", onClick = { vm.logoutAsmrAccount() })
                                 }
+                                val syncedCount = state.asmrWorks.size
+                                val totalCount = maxOf(
+                                    state.asmrSelectedTotal,
+                                    syncedCount,
+                                    state.asmrPlaylistCounts[state.asmrSelectedPlaylistId] ?: 0,
+                                )
+                                if (totalCount > 0 || state.asmrLoading) {
+                                    Text(
+                                        "共 " + totalCount + " 首 · 已同步 " + syncedCount + " 首" +
+                                            if (!state.asmrSelectedComplete && !state.asmrLoading) "（未完整）" else "",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                                 if (!state.asmrError.isNullOrBlank()) {
                                     Text(
                                         state.asmrError!!,
@@ -226,33 +255,112 @@ fun CloudFavoritesScreen(
                                 }
                             }
                         }
-                        item(key = "asmr-playlists") {
-                            Row(
-                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.lg),
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                            ) {
-                                state.asmrPlaylists.forEach { p ->
-                                    AsmrFilterChip(
-                                        selected = state.asmrSelectedPlaylistId == p.id,
-                                        onClick = { vm.selectAsmrPlaylist(p.id) },
-                                        label = { Text(p.displayName + if (p.worksCount > 0) " " + p.worksCount else "") },
+                        if (!asmrFolderOpen) {
+                            item(key = "asmr-folders-label") {
+                                Text(
+                                    "收藏夹",
+                                    modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (state.asmrPlaylists.isEmpty()) {
+                                item(key = "asmr-folders-empty") {
+                                    if (state.asmrLoading) {
+                                        InlineLoading(
+                                            text = "正在同步 asmr.one 收藏夹…",
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.md),
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                    } else {
+                                        FavoritesHint("还没有同步到收藏夹，点右上角刷新试试。")
+                                    }
+                                }
+                            }
+                            itemsIndexed(state.asmrPlaylists, key = { _, p -> "asmr-folder:" + p.id }) { _, p ->
+                                val count = state.asmrPlaylistCounts[p.id] ?: p.worksCount
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = Spacing.md, vertical = Spacing.xs)
+                                        .clip(asmrShape(Radius.md))
+                                        .background(asmrRowColor())
+                                        .then(asmrBorder(asmrShape(Radius.md)))
+                                        .clickable {
+                                            vm.selectAsmrPlaylist(p.id)
+                                            asmrFolderOpen = true
+                                        }
+                                        .padding(horizontal = Spacing.gap14, vertical = Spacing.md),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        Icons.Default.Folder,
+                                        null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Spacer(Modifier.width(Spacing.gap14))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            p.displayName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (count > 0) {
+                                            Text(
+                                                "共 " + count + " 部",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        "进入",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
                                     )
                                 }
                             }
-                        }
-                        if (state.asmrLoading) {
-                            item(key = "asmr-loading") {
-                                InlineLoading(
-                                    text = "正在同步 asmr.one 收藏…",
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.md),
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
+                        } else {
+                            val currentPlaylist = state.asmrPlaylists.firstOrNull { it.id == state.asmrSelectedPlaylistId }
+                            item(key = "asmr-folder-header") {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    IconButton(onClick = { asmrFolderOpen = false }) {
+                                        Icon(
+                                            Icons.Default.ArrowBack,
+                                            "返回全部收藏夹",
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(Spacing.sm))
+                                    Text(
+                                        currentPlaylist?.displayName ?: "收藏夹",
+                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
-                        }
-                        if (state.asmrWorks.isEmpty() && !state.asmrLoading) {
-                            item(key = "asmr-empty") { FavoritesHint("当前歌单里没有作品（可能被「隐藏 R18」过滤）。") }
-                        }
-                        itemsIndexed(state.asmrWorks, key = { _, w -> "asmrwork:" + w.key }) { _, work ->
+                            if (state.asmrLoading) {
+                                item(key = "asmr-loading") {
+                                    InlineLoading(
+                                        text = "正在同步 asmr.one 收藏… 已同步 " + state.asmrWorks.size +
+                                            " / 共 " + maxOf(state.asmrSelectedTotal, state.asmrWorks.size) + " 首",
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.md),
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
+                            if (state.asmrWorks.isEmpty() && !state.asmrLoading) {
+                                item(key = "asmr-empty") {
+                                    FavoritesHint("当前收藏夹里没有作品（可能被「隐藏 R18」过滤）。")
+                                }
+                            }
+                            itemsIndexed(state.asmrWorks, key = { _, w -> "asmrwork:" + w.key }) { _, work ->
                             AsmrFavoriteRow(
                                 vm = vm,
                                 work = work,
@@ -261,6 +369,7 @@ fun CloudFavoritesScreen(
                                 onClick = { work.numericId?.let(onOpenAsmrDetail) },
                                 onManagePlaylists = { playlistWork = work },
                             )
+                            }
                         }
                     }
                 }
@@ -421,7 +530,13 @@ private fun AsmrFavoriteRow(
                     progressLabelOf(p) to { vm.setAsmrProgress(work, p) }
                 } + ("清除标记" to { vm.setAsmrProgress(work, null) }),
             )
-            TextAction(text = "歌单", onClick = onManagePlaylists)
+            IconButton(onClick = onManagePlaylists) {
+                Icon(
+                    Icons.Default.PlaylistPlay,
+                    "管理歌单",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

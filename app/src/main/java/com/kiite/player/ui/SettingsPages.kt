@@ -220,7 +220,7 @@ internal fun AppearancePage(
     settings: AppSettings,
     backgroundPicker: androidx.activity.result.ActivityResultLauncher<Array<String>>,
 ) {
-    SectionCard("深色模式") {
+    SectionCard("深色模式", com.kiite.player.core.SettingsAnchors.DARK) {
         // 三芯片控制全部三态；顶栏图标按钮走同一个三态循环，这里不再放重复的翻转按钮
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             ThemeMode.values().forEach { mode ->
@@ -234,7 +234,7 @@ internal fun AppearancePage(
         Spacer(Modifier.height(Spacing.xs))
         FieldHint("跟随系统时随系统的深浅色切换；顶栏右上角按钮按「跟随系统 → 浅色 → 深色」循环。")
     }
-    SectionCard("配色皮肤") {
+    SectionCard("配色皮肤", com.kiite.player.core.SettingsAnchors.SKIN) {
         FieldHint("皮肤决定整体配色，背景预设决定底纹，两者可自由叠加生效。")
         Spacer(Modifier.height(Spacing.sm))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -247,7 +247,7 @@ internal fun AppearancePage(
             }
         }
     }
-    SectionCard("主题色（强调色）") {
+    SectionCard("主题色（强调色）", com.kiite.player.core.SettingsAnchors.ACCENT) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             AccentColor.values().forEach { accent ->
                 AsmrFilterChip(
@@ -258,7 +258,7 @@ internal fun AppearancePage(
             }
         }
     }
-    SectionCard("背景") {
+    SectionCard("背景", com.kiite.player.core.SettingsAnchors.BG) {
         FieldLabel("背景预设")
         Spacer(Modifier.height(Spacing.sm))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -296,7 +296,7 @@ internal fun AppearancePage(
             }
         }
     }
-    SectionCard("不透明度与模糊") {
+    SectionCard("不透明度与模糊", com.kiite.player.core.SettingsAnchors.GLASS) {
         LabeledSlider(
             "UI 卡不透明度", "%.2f".format(settings.cardAlpha),
             settings.cardAlpha, 0.35f..1f,
@@ -359,7 +359,7 @@ internal fun LibraryPage(vm: MainViewModel, settings: AppSettings, onPickFolder:
     var r18Help by remember { mutableStateOf(false) }
     val restricted by vm.restrictedMode.collectAsStateWithLifecycle()
     val restrictedCtx = androidx.compose.ui.platform.LocalContext.current
-    SectionCard("根目录") {
+    SectionCard("根目录", com.kiite.player.core.SettingsAnchors.LIBRARY_ROOT) {
         Text(
             settings.rootPath ?: "未设置",
             style = MaterialTheme.typography.bodySmall,
@@ -422,7 +422,23 @@ internal fun LibraryPage(vm: MainViewModel, settings: AppSettings, onPickFolder:
                 "TXT / MD / DOCX / PDF 会抽取纯文本，可手动校准。",
         )
     }
-    SectionCard("内容显示") {
+    SectionCard("内容显示", com.kiite.player.core.SettingsAnchors.LIBRARY_CONTENT) {
+        val displayMode = com.kiite.player.core.DisplayMode.of(settings.displayMode)
+        FieldLabel("内容显示模式")
+        FlowRow(
+            Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            com.kiite.player.core.DisplayMode.entries.forEach { mode ->
+                AsmrFilterChip(
+                    selected = displayMode == mode,
+                    onClick = { vm.setDisplayMode(mode.id) },
+                    label = { Text(mode.label) },
+                )
+            }
+        }
+        FieldHint(displayMode.description)
+        Spacer(Modifier.height(Spacing.xs))
         SwitchRow("隐藏 R18（成人向）作品", settings.hideR18, vm::setHideR18)
         Row(
             Modifier.fillMaxWidth().padding(top = Spacing.xs),
@@ -497,7 +513,7 @@ internal fun ScriptPage(vm: MainViewModel, settings: AppSettings) {
                 "⑥ 名称相似：以上都不中时按相似度兜底（编号不同不会误配）",
         )
     }
-    SectionCard("阅读体验") {
+    SectionCard("阅读体验", com.kiite.player.core.SettingsAnchors.SCRIPT_READING) {
         SwitchRow("台本自动跟随播放", settings.autoScroll, vm::setAutoScroll)
         SwitchRow("阅读时图文并行（台本与图片同屏）", settings.scriptImageParallel, vm::setScriptImageParallel)
         FieldHint("阅读模式里开启后，台本在上、图片在下，中间分隔条可上下拖动调整比例；点图片可全屏缩放。")
@@ -549,7 +565,7 @@ internal fun ScriptPage(vm: MainViewModel, settings: AppSettings) {
                 "「跟随应用」保持原来的卡片配色。只影响台本区域，不改全局主题。",
         )
     }
-    SectionCard("台本悬浮窗（桌面歌词）") {
+    SectionCard("台本悬浮窗（桌面歌词）", com.kiite.player.core.SettingsAnchors.SCRIPT_OVERLAY) {
         val context = androidx.compose.ui.platform.LocalContext.current
         SwitchRow("播放时在桌面显示台本悬浮窗", settings.lyricOverlay) { on ->
             if (on && !android.provider.Settings.canDrawOverlays(context)) {
@@ -594,7 +610,7 @@ internal fun ScriptPage(vm: MainViewModel, settings: AppSettings) {
             }) { Text("恢复默认大小") }
         }
     }
-    SectionCard("写入音频标签") {
+    SectionCard("写入音频标签", com.kiite.player.core.SettingsAnchors.SCRIPT_EMBED) {
         FieldHint(
             "默认只在应用内建立对应关系，不改动原始音频。支持的写入格式：" +
                 "MP3（ID3 USLT）、FLAC（LYRICS）、M4A（©lyr）",
@@ -657,7 +673,7 @@ internal fun ScriptPage(vm: MainViewModel, settings: AppSettings) {
 @Composable
 internal fun PlaybackPage(vm: MainViewModel, settings: AppSettings) {
     val audioFx by vm.audioFx.collectAsStateWithLifecycle()
-    SectionCard("界面风格") {
+    SectionCard("界面风格", com.kiite.player.core.SettingsAnchors.PLAYBACK_UI) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             AsmrFilterChip(
                 selected = settings.playerLayout == "new",
@@ -680,19 +696,19 @@ internal fun PlaybackPage(vm: MainViewModel, settings: AppSettings) {
                 "播放倍数在播放页的「1.0×」胶囊里调。",
         )
     }
-    SectionCard("播放列表") {
+    SectionCard("播放列表", com.kiite.player.core.SettingsAnchors.PLAYBACK_LIST) {
         FieldHint("「播放列表」列出当前总项目里的全部音频（跨章节、跨格式统合）。")
         SwitchRow("播放页默认显示播放列表", settings.showPlaylist, vm::setShowPlaylist)
         SwitchRow("播放列表自动跟随当前曲目", settings.playlistAutoScroll, vm::setPlaylistAutoScroll)
     }
-    SectionCard("多应用音频") {
+    SectionCard("多应用音频", com.kiite.player.core.SettingsAnchors.PLAYBACK_MULTI) {
         SwitchRow("允许多应用同时播放", settings.multiAppPlayback, vm::setMultiAppPlayback)
         FieldHint(
             "开启后不抢占音频焦点，可以和其他应用的声音同时播放、互不打断；" +
                 "关闭时与其他应用互斥（系统默认行为）。",
         )
     }
-    SectionCard("音效（EQ 与增强）") {
+    SectionCard("音效（EQ 与增强）", com.kiite.player.core.SettingsAnchors.PLAYBACK_EQ) {
         AudioFxControls(
             fx = audioFx,
             onApply = vm::applyAudioFx,
@@ -708,6 +724,187 @@ internal fun dlsiteStateLabel(state: com.kiite.player.core.DlsiteLoginState): St
     com.kiite.player.core.DlsiteLoginState.UNKNOWN -> "无法确认（网络不可用）"
 }
 
+/** kikoeru（asmr.one）在设置主页副标题里的状态文案。 */
+internal fun kikoeruAccountLabel(state: com.kiite.player.domain.CloudFavoritesUiState): String {
+    val expired = !state.asmrLoggedIn &&
+        (state.asmrError?.contains("过期") == true || state.asmrError?.contains("失效") == true)
+    return when {
+        state.asmrLoggedIn -> "已登录"
+        expired -> "登录已失效"
+        else -> "未登录"
+    }
+}
+
+private fun maskEmail(email: String?): String? {
+    val value = email?.trim().orEmpty()
+    if (value.isEmpty()) return null
+    val at = value.indexOf('@')
+    if (at <= 0) return value.take(1) + "***"
+    return value.substring(0, 1) + "***" + value.substring(at)
+}
+
+private fun formatSyncTime(ms: Long): String =
+    if (ms <= 0L) {
+        "尚未同步"
+    } else {
+        java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
+            .format(java.util.Date(ms))
+    }
+
+/** WP-2：个人资料页的 kikoeru（asmr.one）账号登录 / 状态 / 同步 / 退出，复用同一 StateFlow 与登录弹窗。 */
+@Composable
+internal fun KikoeruAccountSection(vm: MainViewModel) {
+    val state by vm.cloudFavoritesState.collectAsStateWithLifecycle()
+    var showLogin by remember { mutableStateOf(false) }
+    var completionRequested by remember { mutableStateOf(false) }
+    // 旧缓存 / 上次中断的同步：进入账号页时补全一次
+    LaunchedEffect(state.asmrLoggedIn, state.asmrSelectedComplete, state.asmrLoading) {
+        if (state.asmrLoggedIn && !state.asmrSelectedComplete && !state.asmrLoading && !completionRequested) {
+            completionRequested = true
+            vm.refreshAsmrFavorites()
+        }
+    }
+    val expired = !state.asmrLoggedIn &&
+        (state.asmrError?.contains("过期") == true || state.asmrError?.contains("失效") == true)
+
+    SectionCard("平台账号 · kikoeru（asmr.one） · " + kikoeruAccountLabel(state), com.kiite.player.core.SettingsAnchors.PROFILE_KIKOERU) {
+        when {
+            state.asmrLoggedIn -> {
+                FieldLabel("账号")
+                Text(
+                    state.asmrAccountName ?: "已登录",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                maskEmail(state.asmrAccountEmail)?.let { email ->
+                    Text(
+                        "邮箱：" + email,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(Spacing.xs))
+                Text(
+                    "同步状态：" + if (state.asmrLoading || state.asmrBusy) {
+                        "同步中…"
+                    } else {
+                        "已同步 " + state.asmrPlaylists.size + " 个歌单 · " +
+                            state.asmrFavoriteWorks.size + " 部喜欢"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "上次同步：" + formatSyncTime(state.asmrLastSyncMs),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!state.asmrError.isNullOrBlank()) {
+                    Spacer(Modifier.height(Spacing.xs))
+                    Text(
+                        state.asmrError!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Spacer(Modifier.height(Spacing.sm))
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    PrimaryAction(
+                        text = if (state.asmrLoading || state.asmrBusy) "同步中…" else "同步收藏",
+                        onClick = { vm.refreshAsmrFavorites() },
+                        enabled = !state.asmrLoading && !state.asmrBusy,
+                        icon = Icons.Default.Refresh,
+                    )
+                    TextAction(
+                        text = "退出登录",
+                        onClick = { vm.logoutAsmrAccount() },
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            expired -> {
+                Text(
+                    if (state.asmrAccountName != null) {
+                        "上次账号「" + state.asmrAccountName + "」登录已失效，请重新登录"
+                    } else {
+                        "登录已失效，请重新登录"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                maskEmail(state.asmrAccountEmail)?.let { email ->
+                    Text(
+                        "邮箱：" + email,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (!state.asmrError.isNullOrBlank()) {
+                    Spacer(Modifier.height(Spacing.xs))
+                    Text(
+                        state.asmrError!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(Spacing.sm))
+                PrimaryAction(
+                    text = "重新登录",
+                    onClick = { showLogin = true },
+                    icon = Icons.Default.Person,
+                )
+            }
+            else -> {
+                Text(
+                    "未登录",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (state.asmrAccountName != null) {
+                    Text(
+                        "上次账号：" + state.asmrAccountName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (!state.asmrError.isNullOrBlank()) {
+                    Spacer(Modifier.height(Spacing.xs))
+                    Text(
+                        state.asmrError!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Spacer(Modifier.height(Spacing.sm))
+                PrimaryAction(
+                    text = "登录 kikoeru（asmr.one）",
+                    onClick = { showLogin = true },
+                    icon = Icons.Default.Person,
+                )
+            }
+        }
+        Spacer(Modifier.height(Spacing.sm))
+        FieldHint("密码仅用于本次登录请求，不保存到本机；登录凭据加密存储。登录后可同步喜欢与歌单，状态与收藏中心、曲库探索实时一致。")
+    }
+
+    // 登录成功后再收起弹窗；失败时错误直接留在弹窗里，输入不必重开
+    LaunchedEffect(state.asmrLoggedIn) {
+        if (state.asmrLoggedIn) showLogin = false
+    }
+    if (showLogin) {
+        AsmrLoginDialog(
+            busy = state.asmrBusy,
+            error = state.asmrError,
+            onDismiss = { if (!state.asmrBusy) showLogin = false },
+            onLogin = { name, password -> vm.loginAsmrAccount(name, password) },
+        )
+    }
+}
+
 @Composable
 internal fun DlsitePage(vm: MainViewModel, onLogin: () -> Unit) {
     val state by vm.dlsiteLoginState.collectAsStateWithLifecycle()
@@ -716,7 +913,7 @@ internal fun DlsitePage(vm: MainViewModel, onLogin: () -> Unit) {
     val tasks by vm.downloadTasks.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
 
-    SectionCard("账号 · " + dlsiteStateLabel(state)) {
+    SectionCard("账号 · " + dlsiteStateLabel(state), com.kiite.player.core.SettingsAnchors.PROFILE_DLSITE) {
         FieldHint(
             when (state) {
                 com.kiite.player.core.DlsiteLoginState.LOGGED_IN ->

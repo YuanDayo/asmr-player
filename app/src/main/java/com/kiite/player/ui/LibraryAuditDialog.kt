@@ -59,7 +59,7 @@ fun LibraryAuditDialog(
     }
     val presenceEmpty = presence == null || presence.empty
 
-    AppDialog(onDismissRequest = onDismiss) {
+    AppDialog(scrollable = false, onDismissRequest = onDismiss) {
         if (report.empty && presenceEmpty) {
             Column(
                 Modifier.fillMaxWidth(),

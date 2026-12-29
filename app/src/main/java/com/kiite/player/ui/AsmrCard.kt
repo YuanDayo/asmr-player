@@ -95,6 +95,7 @@ import dev.chrisbanes.haze.hazeEffect
 private object CardDim {
     val box10 = 10.dp
     val box20 = 20.dp
+    val box24 = 24.dp
     val height4 = 4.dp
     val height11 = 11.dp
 }
@@ -168,6 +169,34 @@ fun Modifier.glassEdge(shape: Shape = RoundedCornerShape(Radius.md)): Modifier {
     return this.border(1.dp, litEdge(light, glass = true), shape)
 }
 
+/** 只有右侧两角的面（左侧抽屉 / 左侧悬浮面板）：与 asmrTopShape 对称。 */
+@Composable
+fun asmrStartShape(radius: Dp): Shape =
+    if (LocalEditorial.current) {
+        SmoothRoundedCornerShape(
+            topStart = 0.dp,
+            bottomStart = 0.dp,
+            topEnd = radius.coerceAtLeast(CardDim.box10),
+            bottomEnd = radius.coerceAtLeast(CardDim.box10),
+        )
+    } else {
+        RoundedCornerShape(topEnd = radius, bottomEnd = radius)
+    }
+
+/** 只有左侧两角的面（右侧抽屉 / 右侧悬浮面板）：与 asmrTopShape 对称。 */
+@Composable
+fun asmrEndShape(radius: Dp): Shape =
+    if (LocalEditorial.current) {
+        SmoothRoundedCornerShape(
+            topStart = radius.coerceAtLeast(CardDim.box10),
+            bottomStart = radius.coerceAtLeast(CardDim.box10),
+            topEnd = 0.dp,
+            bottomEnd = 0.dp,
+        )
+    } else {
+        RoundedCornerShape(topStart = radius, bottomStart = radius)
+    }
+
 /** 上亮下淡的 1dp 描边渐变；[glass] 时高光更强（悬浮玻璃），否则是卡片的极淡轮廓。 */
 private fun litEdge(light: Boolean, glass: Boolean = false): Brush {
     val base = HairlineStroke.of(light)
@@ -226,8 +255,9 @@ fun Modifier.asmrFrost(): Modifier {
     val light = scheme.surface.luminance() > 0.5f
     val frostStyle = HazeStyle(
         backgroundColor = scheme.background,
-        tints = listOf(HazeTint(scheme.surface.copy(alpha = if (light) 0.72f else 0.60f))),
-        blurRadius = CardDim.box20,
+        // 深色下压到 0.44：既压暗整条栏，又能透出背后内容的层次
+        tints = listOf(HazeTint(scheme.surface.copy(alpha = if (light) 0.72f else 0.44f))),
+        blurRadius = CardDim.box24,
         noiseFactor = 0f,
     )
     return this.hazeEffect(LocalHazeState.current, frostStyle)
@@ -251,7 +281,7 @@ fun Modifier.asmrBackdropBlur(state: HazeState = LocalHazeState.current): Modifi
     val frostStyle = HazeStyle(
         backgroundColor = Color.Transparent,
         tints = emptyList(),
-        blurRadius = CardDim.box20,
+        blurRadius = CardDim.box24,
         noiseFactor = 0f,
     )
     return this.hazeEffect(state, frostStyle)
@@ -275,7 +305,7 @@ fun Modifier.asmrGlassBlur(state: HazeState = LocalHazeState.current): Modifier 
         HazeStyle(
             backgroundColor = Color.Transparent,
             tints = emptyList(),
-            blurRadius = CardDim.box20,
+            blurRadius = CardDim.box24,
             noiseFactor = 0f,
         ),
     )
@@ -642,7 +672,7 @@ fun asmrRowColor(): Color {
 fun asmrBarColor(): Color {
     val scheme = MaterialTheme.colorScheme
     if (LocalEditorial.current) {
-        val a = (LocalBarAlpha.current * 0.80f).coerceIn(0.55f, 0.88f)
+        val a = (LocalBarAlpha.current * 0.74f).coerceIn(0.55f, 0.72f)
         return scheme.surface.copy(alpha = a)
     }
     return if (LocalIsBright.current) {
