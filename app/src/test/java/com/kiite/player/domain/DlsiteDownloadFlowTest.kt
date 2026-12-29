@@ -125,6 +125,36 @@ class DlsiteDownloadFlowTest {
     }
 
     @Test
+    fun `暂停后不等协程收尾立刻继续也能从断点完成`() {
+        // 回归：pause() 先把状态置成 paused（running=false），旧协程还在关流落盘；
+        // 立刻 start 曾因 job.isActive 被拒而停在暂停态（Linux CI 上实测触发）。
+        repeat(3) { round ->
+            val payload = ByteArray(400_000) { ((it + round) % 251).toByte() }
+            val srv = TinyServer(200, payload, chunkDelayMs = 15L)
+            server = srv
+            val dir = Files.createTempDirectory("dlsite-dl-immediate").toFile()
+            val dl = DlsiteDownloader(scope)
+
+            dl.start(srv.url("/dl"), null, "attachment; filename=\"RJ000012.zip\"", "RJ000012", dir.absolutePath)
+            val part = java.io.File(java.io.File(dir, "DLsite"), "RJ000012.zip.kiite-part")
+            val deadline = System.currentTimeMillis() + 3_000
+            while ((!part.isFile || part.length() <= 0L) && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10)
+            }
+            assertTrue("第 $round 轮：暂停前应已开始写入", part.isFile && part.length() > 0L)
+            dl.pause()
+            assertTrue("第 $round 轮：应立即进入暂停态", dl.state.value?.paused == true)
+            srv.resetRangeLog()
+            dl.start(srv.url("/dl"), null, "attachment; filename=\"RJ000012.zip\"", "RJ000012", dir.absolutePath)
+            val done = awaitTerminal(dl)
+            assertTrue("第 $round 轮应该完成：" + done.status, done.completed)
+            assertEquals(payload.size.toLong(), java.io.File(done.savedPath!!).length())
+            assertTrue("第 $round 轮应走 Range 续传：${srv.rangeHeaders}", srv.rangeHeaders.any { it.startsWith("bytes=") })
+            runCatching { srv.close() }
+        }
+    }
+
+    @Test
     fun `已有同名文件时另存为副本不覆盖旧文件`() {
         val payload = ByteArray(20_000) { (it % 200).toByte() }
         val srv = TinyServer(200, payload, headers = listOf("Content-Disposition" to "attachment; filename=\"RJ000011.zip\""))
