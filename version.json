@@ -1,8 +1,8 @@
 {
-  "version": "2.6.4",
-  "versionCode": 116,
-  "notes": "云端发现与全局搜索上线，播放页连续变形重做，下载任务卡片与云端封面完善。",
+  "version": "2.6.3",
+  "versionCode": 113,
+  "notes": "应用内下载更新、多应用同时播放、桌面歌词与视频体验修复。",
   "url": "https://github.com/YuanDayo/asmr-player/releases",
-  "apkUrl": "https://github.com/YuanDayo/asmr-player/releases/download/v2.6.4/com.kiite.player-2.6.4.apk",
-  "sha256": "b5fedd014a9cba0b40c77095f262b6127769a0999eab021d2ab2e51bee69dd5d"
+  "apkUrl": "https://github.com/YuanDayo/asmr-player/releases/download/v2.6.3/com.kiite.player-2.6.3.apk",
+  "sha256": "b159f5723de024a612ec3233b88457f79671a93a8e0889ff245da57b690c3e79"
 }
