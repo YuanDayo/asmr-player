@@ -325,6 +325,8 @@ internal fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Uni
     var scriptPickerTrack by remember { mutableStateOf<TrackEntry?>(null) }
     // 台本匹配报告的开关放在这一层：曲库顶栏与筛选弹窗都能打开它
     var scriptReportOpen by remember { mutableStateOf(false) }
+    // 作品详情页里封面全屏查看器的覆盖状态：并入本页统一上报，避免详情页直接改全局标记与外层打架
+    var detailCoverOverlay by remember { mutableStateOf(false) }
     // 进入曲库时静默刷新一次在线收藏（asmr.one 喜欢）；无登录态时控制器直接返回
     LaunchedEffect(Unit) { vm.refreshCloudShelf() }
 
@@ -348,37 +350,9 @@ internal fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Uni
         }
     }
 
-    // 首页「建议封面」带来的项目：在这一层就打开详情，并把 projectPath 从意图里摘掉。
-    // 列表那层只负责排序与筛选，否则从详情返回时它会再执行一次「打开某部作品」。
-    val homeProjectIntent by vm.libraryIntent.collectAsStateWithLifecycle()
-    LaunchedEffect(homeProjectIntent?.projectPath) {
-        val path = homeProjectIntent?.projectPath ?: return@LaunchedEffect
-        vm.selectProject(path)
-        vm.clearLibraryProjectIntent()
-    }
-    // 快捷抽屉「收藏夹」：切到曲库后直接打开统一收藏中心
-    LaunchedEffect(homeProjectIntent?.openFavorites) {
-        if (homeProjectIntent?.openFavorites == true) {
-            cloudNav.openFavorites()
-            vm.consumeLibraryIntent()
-        }
-    }
-    // 播放页「查看作品详情」跨页直达云端详情（远端曲目用）
-    LaunchedEffect(homeProjectIntent?.cloudSource, homeProjectIntent?.cloudId) {
-        val source = homeProjectIntent?.cloudSource ?: return@LaunchedEffect
-        val id = homeProjectIntent?.cloudId ?: return@LaunchedEffect
-        when (source) {
-            "asmrone" -> id.toLongOrNull()?.let {
-                cloudNav.openDetail(com.kiite.player.core.CloudSource.ASMR_ONE, it.toString())
-            }
-            "dlsite" -> cloudNav.openDetail(com.kiite.player.core.CloudSource.DLSITE, id)
-        }
-        vm.consumeLibraryIntent()
-    }
-
-    // 首页「DLsite / asmr.one」入口带过来的来源：打开独立搜索页，并把来源预选到对应云端栏目。
-    // 这两个站点只能「按词搜」（没有可浏览的首页），所以落点是「搜索页 + 云端来源」，
-    // 而不是把用户丢进一个空列表 —— 那才是计划里说的「假入口」。
+    // 跨页进入曲库的一次性意图：全部在这一个 LaunchedEffect 里原子消费一次。
+    // 以前这里拆成 4 个 LaunchedEffect，ProjectList 里还有第 5 个，各自都调 consumeLibraryIntent()，
+    // 互相抢消费：后跑的那个读到 null，筛选重置/来源种子丢失；或已消费后又触发一次重复跳转。
     var seedSourceTab by remember { mutableIntStateOf(0) }
     var seedQuery by remember { mutableStateOf<String?>(null) }
     // 顶栏云图标和首页「更多」共用同一套云端探索：打开曲库搜索页并展开 kikoeru 云端结果
@@ -387,13 +361,53 @@ internal fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Uni
         seedQuery = null
         searchPageOpen = true
     }
-    LaunchedEffect(homeProjectIntent?.source) {
-        val source = homeProjectIntent?.source ?: return@LaunchedEffect
-        seedSourceTab = if (source == "asmrone") 3 else 2
-        seedQuery = homeProjectIntent?.query
-        if (displayMode != DisplayMode.ONLINE) searchPageOpen = true
-        // 消费一次就清空：否则退出搜索页再回曲库，还会被上一轮的来源套住
+    val homeIntent by vm.libraryIntent.collectAsStateWithLifecycle()
+    LaunchedEffect(homeIntent) {
+        val i = homeIntent ?: return@LaunchedEffect
+        // 先消费掉，保证接下来跳转二级页/搜索页引发的重组不会把同一意图再执行一遍
         vm.consumeLibraryIntent()
+        libraryFilters.query.value = i.query.orEmpty()
+        libraryFilters.circleFilter.value = i.circle
+        libraryFilters.vaFilter.value = i.voiceActor
+        libraryFilters.tagFilter.value = i.tag
+        if (i.resetFilters) {
+            libraryFilters.customTagFilter.value = null
+            libraryFilters.seriesFilter.value = null
+            libraryFilters.favoriteOnly.value = false
+            libraryFilters.originFilter.value = null
+            libraryFilters.scriptFilter.intValue = 0
+            libraryFilters.ratingFilter.intValue = 0
+        }
+        i.sortMode?.let { vm.setSortMode(it) }
+        i.asc?.let { vm.setSortAsc(it) }
+        when {
+            i.projectPath != null -> {
+                // 本地作品详情与搜索页/云端二级页互斥展示，先收起覆盖层让详情可见
+                searchPageOpen = false
+                cloudNav.clear()
+                vm.selectProject(i.projectPath)
+            }
+            i.cloudSource != null && i.cloudId != null -> {
+                searchPageOpen = false
+                when (i.cloudSource) {
+                    "asmrone" -> i.cloudId.toLongOrNull()?.let {
+                        cloudNav.openDetail(com.kiite.player.core.CloudSource.ASMR_ONE, it.toString())
+                    }
+                    "dlsite" -> cloudNav.openDetail(com.kiite.player.core.CloudSource.DLSITE, i.cloudId)
+                }
+            }
+            i.openFavorites -> {
+                searchPageOpen = false
+                cloudNav.openFavorites()
+            }
+            i.source != null -> {
+                // 首页「DLsite / asmr.one」与云端「DLsite 已购」入口：落到来源预选好的搜索页
+                seedSourceTab = if (i.source == "asmrone") 3 else 2
+                seedQuery = i.query
+                if (displayMode != DisplayMode.ONLINE) searchPageOpen = true
+            }
+        }
+        runCatching { listState.scrollToItem(0) }
     }
     // 搜索页关掉后把来源种子清回 0：下次从顶栏放大镜进来要回到「曲目 / 作品」，
     // 不能还停在上一轮的 DLsite 云端栏。
@@ -412,10 +426,10 @@ internal fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Uni
     // 二级页面（下载页 / 作品页 / asmr.one 选文件）打开期间要通知外层「别接左右划切页」。
     // 这些页面里是 WebView：右滑会被当成「切到播放页」，网页自己的横向手势反而抢不到事件。
     // 用回调往上报而不是读 VM：这是纯 UI 层的临时状态，不该进 ViewModel。
-    LaunchedEffect(downloadCode, buyCode, asmrBrowse, cloudNav.stack, searchPageOpen) {
+    LaunchedEffect(downloadCode, buyCode, asmrBrowse, cloudNav.stack, searchPageOpen, detailCoverOverlay) {
         onOverlayChange(
             downloadCode != null || buyCode != null || asmrBrowse != null ||
-                cloudNav.isOpen || searchPageOpen,
+                cloudNav.isOpen || searchPageOpen || detailCoverOverlay,
         )
     }
 
@@ -635,7 +649,7 @@ internal fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Uni
                                 cloudNav.openDetail(com.kiite.player.core.CloudSource.DLSITE, it)
                             },
                                 listState = detailListState,
-                                onOverlayChange = onOverlayChange,
+                                onOverlayChange = { open -> detailCoverOverlay = open },
                             )
                         }
                     }
@@ -734,7 +748,7 @@ internal fun LibraryContent(vm: MainViewModel, onOverlayChange: (Boolean) -> Uni
                             listState = detailListState,
                             // 窄屏二级页没有大标题垫在顶栏下：顶栏常驻磨砂，别留一条透明的空带
                             frostTopBar = true,
-                            onOverlayChange = onOverlayChange,
+                            onOverlayChange = { open -> detailCoverOverlay = open },
                         )
                     }
                 }
@@ -1197,30 +1211,7 @@ internal fun ProjectList(
     // 首页入口带过来的一次性条件（排序 / 筛选 / 指定作品）：应用一次就通知 VM 清空。
     // 放在这里而不是页面顶层，是因为它要写的就是上面这批筛选状态；
     // 位置也在 `all.isEmpty()` 提前返回之前，空曲库时同样能带走「打开某部作品」。
-    val homeIntent by vm.libraryIntent.collectAsStateWithLifecycle()
-    LaunchedEffect(homeIntent, searchOnly) {
-        // 独立搜索页也复用了这个列表，但它不是「曲库落地页」：条件留给真正的曲库页去消费
-        if (searchOnly) return@LaunchedEffect
-        val i = homeIntent ?: return@LaunchedEffect
-        vm.consumeLibraryIntent()
-        query = i.query.orEmpty()
-        circleFilter = i.circle
-        vaFilter = i.voiceActor
-        tagFilter = i.tag
-        if (i.resetFilters) {
-            customTagFilter = null
-            seriesFilter = null
-            favoriteOnly = false
-            originFilter = null
-            scriptFilter = 0
-            ratingFilter = 0
-        }
-        i.sortMode?.let { vm.setSortMode(it) }
-        i.asc?.let { vm.setSortAsc(it) }
-        i.projectPath?.let { vm.selectProject(it) }
-        // 列表还没布局时调用是空操作，包一层免得极端情况下抛出来打断跳转
-        runCatching { listState.scrollToItem(0) }
-    }
+    // libraryIntent 统一由 LibraryContent 原子消费并写入 libraryFilters / 跳转状态，这里不再重复订阅消费
     val applySmart: (com.kiite.player.data.SmartCollection) -> Unit = { c ->
         query = c.query
         customTagFilter = c.tag

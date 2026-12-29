@@ -401,10 +401,15 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
     var lastTab by remember { mutableIntStateOf(tab) }
     var coverFlying by remember { mutableStateOf(false) }
     var wasPlayerOpen by remember { mutableStateOf(false) }
-    // 曲库里的二级页面（下载页 / 作品页 / asmr.one 选文件）是否打开：
-    // 这些页面里是 WebView，左右划切页会被它抢事件（右滑直接切到播放页）。
-    // 由 LibraryScreen 自己往上汇报（见 LibraryScreen 的 onOverlayChange）。
-    var libraryOverlay by remember { mutableStateOf(false) }
+    // 各一级页的二级 / 覆盖层是否打开（如曲库搜索页、云端详情、设置登录页、WebView 等）：
+    // Pager 会同时驻留多个相邻一级页的组合，它们各自的 LaunchedEffect 与 onDispose 都在上报。
+    // 若共用一个布尔值，后台页面的上报/销毁回调会互相覆盖，导致顶栏与底栏胶囊来回弹、
+    // 切页手势时开时关。这里按 tab 分开记账，只用「当前 tab」的上报驱动全局 chrome。
+    var overlayByTab by remember { mutableStateOf<Map<Int, Boolean>>(emptyMap()) }
+    val libraryOverlay = overlayByTab[tab] == true
+    val onTabOverlayChange: (Int, Boolean) -> Unit = { t, open ->
+        if ((overlayByTab[t] == true) != open) overlayByTab = overlayByTab + (t to open)
+    }
 
     LaunchedEffect(lifting, playerOpen) {
         // 只有手指还按着、正在往上拖的这一段需要让位
@@ -819,17 +824,27 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
             val tabPages = remember { listOf(TAB_HOME, TAB_LIBRARY, TAB_CLOUD, TAB_SETTINGS) }
             val tabPager = rememberPagerState(initialPage = slotOf(tab), pageCount = { tabPages.size })
             val tabSwipeEnabled = !videoFull && !videoMode && !libraryOverlay && !playerOpen && !quickDrawerOpen
-            // 外部切页（底栏 / 卡片跳转 / 抽屉）驱动 Pager 滑动；Pager 自身带跟手拖动与弹簧吸附
+            // 外部切页（底栏 / 卡片跳转 / 抽屉）驱动 Pager 滑动；Pager 自身带跟手拖动与弹簧吸附。
+            // 程序切页期间锁定目标槽位：动画被打断出现短暂 isScrollInProgress=false 时，
+            // 不允许下方采集器把旧页码写回 tab（否则 tab 与 Pager 互相改对方，页面来回弹）。
+            var programmaticTarget by remember { mutableStateOf<Int?>(null) }
             LaunchedEffect(tab) {
                 val target = slotOf(tab)
                 if (tabPager.currentPage != target || tabPager.targetPage != target) {
-                    tabPager.animateScrollToPage(target)
+                    programmaticTarget = target
+                    try {
+                        tabPager.animateScrollToPage(target)
+                    } finally {
+                        if (programmaticTarget == target) programmaticTarget = null
+                    }
+                } else if (programmaticTarget != null) {
+                    programmaticTarget = null
                 }
             }
             LaunchedEffect(tabPager) {
-                snapshotFlow { tabPager.currentPage to tabPager.isScrollInProgress }
-                    .collect { (page, scrolling) ->
-                        if (!scrolling) {
+                snapshotFlow { Triple(tabPager.currentPage, tabPager.isScrollInProgress, programmaticTarget) }
+                    .collect { (page, scrolling, progTarget) ->
+                        if (!scrolling && progTarget == null) {
                             val target = pageOf(page)
                             if (target != tab) tab = target
                         }
@@ -870,10 +885,10 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
                                             settingsLoginRequest = true
                                             tab = TAB_SETTINGS
                                         },
-                                        onOverlayChange = { libraryOverlay = it },
+                                        onOverlayChange = { open -> onTabOverlayChange(TAB_HOME, open) },
                                     )
                                 }
-                                TAB_LIBRARY -> LibraryScreen(vm, onOverlayChange = { libraryOverlay = it })
+                                TAB_LIBRARY -> LibraryScreen(vm, onOverlayChange = { open -> onTabOverlayChange(TAB_LIBRARY, open) })
                                 TAB_CLOUD -> AsmrMiuixTheme {
                                     CloudScreen(
                                         vm = vm,
@@ -891,12 +906,12 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
                                             settingsEntryRequest = SettingsSearchIndex.entry("profile-kikoeru")
                                             tab = TAB_SETTINGS
                                         },
-                                        onOverlayChange = { libraryOverlay = it },
+                                        onOverlayChange = { open -> onTabOverlayChange(TAB_CLOUD, open) },
                                     )
                                 }
                                 else -> SettingsScreen(
                                     vm,
-                                    onOverlayChange = { libraryOverlay = it },
+                                    onOverlayChange = { open -> onTabOverlayChange(TAB_SETTINGS, open) },
                                     requestProfile = settingsProfileRequest,
                                     onProfileHandled = { settingsProfileRequest = false },
                                     requestLogin = settingsLoginRequest,
