@@ -192,6 +192,12 @@ asmr-player/
 - [docs/performance-report.md](docs/performance-report.md)：JVM 基线与真机性能采样
 - [CHANGELOG.md](CHANGELOG.md)：完整更新日志
 
+## 感谢名单
+
+- 特别鸣谢“外卖被绑架”的捐赠
+
+感谢每一位愿意支持 Kiite Player 的朋友。应用内「设置 → 其他 → 关于」或「设置 → 其他 → 捐赠支持」也能看到感谢名单；捐赠完全自愿，不解锁任何功能。
+
 ## 许可
 
 代码以 [MIT License](LICENSE) 开源，© 2026 Lipal_Desu。`pdfbox-android` 遵循 Apache-2.0。
