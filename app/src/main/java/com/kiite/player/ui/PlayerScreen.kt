@@ -570,8 +570,12 @@ fun PlayerScreen(
     val isRemote = track == null && remoteTrack != null
     val ui by vm.player.collectAsStateWithLifecycle()
     val localScript by vm.script.collectAsStateWithLifecycle()
-    val aiDocForPrompt by vm.aiActiveDoc.collectAsStateWithLifecycle()
-    val aiTaskForPrompt by vm.aiTask.collectAsStateWithLifecycle()
+    val activeAiDoc by vm.aiActiveDoc.collectAsStateWithLifecycle()
+    val aiDocForPrompt = activeAiDoc?.takeIf { it.trackKey == track?.path }
+    val currentAiTask by vm.aiTask.collectAsStateWithLifecycle()
+    val aiTaskForPrompt = currentAiTask.takeIf { it.trackKey == track?.path } ?: com.kiite.player.domain.ai.AiTaskStatus()
+    var showScriptPicker by remember { mutableStateOf(false) }
+    val scriptAction = workActions(vm, track?.folderName.orEmpty(), listOfNotNull(track), player = true, pickScript = { showScriptPicker = true })
     val script = if (isRemote) {
         com.kiite.player.domain.ScriptUi(
             parsed = remoteSubtitle.parsed,
@@ -587,7 +591,14 @@ fun PlayerScreen(
     // 封面主色：玻璃 tint、进度条、播放键内辉光都跟它走；采不到时各调用点退回 primary
     val coverTint = rememberCoverTint(cover)
     val activePath by vm.activePath.collectAsStateWithLifecycle()
-    val images = remember(track) { if (track == null) emptyList() else vm.imagesOfCurrent() }
+    val scan by vm.scan.collectAsStateWithLifecycle()
+    val scanning by vm.scanning.collectAsStateWithLifecycle()
+    val images by androidx.compose.runtime.key(track?.path, System.identityHashCode(scan), scanning) {
+        androidx.compose.runtime.produceState<List<String>>(emptyList()) {
+            val local = track
+            if (local != null && !scanning) value = vm.imagesFor(local)
+        }
+    }
     val videoFull by vm.videoFullscreen.collectAsStateWithLifecycle()
     val playMode by vm.playMode.collectAsStateWithLifecycle()
     val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
@@ -598,10 +609,9 @@ fun PlayerScreen(
     // 曲目卡封面的落点（窗口坐标）：上滑时那颗小封面就是飞到这格。
     // 由曲目卡自己上报 —— 它跟着档位在 72dp / 132dp 之间变，写死常量会在换档后错位。
     var cardCoverRect by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
-    var viewerIndex by remember { mutableStateOf<Int?>(null) }
+    var viewerIndex by remember(track?.path) { mutableStateOf<Int?>(null) }
     // 图文并行里的当前图片（按曲目重置，不跨作品串图）
     var parallelImageIndex by remember(track?.path) { mutableIntStateOf(0) }
-    val scan by vm.scan.collectAsStateWithLifecycle()
     val sleepState by vm.sleepState.collectAsStateWithLifecycle()
     val abState by vm.abState.collectAsStateWithLifecycle()
     // 作品元数据（收藏）变化时曲目卡的爱心要跟着变
@@ -630,7 +640,16 @@ fun PlayerScreen(
 
     var showPlaylist by remember { mutableStateOf(false) }
     var showAddToQueue by remember { mutableStateOf(false) }
-    var showScriptPicker by remember { mutableStateOf(false) }
+    var scriptFullV2 by remember { mutableStateOf(false) }
+    fun openPlayerScript() {
+        val local = track
+        when {
+            local == null || script.parsed?.isEmpty == false -> scriptFullV2 = true
+            script.loading -> vm.say("正在加载台本")
+            script.error != null -> vm.retryCoverage(local.path)
+            else -> scriptAction.invoke(local)
+        }
+    }
     var showBookmarks by remember { mutableStateOf(false) }
     var showCalibration by remember { mutableStateOf(false) }
     // 「更多」：曲目卡的「⋯」与四格「更多」共用同一个分组底部抽屉。
@@ -646,7 +665,6 @@ fun PlayerScreen(
     // 作品详细（旧弹层：DLsite 元信息 + 当前音频文件信息）
     var showWorkInfo by remember { mutableStateOf(false) }
     // WP-9 播放页 v2：台本全文 / 作品详情整页 / 睡眠定时弹层
-    var scriptFullV2 by remember { mutableStateOf(false) }
     // 大封面页台本预览卡的落点（窗口坐标）：台本全文页从这格连续放大/缩回
     var scriptCardRect by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     // 新布局（界面风格=大封面）下仍需要回到旧卡片的功能（台本校准等）
@@ -882,7 +900,7 @@ fun PlayerScreen(
     val queueVersion by vm.queueVersion.collectAsStateWithLifecycle()
     // 队列增删后 queueVersion 变化 → 重新读真实队列
     val playlist: List<TrackEntry> = remember(scan, queueVersion) {
-        if (scan == null) emptyList() else vm.currentPlaylist()
+        vm.currentPlaylist()
     }
 
     viewerIndex?.let { idx ->
@@ -1485,11 +1503,12 @@ fun PlayerScreen(
                         // 少一层「遮挡整个播放页」的界面，也少一个关闭按钮
                         kind == 1 -> {
                             PlaylistPanel(
+                                coverage = scriptAction.states,
                                 playlist = playlist,
-                                currentPath = current.path,
+                                currentPath = playlist.getOrNull(vm.currentPlaylistIndex())?.queueId.orEmpty(),
                                 autoScroll = settings.playlistAutoScroll,
-                                onPick = { vm.playFromPlaylist(it) },
-                                onRemove = { vm.queueRemove(it) },
+                                onPick = { playlist.getOrNull(it)?.let { t -> vm.playFromPlaylist(t.queueId) } },
+                                onRemove = { playlist.getOrNull(it)?.let { t -> vm.queueRemove(t.queueId) } },
                                 onMoveTo = { path, to -> vm.queueMoveTo(path, to) },
                             )
                         }
@@ -2481,14 +2500,14 @@ fun PlayerScreen(
                                             positionMs = ui.positionMs,
                                             accent = coverTint ?: MaterialTheme.colorScheme.primary,
                                             allowPick = !isRemote,
-                                            onOpenScript = { scriptFullV2 = true },
+                                            onOpenScript = ::openPlayerScript,
                                             onPickScript = { showScriptPicker = true },
                                             onScriptCardBounds = { scriptCardRect = it },
                                             artSize = heroArtSize,
                                             onCollapsedHeight = { heroCollapsedPx = it },
                                             onExpandedHeight = { heroExpandedPx = it },
                                             scriptNoScriptAiActions = if (!isRemote) {
-                                                { ScriptCompactAiActions(vm = vm, aiTask = aiTaskForPrompt) }
+                                                { ScriptCompactAiActions(vm = vm, aiTask = aiTaskForPrompt, onGenerate = ::openPlayerScript) }
                                             } else {
                                                 null
                                             },
@@ -2600,7 +2619,7 @@ fun PlayerScreen(
                     onOpenPlaylist = { showPlaylist = true; showImages = false },
                     onOpenSleep = { v2SleepSheet = true },
                     onOpenMore = { moreSheet = true },
-                    onOpenScript = { scriptFullV2 = true },
+                    onOpenScript = ::openPlayerScript,
                     onPickScript = { showScriptPicker = true },
                     onOpenWorkDetail = { workDetailV2 = true },
                     onCollapse = { vm.setPlayerExpanded(false) },
@@ -2781,9 +2800,9 @@ fun PlayerScreen(
                 onBack = { workDetailV2 = false },
                 onPlayAll = {
                     val workTracks = workProject?.let { vm.tracksOfProject(it.path) }.orEmpty()
-                    val queue = workTracks.ifEmpty { playlist }
+                    val queue = workTracks
                     val first = queue.firstOrNull()
-                    if (first != null) vm.playTrack(first, queue) else vm.seekTo(0L)
+                    if (first != null) vm.playTrack(first, queue) else playlist.firstOrNull()?.let { vm.playFromPlaylist(it.queueId) }
                     workDetailV2 = false
                     scriptFullV2 = false
                 },
@@ -2807,10 +2826,10 @@ fun PlayerScreen(
             PlayerPlaylistV2(
                 vm = vm,
                 playlist = playlist,
-                currentPath = current.path,
+                currentPath = playlist.getOrNull(vm.currentPlaylistIndex())?.queueId.orEmpty(),
                 autoScroll = settings.playlistAutoScroll,
-                onPick = { vm.playFromPlaylist(it) },
-                onRemove = { vm.queueRemove(it) },
+                onPick = { playlist.getOrNull(it)?.let { t -> vm.playFromPlaylist(t.queueId) } },
+                onRemove = { playlist.getOrNull(it)?.let { t -> vm.queueRemove(t.queueId) } },
                 onMoveTo = { path, to -> vm.queueMoveTo(path, to) },
                 onReset = { vm.queueReset() },
                 onAdd = { showAddToQueue = true },

@@ -73,6 +73,22 @@ class PlaybackController(
     private val remoteRegistry: RemoteTrackRegistry = RemotePlaybackRuntime.registry,
 ) {
     private var controller: MediaController? = null
+    private var lastFinishedMediaId: String? = null
+    private var queueEpoch = 0L
+    private fun queueExtras() = android.os.Bundle().apply { putString("queueId", java.util.UUID.randomUUID().toString()) }
+    private fun MediaItem.entryKey(index: Int) = mediaMetadata.extras?.getString("queueId") ?: "legacy:$index:$mediaId"
+    private fun indexOfEntry(id: String): Int {
+        val c = controller ?: return -1
+        return (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).entryKey(it) == id } ?: -1
+    }
+
+    private fun finishTrack(key: String) {
+        if (lastFinishedMediaId == key) return
+        lastFinishedMediaId = key
+        _progress.value = _progress.value - key
+        progressStore.save(_progress.value)
+        historyFinished(key)
+    }
 
     private val _player = MutableStateFlow(PlayerUi())
     val player: StateFlow<PlayerUi> = _player.asStateFlow()
@@ -177,12 +193,19 @@ class PlaybackController(
 
     private fun attachListener(c: MediaController) {
         c.addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) = updatePosition()
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                if (controller === c) _queueVersion.value++
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) lastFinishedMediaId = null
+                updatePosition()
+            }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 // 队列放到底：没有下一首可切，transition 不会来，只能在这里收尾
                 if (playbackState == Player.STATE_ENDED) {
-                    (_currentTrack.value?.path ?: _currentRemote.value?.stableKey)?.let { historyFinished(it) }
+                    (_currentTrack.value?.path ?: _currentRemote.value?.stableKey)?.let(::finishTrack)
                 }
                 updatePosition()
             }
@@ -191,13 +214,11 @@ class PlaybackController(
                 // 自动连播意味着上一集刚刚播完：5 秒一次的位置同步抓不到「最后一刻」，
                 // 所以「听完」要在这里补记，否则历史里的记录永远停在 90% 出头
                 val previous = _currentTrack.value?.path ?: _currentRemote.value?.stableKey
-                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
-                    previous != null && previous != mediaItem?.mediaId
-                ) {
-                    historyFinished(previous)
-                }
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && previous != null) finishTrack(previous)
+                lastFinishedMediaId = null
+                _queueVersion.value++
                 val id = mediaItem?.mediaId
-                val track = scan()?.tracks?.firstOrNull { it.path == id }
+                val track = scan()?.tracks?.firstOrNull { it.path == id || id in it.altPaths }
                 val remote = if (track == null && id != null) remoteRegistry.find(id) else null
                 if (track != null) {
                     _activePath.value = id
@@ -222,9 +243,12 @@ class PlaybackController(
                     ) {
                         historyStart(remote.toDisplayTrackEntry(), 0L)
                     }
-                } else if (id == null) {
+                } else {
                     _activePath.value = null
+                    _currentTrack.value = null
+                    _currentRemote.value = null
                 }
+                if (id != null && reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) saveQueue()
                 updatePosition()
             }
 
@@ -239,13 +263,16 @@ class PlaybackController(
                     forbiddenRetryKey != remote.stableKey
                 ) {
                     forbiddenRetryKey = remote.stableKey
-                    val resumeAt = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+                    val retryVersion = _queueVersion.value
+                    val resumeAt = c.currentPosition.coerceAtLeast(0L)
+                    val resumePlaying = c.playWhenReady
                     scope.launch {
                         val renewed = runCatching {
                             RemotePlaybackRuntime.requireResolver().resolveAfterForbidden(remote.stableKey)
                         }.isSuccess
-                        val c = controller
-                        if (renewed && c != null) {
+                        if (controller !== c || _queueVersion.value != retryVersion || c.currentMediaItem?.mediaId != currentId ||
+                            _currentRemote.value?.stableKey != remote.stableKey || !resumePlaying || !c.playWhenReady) return@launch
+                        if (renewed) {
                             val index = c.currentMediaItemIndex.coerceAtLeast(0)
                             c.seekTo(index, resumeAt)
                             c.prepare()
@@ -299,6 +326,7 @@ class PlaybackController(
             // 续播：这一集上次看到哪儿就从哪儿开始（<4 秒的不算）。
             // 用 setMediaItems 的 startPositionMs，而不是 prepare() 之后再 seekTo（后者会被初始位置覆盖）
             val resumeAt = startAtMs ?: (progressOf(track.path).takeIf { it > 4_000 } ?: 0L)
+            queueEpoch++
             c.setMediaItems(items, index, resumeAt)
             c.setPlaybackSpeed(settings().playbackSpeed)
             c.prepare()
@@ -318,6 +346,7 @@ class PlaybackController(
             .setMediaId(path)
             .setMediaMetadata(
                 MediaMetadata.Builder()
+                    .setExtras(queueExtras())
                     .setTitle(track.baseName)
                     .setArtist(track.folderName)
                     .setAlbumTitle(track.folderName)
@@ -328,6 +357,7 @@ class PlaybackController(
     /** 远端媒体项：mediaId = 稳定 key，URI 仅作 `kiite-remote://track/...` 占位，不带 token / 签名。 */
     private fun toRemoteMediaItem(descriptor: RemoteTrackDescriptor): MediaItem {
         val metadata = MediaMetadata.Builder()
+            .setExtras(queueExtras())
             .setTitle(descriptor.title)
             .apply {
                 descriptor.artist?.takeIf { it.isNotBlank() }?.let { setArtist(it); setAlbumTitle(it) }
@@ -356,6 +386,7 @@ class PlaybackController(
         }
         scope.launch {
             val c = controller ?: connect().also { attach(it) }
+            queueEpoch++
             remoteRegistry.registerAll(descriptors)
             forbiddenRetryKey = null
             val items = descriptors.map { toRemoteMediaItem(it) }
@@ -480,7 +511,7 @@ class PlaybackController(
         val localTrack = _currentTrack.value
         val remoteNow = _currentRemote.value
         val key = localTrack?.path ?: remoteNow?.stableKey ?: return
-        if (c.mediaItemCount == 0) return
+        if (c.mediaItemCount == 0 || c.playbackState == Player.STATE_ENDED || key == lastFinishedMediaId) return
         val now = System.currentTimeMillis()
         if (lastProgressSave == 0L) lastProgressSave = now
         val elapsed = now - lastProgressSave
@@ -539,12 +570,25 @@ class PlaybackController(
      * 作品结构常见「根目录 → イラスト → 差分」这种两层嵌套，单层枚举只能看到
      * 第一层，图就漏了。深度与数量上限见 [collectProjectImages]。
      */
-    fun imagesOfCurrent(): List<String> {
-        val t = _currentTrack.value ?: return emptyList()
+    private val imageCache = linkedMapOf<List<String>, List<String>>()
+    private var imageScan: Any? = null
+
+    fun invalidateImages() { imageCache.clear() }
+
+    suspend fun imagesFor(t: TrackEntry): List<String> {
         val s = scan()
+        if (imageScan !== s) {
+            imageScan = s
+            imageCache.clear()
+        }
         val projectRoot = s?.let { ProjectGrouper.projectRootOf(it.rootPath, t.folderPath) }
         val dirs = listOfNotNull(t.folderPath.takeIf { it.isNotBlank() }, projectRoot).distinct()
-        return collectProjectImages(dirs)
+        imageCache[dirs]?.let { return it }
+        val images = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { collectProjectImages(dirs) }
+        if (s !== scan()) return emptyList()
+        if (imageCache.size >= 8) imageCache.remove(imageCache.keys.first())
+        imageCache[dirs] = images
+        return images
     }
 
     fun variantsOfCurrent(): List<String> {
@@ -605,32 +649,33 @@ class PlaybackController(
     /** DLsite 签名失效（401/403）已自动重签重试过的稳定 key：同一首只重试一次，避免死循环。 */
     private var forbiddenRetryKey: String? = null
 
-    /**
-     * 播放列表 = 播放器里**真实的队列**（所以能增删）。
-     * 从曲库重新点歌会整队重置成曲库的列表；播放器还没连上时回落到当前项目的音频。
-     */
     fun currentPlaylist(): List<TrackEntry> {
-        val c = controller
-        if (c != null && c.mediaItemCount > 0) {
-            val byPath = (scan()?.tracks ?: emptyList()).associateBy { it.path }
-            val fromQueue = (0 until c.mediaItemCount).mapNotNull { i ->
-                byPath[c.getMediaItemAt(i).mediaId]
+        val c = controller ?: return emptyList()
+        val byPath = buildMap<String, TrackEntry> {
+            for (track in scan()?.tracks.orEmpty()) {
+                put(track.path, track)
+                track.altPaths.forEach { put(it, track) }
             }
-            if (fromQueue.isNotEmpty()) return fromQueue
         }
-        val project = currentProject() ?: return emptyList()
-        return tracksOfProject(project.path)
+        return (0 until c.mediaItemCount).map { i ->
+            val item = c.getMediaItemAt(i)
+            val key = item.mediaId
+            QueueEntries.resolve(item.entryKey(i), key, item.mediaMetadata.title?.toString(), byPath) {
+                remoteRegistry.find(it)?.toDisplayTrackEntry()
+            }
+        }
     }
 
-    fun currentPlaylistIndex(): Int {
-        val track = _currentTrack.value ?: return -1
-        return currentPlaylist().indexOfFirst { it.path == track.path }
-    }
+    fun currentPlaylistIndex(): Int = controller?.currentMediaItemIndex ?: -1
 
-    fun playFromPlaylist(index: Int) {
-        val list = currentPlaylist()
-        val track = list.getOrNull(index) ?: return
-        playTrack(track, list)
+    fun playFromPlaylist(entryId: String) {
+        val c = controller ?: return
+        val index = indexOfEntry(entryId)
+        if (index < 0) return notify("队列已变化，请重新选择")
+        c.seekToDefaultPosition(index)
+        if (c.playbackState == Player.STATE_IDLE) c.prepare()
+        c.play()
+        saveQueue()
     }
 
     /** 记下当前队列，下次启动恢复（媒体库被删掉的路径会自动跳过）。含云端条目的队列写独立快照。 */
@@ -638,8 +683,15 @@ class PlaybackController(
         val c = controller ?: return
         val items = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
         val keys = items.map { it.mediaId }
-        if (keys.isEmpty()) return
-        if (CloudQueuePolicy.requiresCloudStore(keys)) {
+        if (keys.isEmpty()) {
+            cloudQueueStore?.clear()
+            saveQueueSettings(emptyList(), null)
+            _currentTrack.value = null
+            _currentRemote.value = null
+            _activePath.value = null
+            return
+        }
+        if (CloudQueuePolicy.requiresCloudStore(keys) || keys.distinct().size != keys.size) {
             val store = cloudQueueStore
             if (store != null) {
                 val byKey = items.associateBy { it.mediaId }
@@ -651,7 +703,7 @@ class PlaybackController(
                 return
             }
         }
-        val current = _currentTrack.value?.path
+        val current = c.currentMediaItem?.mediaId
         cloudQueueStore?.clear()
         saveQueueSettings(keys, current)
     }
@@ -685,11 +737,17 @@ class PlaybackController(
     fun restoreQueueIfNeeded() {
         if (queueRestored) return
         val c = controller ?: return
-        val s = scan() ?: return
+        val s = scan()
+        val cloud = cloudQueueStore?.load()
+        if (s == null && (cloud == null || cloud.entries.any { !CloudKeys.isRemoteTrackKey(it.key) })) return
         queueRestored = true
         if (c.mediaItemCount > 0) return
-        val byPath = s.tracks.associateBy { it.path }
-        val cloud = cloudQueueStore?.load()
+        val byPath = buildMap<String, TrackEntry> {
+            for (t in s?.tracks.orEmpty()) {
+                put(t.path, t)
+                t.altPaths.forEach { put(it, t.copy(path = it)) }
+            }
+        }
         if (cloud != null && cloud.entries.isNotEmpty()) {
             val resolver = RemotePlaybackRuntime.requireResolver()
             val plan = CloudQueuePolicy.planRestore(cloud) { entry ->
@@ -757,33 +815,16 @@ class PlaybackController(
         com.kiite.player.data.AppLog.log("恢复上次播放队列：" + tracks.size + " 首，当前=" + tracks[index].baseName)
     }
 
-    /**
-     * 队列拖拽排序：把 [path] 这首先上移（delta = -1）或下移（delta = +1）。
-     *
-     * 按路径定位而不是按索引：拖拽过程中队列会被重排、列表重新组合，
-     * 行内捕获的索引可能已经过期，用路径重新找当前位置才不会「一次拖过头」错位。
-     * 返回是否真的移动了（拖到首/尾时返回 false，调用方可以据此回弹）。
-     */
-    fun queueMove(path: String, delta: Int): Boolean {
-        val c = controller ?: return false
-        if (delta == 0) return false
-        val from = (0 until c.mediaItemCount).indexOfFirst { c.getMediaItemAt(it).mediaId == path }
-        if (from < 0) return false
-        return queueMoveTo(path, from + delta)
+    fun queueMove(entryId: String, delta: Int): Boolean {
+        val from = indexOfEntry(entryId)
+        return from >= 0 && queueMoveTo(entryId, from + delta)
     }
 
-    /**
-     * 跟手拖拽排序：把 [path] 这一首直接移到队列下标 [to]（0 起，含当前播放项）。
-     *
-     * 按路径定位源位置而不是拿调用方手里的下标：拖动中的重排是逐次提交的，
-     * 行内捕获的旧下标可能已经过期。目标下标越界、源就是目标、或还没连上播放器时返回 false，
-     * 调用方据此把拖拽位移收回来。
-     */
-    fun queueMoveTo(path: String, to: Int): Boolean {
+    fun queueMoveTo(entryId: String, to: Int): Boolean {
         val c = controller ?: return false
         val count = c.mediaItemCount
         if (to < 0 || to >= count) return false
-        val from = (0 until count).indexOfFirst { c.getMediaItemAt(it).mediaId == path }
+        val from = indexOfEntry(entryId)
         if (from < 0 || from == to) return false
         c.moveMediaItem(from, to)
         _queueVersion.value++
@@ -793,8 +834,10 @@ class PlaybackController(
     }
 
     /** 从播放队列里移除一首（可撤销：撤销时插回原位置）。 */
-    fun queueRemove(index: Int) {
+    fun queueRemove(entryId: String) {
         val c = controller ?: return
+        val index = indexOfEntry(entryId)
+        val epoch = queueEpoch
         if (index < 0 || index >= c.mediaItemCount) return
         if (c.mediaItemCount <= 1) {
             notify("队列里只剩一首，不能再删")
@@ -811,6 +854,7 @@ class PlaybackController(
         emitUndo(
             UndoRequest("已从播放列表移除：" + title) {
                 val cur = controller ?: return@UndoRequest
+                if (epoch != queueEpoch || indexOfEntry(entryId) >= 0) return@UndoRequest notify("队列已变化，无法撤销")
                 cur.addMediaItem(index.coerceIn(0, cur.mediaItemCount), item)
                 _queueVersion.value++
                 onQueueChanged()
@@ -856,11 +900,23 @@ class PlaybackController(
             return
         }
         val c = controller ?: return
-        tracks.forEach { c.addMediaItem(toMediaItem(it)) }
+        val epoch = queueEpoch
+        val items = tracks.map { toMediaItem(it) }
+        c.addMediaItems(items)
+        val requested = items.mapIndexed { i, item -> item.entryKey(i) }.toSet()
+        val added = currentPlaylist().map { it.queueId }.filterTo(mutableSetOf()) { it in requested }
+        if (added.isEmpty()) return notify("播放器没有接受这些曲目")
         _queueVersion.value++
         onQueueChanged()
         saveQueue()
-        notify("已加入播放列表：" + tracks.size + " 首")
+        emitUndo(UndoRequest("已加入播放列表：${added.size} 首") {
+            if (epoch != queueEpoch || c !== controller) return@UndoRequest notify("队列已替换，无法撤销")
+            val ids = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).entryKey(it) }
+            QueueEntries.undoIndices(ids, added).forEach { c.removeMediaItem(it) }
+            _queueVersion.value++
+            onQueueChanged()
+            saveQueue()
+        })
     }
 
     /** 把队列恢复成当前项目的全部音频（从曲库重新点歌也会自动走到这个状态）。 */
@@ -869,9 +925,15 @@ class PlaybackController(
         val tracks = tracksOfProject(project.path)
         val c = controller ?: return
         if (tracks.isEmpty()) return
-        val index = tracks.indexOfFirst { it.path == _currentTrack.value?.path }.coerceAtLeast(0)
-        c.setMediaItems(tracks.map { toMediaItem(it) }, index, 0L)
+        val index = tracks.indexOfFirst { it.path == _currentTrack.value?.path || c.currentMediaItem?.mediaId in it.altPaths }
+        if (index < 0) return notify("当前音轨不在作品中，请重新选择")
+        val currentPosition = c.currentPosition.coerceAtLeast(0L)
+        val playWhenReady = c.playWhenReady
+        queueEpoch++
+        val current = c.currentMediaItem ?: return
+        c.setMediaItems(tracks.mapIndexed { i, t -> if (i == index) current else toMediaItem(t) }, index, currentPosition)
         c.prepare()
+        c.playWhenReady = playWhenReady
         _queueVersion.value++
         saveQueue()
         notify("播放列表已按曲库重置（" + tracks.size + " 首）")

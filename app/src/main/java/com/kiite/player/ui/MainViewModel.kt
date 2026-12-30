@@ -14,6 +14,9 @@ import com.kiite.player.core.ChapterEntry
 import com.kiite.player.core.DownloadJobSpec
 import com.kiite.player.core.DownloadTask
 import com.kiite.player.core.DownloadTaskKind
+import com.kiite.player.data.ai.AiDownloadState
+import com.kiite.player.update.UpdateDownloadState
+import kotlinx.coroutines.flow.first
 import com.kiite.player.core.HistoryRecord
 import com.kiite.player.core.toDisplayTrackEntry
 import com.kiite.player.core.ParsedScript
@@ -83,6 +86,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import com.kiite.player.domain.ai.ScriptCoverage
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -129,6 +134,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         setBusy = { task, label -> setBusy(task, label) },
         onScanReady = { merged ->
             // 扫描完成后：把播放现场接回来、恢复上次队列、按设置自动写入标签
+            playback.invalidateImages()
             playback.applyPendingRestore()
             playback.restoreQueueIfNeeded()
             if (_settings.value.embedOnImport && merged.withScriptCount > 0) {
@@ -328,7 +334,56 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val _coverage = MutableStateFlow<Map<String, ScriptCoverage>>(emptyMap())
+    val coverage = _coverage.asStateFlow()
+    fun retryCoverage(path: String) {
+        aiTasks.changed(path)
+        playback.currentTrack.value?.takeIf { it.path == path && scripts.script.value.error != null }?.let(::loadScriptFor)
+    }
+
+    suspend fun inspectScript(track: TrackEntry, target: String): ScriptCoverage = withContext(Dispatchers.IO) {
+        try {
+            val file = aiTasks.store.docFile(aiTasks.store.docIdFor(track.path))
+            val expected = file.exists()
+            val doc = aiTasks.docFor(track.path)
+            if (expected && doc == null) return@withContext ScriptCoverage(target, null, null, error = "AI 稿读取失败")
+            ScriptCoverage.from(target, parseScriptForTrack(track), doc)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            ScriptCoverage(target, null, null, error = "台本读取失败")
+        }
+    }
+
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            var lastScan: ScanResult? = null
+            var revisions = emptyMap<String, Long>()
+            combine(scan, aiTasks.changes, settings.map { it.aiTranslateTargetLang }.distinctUntilChanged()) { result, changes, lang ->
+                Triple(result, changes, lang)
+            }.collectLatest { (result, changes, lang) ->
+                val previous = _coverage.value
+                val states = LinkedHashMap<String, ScriptCoverage>()
+                for (track in result?.tracks.orEmpty()) {
+                    val path = track.path
+                    val cached = previous[path]?.takeIf {
+                        lastScan === result && it.language == lang && revisions[path] == changes[path]
+                    }
+                    states[path] = cached ?: inspectScript(track, lang)
+                }
+                _coverage.value = states
+                lastScan = result
+                revisions = changes
+            }
+        }
+        viewModelScope.launch {
+            settings.map { it.aiTranslateTargetLang }.distinctUntilChanged().collect { language ->
+                playback.currentTrack.value?.let {
+                    aiTasks.loadDocIntoActive(it.path, language)
+                    reapplyAiDoc()
+                }
+            }
+        }
         viewModelScope.launch {
             aiTasks.status.collect { st -> onAiTaskStatus(st) }
         }
@@ -621,7 +676,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // 从网页捕获的直链各不相同（分卷作品可能连点几次），按 URL 去重；
         // Cookie/令牌不落盘，只在这里的临时表里等待调度器启动时取用。
         val key = code?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
-        val urlKey = "dlsite:url:" + url.hashCode()
+        val urlKey = "dlsite:url:" + java.util.UUID.nameUUIDFromBytes("${settings.value.downloadDir}|$key|${url.substringBefore('?')}|$contentDisposition".toByteArray())
         val result = downloadBoard.submit(
             kind = DownloadTaskKind.DLSITE,
             title = "DLsite · " + (key ?: url.substringBefore('?').substringAfterLast('/').take(40)),
@@ -635,15 +690,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ),
         )
         if (!result.added) {
-            if (result.task.status == com.kiite.player.core.DownloadTaskStatus.PAUSED) {
-                downloadBoard.resume(result.task.id)
-                say("继续之前暂停的下载：" + result.task.title)
-            } else {
-                say(result.message)
-            }
+            offerDownload(result)
             return
         }
         cookie?.takeIf { it.isNotBlank() }?.let { transientDirectCookies[result.task.id] = it }
+        offerDownload(result)
     }
 
     /**
@@ -666,14 +717,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             dedupeKey = "dlsite:" + key,
             spec = DownloadJobSpec.DlsiteOwned(key),
         )
-        if (!result.added) {
-            if (result.task.status == com.kiite.player.core.DownloadTaskStatus.PAUSED) {
-                downloadBoard.resume(result.task.id)
-                say("继续之前暂停的下载：" + result.task.title)
-            } else {
-                say(result.message)
-            }
-        }
+        offerDownload(result)
     }
 
     // ---------- 下载任务队列（D1：排队 / 暂停 / 继续 / 取消 / 重试 / 重启恢复） ----------
@@ -700,7 +744,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val board = com.kiite.player.domain.DownloadTasks.getOrNull()
                     if (board != null) {
                         val next = board.nextQueued()
-                        val busy = activeDlsiteTaskId != null || activeAsmrTaskId != null ||
+                        val busy = resourceJob?.isActive == true || activeDlsiteTaskId != null || activeAsmrTaskId != null ||
                             dlsiteBox.downloadState.value?.running == true ||
                             asmrBox.state.value?.running == true ||
                             dlsiteBox.isBusy || asmrBox.isBusy ||
@@ -713,10 +757,94 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var resourceJob: kotlinx.coroutines.Job? = null
+
+    private fun runResource(id: String, spec: DownloadJobSpec) {
+        val board = downloadBoard
+        val attempt = board.find(id)?.attempt ?: return
+        fun current() = board.find(id)?.let { it.running && it.attempt == attempt } == true
+        resourceJob = viewModelScope.launch {
+            try {
+                when (spec) {
+                    is DownloadJobSpec.Model -> {
+                        val model = aiTasks.findModel(spec.id)?.takeIf { it.versionTag == spec.revision }
+                            ?: error("模型目录已更新，请重新选择")
+                        aiTasks.downloadModel(model.modelId)
+                        aiDownloadStates.first { states ->
+                            if (!current()) return@first true
+                            when (val st = states[model.modelId]) {
+                                is AiDownloadState.Downloading -> {
+                                    val i = model.files.indexOfFirst { it.path == st.fileName }.coerceAtLeast(0)
+                                    board.progress(id, model.files.take(i).sumOf { it.sizeBytes } + st.bytes,
+                                        model.totalBytes, i + 1, model.files.size, st.fileName, st.bytesPerSec)
+                                }
+                                is AiDownloadState.Verifying -> board.progress(id, fileName = "校验中 · ${st.fileName}")
+                                is AiDownloadState.Paused -> board.pause(id)
+                                is AiDownloadState.Failed -> error(st.reason)
+                                is AiDownloadState.Done -> {
+                                    check(aiTasks.manager.isReady(model)) { "模型校验未通过" }
+                                    board.progress(id, model.totalBytes, model.totalBytes, model.files.size, model.files.size)
+                                    board.complete(id, model.files.map { aiTasks.manager.fileOf(model, it).absolutePath })
+                                    _aiRevision.value++
+                                }
+                                null -> error("模型下载中断")
+                            }
+                            !current()
+                        }
+                    }
+                    is DownloadJobSpec.Update -> {
+                        val info = updateCandidate?.takeIf { it.tag == spec.tag } ?: withContext(Dispatchers.IO) {
+                            com.kiite.player.data.UpdateChecker.checkVerbose().info
+                        }
+                        check(info != null && info.tag == spec.tag && info.sha256 == spec.sha256) { "更新信息已变化，请重新检查更新" }
+                        if (!current()) return@launch
+                        updateCandidate = info
+                        updateDownloader.start(info)
+                        com.kiite.player.download.DownloadService.start(getApplication())
+                        updateDownloader.state.first { st ->
+                            if (!current()) return@first true
+                            when (st) {
+                                is UpdateDownloadState.Downloading -> board.progress(id, st.bytes, st.total, speedBps = st.bytesPerSec)
+                                is UpdateDownloadState.Verifying -> board.progress(id, fileName = "校验安装包")
+                                is UpdateDownloadState.Paused -> board.pause(id)
+                                is UpdateDownloadState.Failed -> error(st.reason)
+                                is UpdateDownloadState.Verified -> {
+                                    check(st.tag == spec.tag && st.sha256.equals(spec.sha256, true)) { "更新校验失败" }
+                                    board.progress(id, st.sizeBytes, st.sizeBytes)
+                                    board.complete(id, listOf(st.path))
+                                    _update.value = info
+                                }
+                                UpdateDownloadState.Idle -> error("更新下载中断")
+                            }
+                            !current()
+                        }
+                    }
+                    else -> error("不支持的下载类型")
+                }
+            } catch (e: CancellationException) {
+                if (current()) stopResource(id, spec, true)
+                throw e
+            } catch (e: Exception) {
+                if (current()) board.fail(id, com.kiite.player.core.DownloadErrors.classify(e.message))
+            }
+        }
+    }
+
+    private fun stopResource(id: String, spec: DownloadJobSpec?, pause: Boolean) {
+        when (spec) {
+            is DownloadJobSpec.Model -> aiTasks.cancelDownload(spec.id)
+            is DownloadJobSpec.Update -> updateDownloader.cancel()
+            else -> return
+        }
+        if (pause) downloadBoard.pause(id) else downloadBoard.cancel(id)
+        resourceJob?.cancel()
+    }
+
     private fun launchDownloadTask(task: com.kiite.player.core.DownloadTask) {
         val board = downloadBoard
         board.start(task.id)
         when (val spec = task.spec) {
+            is DownloadJobSpec.Model, is DownloadJobSpec.Update -> runResource(task.id, spec)
             is com.kiite.player.core.DownloadJobSpec.DlsiteOwned -> {
                 activeDlsiteTaskId = task.id
                 dlsiteBox.startPurchasedDownload(spec.code)
@@ -763,6 +891,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun pauseDownloadTask(id: String) {
         val task = downloadBoard.find(id) ?: return
         when {
+            task.running && (task.kind == DownloadTaskKind.MODEL || task.kind == DownloadTaskKind.UPDATE) -> stopResource(id, task.spec, true)
             task.kind == DownloadTaskKind.DLSITE && activeDlsiteTaskId == id -> dlsiteBox.pauseDownload()
             task.kind == DownloadTaskKind.ASMRONE && activeAsmrTaskId == id -> asmrBox.pause()
             task.status == com.kiite.player.core.DownloadTaskStatus.QUEUED -> downloadBoard.pause(id)
@@ -785,6 +914,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun cancelDownloadTask(id: String) {
         val task = downloadBoard.find(id) ?: return
         when {
+            task.running && (task.kind == DownloadTaskKind.MODEL || task.kind == DownloadTaskKind.UPDATE) -> stopResource(id, task.spec, false)
             task.kind == DownloadTaskKind.DLSITE && activeDlsiteTaskId == id -> dlsiteBox.cancelDownload()
             task.kind == DownloadTaskKind.ASMRONE && activeAsmrTaskId == id -> asmrBox.cancel()
             else -> downloadBoard.cancel(id)
@@ -1536,7 +1666,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val app = getApplication<Application>()
+        if (transferJob?.isActive == true) return
         transferJob = viewModelScope.launch {
+            val id = downloadBoard.startSession(DownloadTaskKind.TRANSFER, "换机 · $peerName",
+                "transfer:${java.util.UUID.randomUUID()}", coroutineContext[kotlinx.coroutines.Job]!!)
             _transfer.value = TransferUiState.Running(
                 sending = false,
                 peerName = peerName,
@@ -1552,6 +1685,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     filesDir = app.filesDir,
                     onProgress = { p ->
                         val cur = _transfer.value
+                        downloadBoard.progress(id, p.bytesDone, p.bytesTotal, p.filesDone, p.filesTotal, p.currentName)
                         if (cur is TransferUiState.Running && !cur.sending) _transfer.value = cur.copy(progress = p)
                     },
                 )
@@ -1639,6 +1773,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         else -> ""
                     }
                 }
+                downloadBoard.complete(id, listOf(target.absolutePath))
                 _transfer.value = TransferUiState.Received(
                     peerName = result.manifest.deviceName.ifBlank { peerName },
                     filesWritten = result.filesWritten,
@@ -1652,6 +1787,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _transfer.value = TransferUiState.Idle
                 throw e
             } catch (e: Exception) {
+                downloadBoard.fail(id, com.kiite.player.core.DownloadErrors.classify(e.message))
                 _transfer.value = TransferUiState.Failed(false, e.message ?: "接收失败")
             }
         }
@@ -1739,7 +1875,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val r = downloadBoard.submit(
             kind = DownloadTaskKind.ASMRONE,
             title = "asmr.one · " + title,
-            dedupeKey = "asmrone:" + work.id,
+            dedupeKey = asmrTaskKey(work),
             spec = DownloadJobSpec.AsmrOne(work),
         )
         return awaitTaskTerminal(r.task.id, r.added)
@@ -2105,14 +2241,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * 否则播放器会拿着已不存在的路径继续播。
      */
     fun deleteProject(projectPath: String, deleteFiles: Boolean) {
-        val paths = library.tracksOfProject(projectPath).map { it.path }.toSet()
-        val current = playback.currentTrack.value?.path
+        val paths = projectMediaPaths(projectPath)
         library.deleteProject(projectPath, deleteFiles) { ok ->
-            if (ok) {
-                playback.queueRemovePaths(paths)
-                if (deleteFiles && current != null && current in paths) stop()
-            }
+            if (ok && deleteFiles) removeDeletedMedia(paths)
         }
+    }
+
+    private fun projectMediaPaths(path: String) = library.tracksOfProject(path).flatMap { it.altPaths + it.path }.toSet()
+
+    private fun removeDeletedMedia(paths: Set<String>) {
+        if (playback.currentTrack.value?.path in paths) stop()
+        playback.queueRemovePaths(paths)
     }
 
     fun restoreProject(projectPath: String) = library.restoreProject(projectPath)
@@ -2128,18 +2267,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         deleteFiles: Boolean,
         onResult: (removed: Set<String>, failures: List<com.kiite.player.domain.BatchDeleteFailure>) -> Unit = { _, _ -> },
     ) {
-        val tracksByProject = projectPaths.associateWith { library.tracksOfProject(it).map { t -> t.path } }
-        val current = playback.currentTrack.value?.path
+        val tracksByProject = projectPaths.associateWith(::projectMediaPaths)
         var failures: List<com.kiite.player.domain.BatchDeleteFailure> = emptyList()
         library.deleteProjects(
             projectPaths.toSet(),
             deleteFiles,
             onDone = done@{ removed ->
                 val gone = removed.flatMap { tracksByProject[it].orEmpty() }.toSet()
-                if (gone.isNotEmpty()) {
-                    playback.queueRemovePaths(gone)
-                    if (deleteFiles && current != null && current in gone) stop()
-                }
+                if (deleteFiles && gone.isNotEmpty()) removeDeletedMedia(gone)
                 // 只移出索引的批量删除可一键撤销（本地文件一直在）；删文件的不可撤销
                 if (!deleteFiles && removed.isNotEmpty()) {
                     viewModelScope.launch {
@@ -2164,14 +2299,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         playback.queueAddAll(tracks)
-        val paths = tracks.map { it.path }.toSet()
-        viewModelScope.launch {
-            _undo.emit(
-                UndoRequest("已把 " + tracks.size + " 首加入播放队列") {
-                    playback.queueRemovePaths(paths)
-                },
-            )
-        }
     }
 
     /** 某个总项目里未解压的压缩包。 */
@@ -2939,11 +3066,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 应用内下载更新包（.part 断点续传）并走前台下载服务通知。 */
     fun startUpdateDownload() {
         val info = updateCandidate ?: _update.value ?: return
-        updateDownloader.start(info)
-        com.kiite.player.download.DownloadService.start(getApplication())
+        val digest = info.sha256 ?: return say("安装包缺少校验信息")
+        val result = downloadBoard.submit(DownloadTaskKind.UPDATE, "Kiite ${info.tag}", "update:${info.tag}:$digest",
+            DownloadJobSpec.Update(info.tag, digest))
+        if (result.task.resumable) resumeDownloadTask(result.task.id)
+        dismissUpdate()
+        offerDownload(result)
     }
 
-    fun pauseUpdateDownload() { updateDownloader.cancel() }
+    fun pauseUpdateDownload() {
+        downloadTasks.value.firstOrNull { it.kind == DownloadTaskKind.UPDATE && it.active }?.let { pauseDownloadTask(it.id) }
+    }
 
     /** 只接受已通过 SHA-256 校验的包；未授权「安装未知应用」时先引导授权。 */
     fun installUpdate() {
@@ -2968,7 +3101,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun currentIsVideo(): Boolean = playback.currentIsVideo()
 
     /** 当前作品里的图片：曲目所在文件夹 + 作品根目录。 */
-    fun imagesOfCurrent(): List<String> = playback.imagesOfCurrent()
+    suspend fun imagesFor(track: TrackEntry) = playback.imagesFor(track)
 
     fun variantsOfCurrent(): List<String> = playback.variantsOfCurrent()
 
@@ -3207,13 +3340,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun currentPlaylistIndex(): Int = playback.currentPlaylistIndex()
 
-    fun playFromPlaylist(index: Int) = playback.playFromPlaylist(index)
+    fun playFromPlaylist(entryId: String) = playback.playFromPlaylist(entryId)
 
     /** 启动时把上次的队列装回播放器（暂停状态，不自动播放）。 */
     fun restoreQueueIfNeeded() = playback.restoreQueueIfNeeded()
 
     /** 从播放队列里移除一首。 */
-    fun queueRemove(index: Int) = playback.queueRemove(index)
+    fun queueRemove(entryId: String) = playback.queueRemove(entryId)
 
     /** 队列拖拽排序：把某首上移/下移一位（delta = ±1），按路径定位。 */
     fun queueMove(path: String, delta: Int): Boolean = playback.queueMove(path, delta)
@@ -3234,7 +3367,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun loadScriptFor(track: TrackEntry) {
         val settings = _settings.value
-        val doc = aiTasks.docFor(track.path)
+        val doc = aiTasks.loadDocIntoActive(track.path, settings.aiTranslateTargetLang)
         val prefs = aiTasks.store.loadSourcePrefs()
         val locked = prefs.lockedSourceKey[track.path]
         val useAi = doc != null && doc.lines.isNotEmpty() && (
@@ -3242,7 +3375,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 (locked == null && settings.aiAutoSwitchAiScript && track.primaryScript == null)
             )
         if (useAi && doc != null) {
-            aiTasks.loadDocIntoActive(track.path)
             val mode = resolvedAiMode(doc, settings.aiDisplayLanguage)
             scripts.loadGenerated(
                 doc.docId,
@@ -3250,7 +3382,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 "AI 字幕",
             )
         } else {
-            if (doc != null) aiTasks.loadDocIntoActive(track.path) else aiTasks.clearActiveDoc()
             scripts.loadFor(track)
         }
     }
@@ -3859,24 +3990,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val profileId = settings.aiTranslateBackend.removePrefix("cloud:")
             .takeIf { it.isNotBlank() && settings.aiTranslateBackend.startsWith("cloud:") }
             ?: settings.aiCloudActiveProfile
-        val profile = cfg.profiles.firstOrNull { it.id == profileId }
-            ?: cfg.profiles.firstOrNull { it.id == cfg.activeProfileId }
+        val profile = cfg.profiles.firstOrNull { it.id == (profileId?.takeIf(String::isNotBlank) ?: cfg.activeProfileId) }
             ?: return false
         return profile.baseUrl.isNotBlank() && profile.model.isNotBlank() &&
             aiTasks.cloudStore.loadApiKey(profile.id)?.isNotBlank() == true
     }
 
+    fun aiFileReady(modelId: String, path: String): Boolean {
+        val model = aiTasks.findModel(modelId) ?: return false
+        val file = model.files.firstOrNull { it.path == path } ?: return false
+        return aiTasks.manager.isFileReady(model, file)
+    }
     fun aiModelReady(modelId: String): Boolean = aiTasks.hasModel(modelId)
     fun aiModelUsedBytes(modelId: String): Long = aiTasks.findModel(modelId)?.let { aiTasks.readyBytes(it) } ?: 0L
-    fun aiDownloadModel(modelId: String) = aiTasks.downloadModel(modelId)
-    fun aiDownloadRecommended() = aiTasks.downloadRecommended()
-    fun aiCancelDownload(modelId: String) = aiTasks.cancelDownload(modelId)
-    fun aiDeleteModel(modelId: String): Boolean = aiTasks.deleteModel(modelId)
+    fun modelTask(modelId: String) = downloadTasks.value.firstOrNull {
+        it.active && (it.spec as? DownloadJobSpec.Model)?.id == modelId
+    }
+
+    fun aiDownloadModel(modelId: String): String? {
+        val model = aiTasks.findModel(modelId) ?: return null
+        if (aiTasks.hasModel(modelId)) return null
+        val result = downloadBoard.submit(DownloadTaskKind.MODEL, model.displayName, "model:$modelId:${model.versionTag}",
+            DownloadJobSpec.Model(modelId, model.versionTag))
+        offerDownload(result)
+        return result.task.id
+    }
+    fun aiDownloadRecommended() { aiTasks.catalog.recommended().forEach { aiDownloadModel(it.modelId) } }
+    fun aiCancelDownload(modelId: String) { modelTask(modelId)?.let { pauseDownloadTask(it.id) } }
+    fun aiDeleteModel(modelId: String): Boolean = modelTask(modelId) == null && aiTasks.deleteModel(modelId)
     fun aiTargetLabel(): String = com.kiite.player.ai.translate.AiLanguages.displayName(_settings.value.aiTranslateTargetLang)
     fun aiCloudConfig(): com.kiite.player.data.ai.CloudAiConfig = aiTasks.cloudStore.load()
     fun aiCloudApiKey(profileId: String): String = aiTasks.cloudStore.loadApiKey(profileId).orEmpty()
 
+    private var cloudRevision = 0L
+
     fun aiSaveCloudProfile(profile: com.kiite.player.data.ai.CloudAiProfile, apiKey: String?) {
+        cloudRevision++
         val ok = aiTasks.cloudStore.upsertProfile(profile)
         if (ok && !apiKey.isNullOrBlank()) aiTasks.cloudStore.saveApiKey(profile.id, apiKey.trim())
         if (ok) viewModelScope.launch { settingsStore.setAiCloudActiveProfile(profile.id) }
@@ -3884,6 +4033,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun aiDeleteCloudProfile(profileId: String) {
+        cloudRevision++
         aiTasks.cloudStore.removeProfile(profileId)
         if (_settings.value.aiCloudActiveProfile == profileId) {
             viewModelScope.launch { settingsStore.setAiCloudActiveProfile(null) }
@@ -3912,8 +4062,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun reapplyAiDoc(modeOverride: String? = null) {
-        val doc = aiActiveDoc.value ?: playback.currentTrack.value?.let { aiTasks.docFor(it.path) } ?: return
-        if (scripts.script.value.attachment?.scriptPath?.startsWith("ai://") != true) return
+        val path = playback.currentTrack.value?.path ?: return
+        val doc = aiActiveDoc.value?.takeIf { it.trackKey == path } ?: aiTasks.docFor(path) ?: return
+        if (scripts.script.value.attachment?.scriptPath != "ai://${doc.docId}") return
         val settings = _settings.value
         val mode = resolvedAiMode(doc, modeOverride ?: settings.aiDisplayLanguage)
         scripts.loadGenerated(
@@ -3940,11 +4091,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (recordPrevious && prevKey != null && prevKey != resolver.KEY_AI) {
             aiTasks.store.saveSourcePrefs(resolver.recordPrevious(aiTasks.store.loadSourcePrefs(), doc.trackKey, prevKey))
         }
-        aiTasks.loadDocIntoActive(doc.trackKey)
-        val mode = resolvedAiMode(doc, modeOverride ?: settings.aiDisplayLanguage)
+        val display = aiTasks.loadDocIntoActive(doc.trackKey, settings.aiTranslateTargetLang) ?: return
+        val mode = resolvedAiMode(display, modeOverride ?: settings.aiDisplayLanguage)
         scripts.loadGenerated(
             doc.docId,
-            com.kiite.player.data.ai.AiSubtitleRenderer.toParsedScript(doc, mode, settings.aiBilingualTranslatedFirst),
+            com.kiite.player.data.ai.AiSubtitleRenderer.toParsedScript(display, mode, settings.aiBilingualTranslatedFirst),
             "AI 字幕",
         )
         if (recordPrevious && prevKey != null && prevKey != resolver.KEY_AI) {
@@ -3971,6 +4122,77 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val msg = if (st.stage == "failed") st.error else st.message
         if (!msg.isNullOrBlank()) say(msg)
+    }
+
+    private val pendingAiJobs = mutableMapOf<String, kotlinx.coroutines.Job>()
+    private val _aiWaits = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    val aiWaits = _aiWaits.asStateFlow()
+
+    fun cancelAiWait(path: String) {
+        pendingAiJobs[path]?.cancel()
+        _aiWaits.value = _aiWaits.value - path
+    }
+
+    fun processScript(track: TrackEntry, state: ScriptCoverage, modelIds: List<String> = emptyList()) {
+        val path = track.path
+        if (pendingAiJobs[path]?.isActive == true || aiQueue.value.any { it.isActive && it.trackKey == path }) return
+        fun dependencies(s: com.kiite.player.data.AppSettings) = buildList<Any?> {
+            add(s.aiTranslateTargetLang)
+            if (!state.available) addAll(listOf(s.aiAsrModelId, s.aiAsrSourceLang, s.aiAsrAutoTranslate, s.aiAsrHotwords, s.aiAsrShowEventTags))
+            if (state.available || s.aiAsrAutoTranslate) {
+                addAll(listOf(s.aiTranslateBackend, s.aiGlossary, s.aiMtStyle))
+                if (s.aiTranslateBackend.startsWith("cloud")) addAll(listOf(cloudRevision, s.aiCloudActiveProfile, s.aiNetworkMode, s.aiCleartextOrigins))
+            }
+        }
+        val config = settings.value
+        val expected = dependencies(config)
+        if (state.language != config.aiTranslateTargetLang || state.error != null || state.complete) return
+        val ids = modelIds.mapNotNull(::aiDownloadModel)
+        val attempts = ids.associateWith { id -> downloadBoard.find(id)?.let { if (it.running) it.attempt else it.attempt + 1 } }
+        if (ids.isNotEmpty()) _aiWaits.value = _aiWaits.value + (path to ids)
+        val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try {
+                if (ids.isNotEmpty()) {
+                    val result = downloadTasks.first { tasks ->
+                        val group = ids.map { id -> tasks.find { it.id == id } }
+                        group.any { it == null || it.retryable || it.resumable } || group.all { it?.status == com.kiite.player.core.DownloadTaskStatus.COMPLETED }
+                    }
+                    if (ids.any { id -> result.none { it.id == id && it.status == com.kiite.player.core.DownloadTaskStatus.COMPLETED && it.attempt == attempts[id] } }) {
+                        say("模型下载已暂停、重试或失败，请在下载管理检查后重新确认")
+                        return@launch
+                    }
+                }
+                val source = withContext(Dispatchers.IO) {
+                    val media = File(path)
+                    if (!media.isFile) error("音频不可用，请先下载或重新扫描")
+                    if (media.length() != track.sizeBytes || media.lastModified() != track.modifiedMs) error("音频已变化，请重新扫描")
+                    parseScriptForTrack(track)
+                }
+                val doc = withContext(Dispatchers.IO) { aiTasks.docFor(path) }
+                if (dependencies(settings.value) != expected || library.trackOf(path) != track ||
+                    ScriptCoverage.from(state.language, source, doc) != state || modelIds.any { !aiModelReady(it) }) {
+                    retryCoverage(path)
+                    say("音轨、台本、模型或设置已变化，请重新确认")
+                    return@launch
+                }
+                if (state.available) {
+                    if (!aiTranslationConfigured()) { say("请先检查翻译配置"); return@launch }
+                    if (source != null) aiTranslateScript(track, source.first, source.second)
+                    else aiTranslateDocument(track)
+                } else aiGenerateForTrack(track)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                say(e.message ?: "读取台本失败，请重试")
+            } finally {
+                if (pendingAiJobs[path] == coroutineContext[kotlinx.coroutines.Job]) {
+                    pendingAiJobs.remove(path)
+                    _aiWaits.value = _aiWaits.value - path
+                }
+            }
+        }
+        pendingAiJobs[path] = job
+        job.start()
     }
 
     fun aiGenerateForCurrent() {
@@ -4013,8 +4235,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val textLines = if (timed.isNotEmpty()) {
             timed.map { Triple(it.startMs, it.endMs, it.text) }
         } else {
-            parsed.plainText.lineSequence().map { it.trim() }.filter { it.isNotBlank() }
-                .map { Triple(0L, 0L, it) }.toList()
+            parsed.plainText.lines().map { Triple(0L, 0L, it) }
         }
         if (textLines.isEmpty()) { say("这份台本没有可翻译的文字"); return }
         val fingerprint = if (timed.isNotEmpty()) {
@@ -4027,9 +4248,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             existing != null && existing.sourceKind == com.kiite.player.data.ai.AiSubtitleDoc.SOURCE_EXISTING &&
             existing.sourceScriptFingerprint == fingerprint && existing.lines.size == textLines.size
         ) {
-            existing
+            existing.copy(untimed = timed.isEmpty())
         } else {
             com.kiite.player.data.ai.AiSubtitleDoc(
+                untimed = timed.isEmpty(),
                 docId = aiTasks.store.docIdFor(track.path),
                 trackKey = track.path,
                 trackPathAtCreation = track.path,
@@ -4047,11 +4269,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun parseScriptForTrack(track: TrackEntry): Pair<String, ParsedScript>? {
-        val attachment = track.primaryScript ?: return null
-        return attachment.scriptPath to repo.parseScript(attachment.scriptPath)
+        val attachment = track.primaryScript
+        if (attachment != null) return attachment.scriptPath to repo.parseScript(attachment.scriptPath)
+        val text = track.embeddedLyrics?.takeIf { it.isNotBlank() } ?: return null
+        return "embedded://${track.path}" to com.kiite.player.core.ScriptParser().parseText("embedded.txt", text)
     }
 
     /** 从播放页台本框跳到「设置 → 字幕与 AI」页（AppRoot 监听并切页）。 */
+    fun consumeAiSettingsRequest() { _aiSettingsRequests.value = 0 }
+
     fun requestOpenAiSettings() {
         _aiSettingsRequests.value = _aiSettingsRequests.value + 1
     }
@@ -4067,14 +4293,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return aiTasks.hasModel(asr.modelId) && aiTasks.hasModel(vad.modelId)
     }
 
-    /** 已有中文 AI 译文时：切到 AI 稿并确保能看见译文（原显示为原文时切到双语）。 */
-    fun aiShowChineseTranslation() {
-        val track = playback.currentTrack.value ?: run { say("当前没有正在播放的本地曲目"); return }
-        val doc = aiTasks.docFor(track.path)
-            ?: aiActiveDoc.value?.takeIf { it.trackKey == track.path }
-            ?: run { say("还没有中文译文"); return }
+    fun aiShowTranslation() {
+        val track = playback.currentTrack.value ?: return
+        val doc = aiTasks.loadDocIntoActive(track.path, settings.value.aiTranslateTargetLang) ?: return
         if (!doc.hasTranslation) {
-            say("还没有中文译文，请先翻译")
+            say("还没有${aiTargetLabel()}译文，请先翻译")
             return
         }
         val resolver = com.kiite.player.domain.ai.SubtitlePresentationResolver
@@ -4087,13 +4310,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             cur
         }
         if (mode != cur) viewModelScope.launch { settingsStore.setAiDisplayLanguage(mode) }
-        aiTasks.loadDocIntoActive(doc.trackKey)
         scripts.loadGenerated(
             doc.docId,
             com.kiite.player.data.ai.AiSubtitleRenderer.toParsedScript(doc, mode, _settings.value.aiBilingualTranslatedFirst),
             "AI 字幕",
         )
-        say("已显示中文译文")
+        say("已显示${aiTargetLabel()}译文")
     }
 
     fun aiCancelTask() = aiTasks.cancelTask()
@@ -4120,13 +4342,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 逐句编辑 AI 译文（标记 userEdited，重翻默认保护；清空则恢复未翻译）。 */
-    fun aiEditTranslation(index: Int, text: String): Boolean {
-        val doc = aiActiveDoc.value
-            ?: playback.currentTrack.value?.let { aiTasks.docFor(it.path) }
-            ?: run { say("没有可编辑的 AI 字幕"); return false }
+    fun aiEditTranslation(doc: com.kiite.player.data.ai.AiSubtitleDoc, index: Int, text: String): Boolean {
+        if (playback.currentTrack.value?.path != doc.trackKey || aiActiveDoc.value != doc) {
+            say("音轨或台本已变化，请重新打开编辑器")
+            return false
+        }
         val edited = com.kiite.player.data.ai.AiTranslationEditor.editTranslation(doc, index, text) ?: return false
-        if (!aiTasks.saveEditedDoc(edited)) {
-            say("保存译文失败，请重试")
+        if (!aiTasks.saveEditedDoc(doc, edited)) {
+            say("保存失败，请等待该轨任务结束后重新打开编辑器")
             return false
         }
         if (scripts.script.value.attachment?.scriptPath == "ai://" + doc.docId) reapplyAiDoc()
@@ -4137,6 +4360,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 删除当前曲目的 AI 字幕稿（文档 / 派生 SRT / 断点与来源偏好）；若正在显示 AI 稿则回到原台本。 */
     fun aiDeleteCurrentDoc(): Boolean {
         val track = playback.currentTrack.value ?: run { say("当前没有正在播放的本地曲目"); return false }
+        if (aiQueue.value.any { it.isActive && it.trackKey == track.path }) { say("请先结束该轨的 AI 任务"); return false }
         val doc = aiTasks.docFor(track.path) ?: run { say("这首还没有 AI 字幕"); return false }
         val resolver = com.kiite.player.domain.ai.SubtitlePresentationResolver
         val prefs = aiTasks.store.loadSourcePrefs()
@@ -4147,6 +4371,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ),
         )
         val ok = aiTasks.store.delete(doc.docId)
+        aiTasks.changed(track.path)
         if (aiActiveDoc.value?.trackKey == track.path || aiActiveDoc.value?.docId == doc.docId) {
             aiTasks.clearActiveDoc()
         }
@@ -4180,10 +4405,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!dir.isDirectory) { say("曲目所在目录不可用"); return false }
         val rawBase = audio.nameWithoutExtension.ifBlank { "kiite-ai-subtitle" }
         val base = rawBase.replace(Regex("[\\/:*?\"<>|]"), "_")
-        var target = File(dir, "$base.ai.srt")
+        val extension = if (doc.untimed) "txt" else "srt"
+        var target = File(dir, "$base.ai.$extension")
         var seq = 2
         while (target.exists()) {
-            target = File(dir, "$base.ai ($seq).srt")
+            target = File(dir, "$base.ai ($seq).$extension")
             seq++
         }
         val written = runCatching { target.writeText(content, Charsets.UTF_8) }.isSuccess
@@ -4276,6 +4502,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         aiTasks.store.saveSourcePrefs(next)
         scripts.loadFor(track)
         say("已切回" + resolver.label(target))
+    }
+
+    val downloadFocus = MutableStateFlow<String?>(null)
+    val downloadOffers = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 8)
+    fun openDownloads(taskId: String = "") { downloadFocus.value = taskId }
+    internal fun offerDownload(result: com.kiite.player.core.SubmitResult) {
+        downloadOffers.tryEmit((if (result.added) "已加入下载管理" else result.message) to result.task.id)
     }
 
     fun say(text: String) {
@@ -4489,7 +4722,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             speedBps = st.speedBps,
                         )
                         st.completed -> {
-                            board.complete(taskId, listOfNotNull(st.savedDir))
+                            board.complete(taskId, st.savedFiles)
                             activeAsmrTaskId = null
                         }
                         st.paused -> {

@@ -33,6 +33,7 @@ data class AiSubtitleLine(
 data class AiAsrCheckpoint(
     val trackKey: String,
     val processedSegments: Int = 0,
+    val inputVersion: String? = null,
     val createdAtEpochMs: Long = 0L,
     val lines: List<AiSubtitleLine> = emptyList(),
 )
@@ -69,7 +70,26 @@ data class AiSubtitleDoc(
     val asr: AiAsrMeta? = null,
     val translation: AiTranslationMeta? = null,
     val lines: List<AiSubtitleLine> = emptyList(),
+    val untimed: Boolean = false,
+    val translations: Map<String, TranslationDraft> = emptyMap(),
 ) {
+    @Serializable
+    data class TranslationDraft(val meta: AiTranslationMeta?, val lines: List<AiSubtitleLine>)
+
+    fun forTarget(target: String): AiSubtitleDoc {
+        val previous = translation?.targetLang
+        if (previous.orEmpty() == target || previous == null && !hasTranslation && target !in translations) return this
+        val saved = translations[target]
+        return copy(
+            translations = if (previous == null && !hasTranslation) translations - target
+                else (translations - target) + (previous.orEmpty() to TranslationDraft(translation, lines)),
+            translation = saved?.meta,
+            lines = saved?.lines ?: lines.map {
+                it.copy(translated = null, status = AiSubtitleLine.STATUS_UNTRANSLATED, userEdited = false)
+            },
+        )
+    }
+
     val hasTranslation: Boolean
         get() = lines.any { it.status == AiSubtitleLine.STATUS_DONE && !it.translated.isNullOrBlank() }
 
@@ -97,7 +117,7 @@ object AiDisplayModes {
 object AiSubtitleRenderer {
 
     fun hasTranslated(line: AiSubtitleLine): Boolean =
-        line.status == AiSubtitleLine.STATUS_DONE && !line.translated.isNullOrBlank()
+        !line.translated.isNullOrBlank()
 
     fun textOf(line: AiSubtitleLine, mode: String, translatedFirst: Boolean = true): String {
         val translated = if (hasTranslated(line)) line.translated!!.trim() else null
@@ -122,6 +142,11 @@ object AiSubtitleRenderer {
         mode: String = AiDisplayModes.ORIGINAL,
         translatedFirst: Boolean = true,
     ): ParsedScript {
+        if (doc.untimed) return ParsedScript(
+            format = ScriptFormat.TXT,
+            plainText = doc.lines.joinToString("\n") { textOf(it, mode, translatedFirst) },
+            timedLines = emptyList(), title = null, warning = null,
+        )
         val lines = timedLines(doc, mode, translatedFirst)
         return ParsedScript(
             format = ScriptFormat.SRT,
@@ -137,6 +162,7 @@ object AiSubtitleRenderer {
         mode: String = AiDisplayModes.BILINGUAL,
         translatedFirst: Boolean = true,
     ): String {
+        if (doc.untimed) return toParsedScript(doc, mode, translatedFirst).plainText
         val sb = StringBuilder()
         var seq = 0
         for (line in doc.lines) {
@@ -157,6 +183,7 @@ object AiSubtitleRenderer {
         mode: String = AiDisplayModes.BILINGUAL,
         translatedFirst: Boolean = true,
     ): String {
+        if (doc.untimed) return toParsedScript(doc, mode, translatedFirst).plainText
         val sb = StringBuilder("WEBVTT\n\n")
         var seq = 0
         for (line in doc.lines) {
@@ -231,13 +258,14 @@ class AiSubtitleStore(filesDir: File) {
         if (!isSafeDocId(doc.docId)) return false
         val ok = AtomicFiles.writeText(docFile(doc.docId), json.encodeToString(AiSubtitleDoc.serializer(), doc))
         if (!ok) return false
-        return AtomicFiles.writeText(srtFile(doc.docId), AiSubtitleRenderer.renderSrt(doc, srtMode, translatedFirst))
+        val derived = if (doc.untimed) File(srtDir, "${doc.docId}.txt") else srtFile(doc.docId)
+        return AtomicFiles.writeText(derived, AiSubtitleRenderer.renderSrt(doc, srtMode, translatedFirst))
     }
 
     fun delete(docId: String): Boolean {
         if (!isSafeDocId(docId)) return false
         var ok = true
-        for (f in listOf(docFile(docId), srtFile(docId), checkpointFile(docId))) {
+        for (f in listOf(docFile(docId), srtFile(docId), File(srtDir, "$docId.txt"), checkpointFile(docId))) {
             if (f.exists() && !f.delete()) ok = false
         }
         return ok

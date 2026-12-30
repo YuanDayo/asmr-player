@@ -535,7 +535,7 @@ internal fun VideoPlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
     val track by vm.currentTrack.collectAsStateWithLifecycle()
     val queueVersion by vm.queueVersion.collectAsStateWithLifecycle()
     val playlist = remember(queueVersion, track) { vm.currentPlaylist() }
-    val index = playlist.indexOfFirst { it.path == track?.path }
+    val index = vm.currentPlaylistIndex()
     var speedMenu by remember { mutableStateOf(false) }
     var ratioMenu by remember { mutableStateOf(false) }
     var showList by remember { mutableStateOf(false) }
@@ -787,11 +787,12 @@ internal fun VideoPlayerScreen(vm: MainViewModel, onExit: () -> Unit) {
                     }
                     Box(Modifier.weight(1f)) {
                         PlaylistPanel(
+                            coverage = vm.coverage.collectAsStateWithLifecycle().value,
                             playlist = playlist,
-                            currentPath = track?.path.orEmpty(),
+                            currentPath = playlist.getOrNull(vm.currentPlaylistIndex())?.queueId.orEmpty(),
                             autoScroll = true,
-                            onPick = { vm.playFromPlaylist(it) },
-                            onRemove = { vm.queueRemove(it) },
+                            onPick = { playlist.getOrNull(it)?.let { t -> vm.playFromPlaylist(t.queueId) } },
+                            onRemove = { playlist.getOrNull(it)?.let { t -> vm.queueRemove(t.queueId) } },
                             onMoveTo = { path, to -> vm.queueMoveTo(path, to) },
                         )
                     }

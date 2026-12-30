@@ -64,6 +64,7 @@ fun ScriptReportDialog(
 ) {
     val scan by vm.scan.collectAsStateWithLifecycle()
     val ignored by vm.ignoredScriptTracks.collectAsStateWithLifecycle()
+    val coverage by vm.coverage.collectAsStateWithLifecycle()
     val latestScan by rememberUpdatedState(scan)
     val latestTracksOf by rememberUpdatedState(tracksOf)
 
@@ -71,7 +72,7 @@ fun ScriptReportDialog(
         initialValue = null,
         key1 = projects,
         key2 = scan?.orphanScripts,
-        key3 = ignored,
+        key3 = ignored to coverage,
     ) {
         val current = latestScan
         // tracksOf 在主线程先取好（只是列表查表），磁盘统计与打分放到 IO
@@ -80,7 +81,7 @@ fun ScriptReportDialog(
         value = withContext(Dispatchers.IO) {
             ScriptReportPlanner.plan(
                 projects = projects,
-                tracksOf = { tracksByPath[it].orEmpty() },
+                tracksOf = { key -> tracksByPath[key].orEmpty().filter { coverage[it.path]?.missing == true } },
                 ignored = ignored,
                 orphans = current?.orphanScripts.orEmpty(),
                 rootPath = current?.rootPath.orEmpty(),

@@ -1141,7 +1141,14 @@ internal fun ProjectList(
     val workMetaMap by vm.workMeta.collectAsStateWithLifecycle()
     // 最近播放 / 最常播放排序需要历史记录
     val history by vm.history.collectAsStateWithLifecycle()
-    val all = scan?.projects ?: emptyList()
+    val coverage by vm.coverage.collectAsStateWithLifecycle()
+    val ignoredPaths by vm.ignoredScriptTracks.collectAsStateWithLifecycle()
+    val all = remember(scan, coverage) {
+        scan?.projects.orEmpty().map { project ->
+            val available = vm.tracksOfProject(project.path).count { coverage[it.path]?.available ?: it.hasScript }
+            project.copy(scriptCount = available)
+        }
+    }
     // 筛选状态委托给页级持有者（见 LibraryFilterState 注释）：本函数内继续用普通变量读写，
     // 进详情再返回时条件不变，列表也不必重扫一遍筛选项。
     var query by filters.query
@@ -1727,6 +1734,7 @@ internal fun ProjectList(
         exit = asmrExit(),
     ) {
         BatchBar(
+            hiddenCount = selected.size - projects.count { it.path in selected },
             selectedCount = selected.size,
             onExit = {
                 batch = false
@@ -1761,14 +1769,16 @@ internal fun ProjectList(
     // 默认「仅移出曲库」（可撤销/可恢复）—— 批量删文件不可恢复，不能让误点一路走到底。
     if (batchDeleteConfirm) {
         val targetProjects = all.filter { selected.contains(it.path) }
-        val targetPaths = selected.toSet()
+        val targetPaths = targetProjects.map { it.path }.toSet()
+        val hiddenCount = targetPaths.size - projects.count { it.path in targetPaths }
         val trackTotal = targetProjects.sumOf { it.trackCount }
         AppDialog(
             onDismissRequest = { batchDeleteConfirm = false },
             title = "删除选中的 " + targetProjects.size + " 部作品？",
         ) {
             Text(
-                "将影响 " + targetProjects.size + " 部作品、共 " + trackTotal + " 首曲目。",
+                "将影响 ${targetPaths.size} 部作品、共 $trackTotal 首曲目（含筛选隐藏 $hiddenCount 部）。\n" +
+                    targetProjects.joinToString("\n") { it.path.substringAfterLast('/') },
                 style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.height(Spacing.sm))
@@ -1819,6 +1829,8 @@ internal fun ProjectList(
                             selected = emptySet()
                             vm.deleteProjects(targetPaths, batchDeleteFiles) { _, failures ->
                                 if (failures.isNotEmpty()) {
+                                    selected = failures.map { it.path }.toSet()
+                                    batch = true
                                     batchFailures = failures.map { it.name + "：" + it.reason }
                                 }
                             }
@@ -1837,7 +1849,7 @@ internal fun ProjectList(
             scrollable = false,
         ) {
             Text(
-                "以下 " + batchFailures.size + " 部没有处理成功（其余已处理）：",
+                "以下 " + batchFailures.size + " 部没有处理成功，已保留选择，可再次操作：",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2000,7 +2012,9 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
                     }
                 }
                 // 台本匹配报告：一眼找到所有没台本的作品并修复（含部分匹配）
-                val unmatchedProjects = all.count { p -> vm.tracksOfProject(p.path).any { !it.hasScript } }
+                val unmatchedProjects = remember(all, coverage, ignoredPaths) {
+                    all.count { p -> vm.tracksOfProject(p.path).any { coverage[it.path]?.missing == true && it.path !in ignoredPaths } }
+                }
                 if (unmatchedProjects > 0) {
                     Spacer(Modifier.height(Spacing.sm))
                     SheetAction(
@@ -2968,6 +2982,22 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            val code = w.sourceId.trim().uppercase()
+                            val local = localProjectByCode[code]
+                            val favorite = code in asmrFavoriteCodes || w.key in cloudFav.asmrLikedKeys
+                            val labels = listOfNotNull(if (local != null) "本地已有" else null,
+                                if (view != null) "云端可播" else null, if (favorite) "已收藏" else null,
+                                if (thisTask?.status == com.kiite.player.core.DownloadTaskStatus.QUEUED) "待下载" else null)
+                            if (labels.isNotEmpty()) Text(labels.joinToString(" · "), style = MaterialTheme.typography.labelSmall)
+                            if (local != null) {
+                                var expanded by rememberSaveable(w.key) { mutableStateOf(false) }
+                                TextAction(text = if (expanded) "收起来源" else "展开来源", onClick = { expanded = !expanded })
+                                if (expanded) {
+                                    TextAction(text = "打开本地", onClick = { onOpen(local) })
+                                    view?.let { v -> TextAction(text = "asmr.one", onClick = { onAsmrDetail(v) }) }
+                                    if (code in dlsiteOwnedCodes) TextAction(text = "DLsite 已购", onClick = { onDlsiteDetail(code) })
+                                }
+                            }
                             thisTask?.let { task ->
                                 val status = task.status
                                 if (status == com.kiite.player.core.DownloadTaskStatus.RUNNING ||
@@ -3013,10 +3043,9 @@ TextButton(onClick = { smartManageSheet = false }) { Text("关闭") }
                                 Icon(Icons.Default.Language, "打开作品页")
                             }
                             when {
-                                thisTask?.status == com.kiite.player.core.DownloadTaskStatus.RUNNING -> TextAction(
-                                    text = "取消",
-                                    color = MaterialTheme.colorScheme.error,
-                                    onClick = { vm.cancelDownloadTask(thisTask.id) },
+                                thisTask?.active == true -> TextAction(
+                                    text = "查看下载",
+                                    onClick = { vm.openDownloads(thisTask.id) },
                                 )
                                 else -> {
                                     val submit = com.kiite.player.core.DownloadTaskUi.submitButton(thisTask, "下载")
@@ -3354,6 +3383,7 @@ internal fun CloudSearchCover(
 
 @Composable
 internal fun BatchBar(
+    hiddenCount: Int = 0,
     selectedCount: Int,
     onExit: () -> Unit,
     onClear: () -> Unit,
@@ -3382,7 +3412,7 @@ internal fun BatchBar(
             }
             Spacer(Modifier.weight(1f))
             Text(
-                "已选 " + selectedCount + " 个",
+                "已选 $selectedCount" + if (hiddenCount > 0) " · 隐藏 $hiddenCount" else "",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

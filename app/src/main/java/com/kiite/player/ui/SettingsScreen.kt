@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import com.kiite.player.core.DownloadTaskKind
 import com.kiite.player.core.SettingsAnchors
 import com.kiite.player.core.SettingsSearchEntry
 import com.kiite.player.core.SettingsSearchGroup
@@ -328,7 +330,7 @@ fun SettingsScreen(
     }
     LaunchedEffect(requestDownloads) {
         if (requestDownloads) {
-            lastGroup = SettingsGroup.DATA
+            lastGroup = null
             route = SettingsRoute.Page(SettingsPage.DOWNLOADS)
             onDownloadsHandled()
         }
@@ -407,7 +409,7 @@ fun SettingsScreen(
                         onOpenDownloads = {
                             lastGroup = null
                             searchFocusAnchor = null
-                            route = SettingsRoute.Page(SettingsPage.DOWNLOADS)
+                            vm.openDownloads()
                         },
                         onOpenGroup = { group ->
                             lastGroup = null
@@ -657,9 +659,13 @@ internal fun ToolsSettingsGroup(vm: MainViewModel) {
     var showScriptReport by remember { mutableStateOf(false) }
     var scriptPickerTrack by remember { mutableStateOf<com.kiite.player.core.TrackEntry?>(null) }
     var showAudit by remember { mutableStateOf(false) }
-    val unmatchedProjects = scan?.projects?.count { p ->
-        vm.tracksOfProject(p.path).any { !it.hasScript }
-    } ?: 0
+    val coverage by vm.coverage.collectAsStateWithLifecycle()
+    val ignored by vm.ignoredScriptTracks.collectAsStateWithLifecycle()
+    val unmatchedProjects = remember(scan, coverage, ignored) {
+        scan?.projects?.count { p ->
+            vm.tracksOfProject(p.path).any { coverage[it.path]?.missing == true && it.path !in ignored }
+        } ?: 0
+    }
     MiuixSettingsGroup(modifier = Modifier) {
         MiuixSettingsRow(
             icon = Icons.Default.Description,
@@ -728,16 +734,8 @@ internal fun DataSettingsGroup(
 ) {
     val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
     val history by vm.history.collectAsStateWithLifecycle()
-    // 下载管理那一行的摘要：统一读任务看板（有任务在跑就显示进度，否则显示落盘目录）
-    val downloadTasks by vm.downloadTasks.collectAsStateWithLifecycle()
     var showBookmarks by remember { mutableStateOf(false) }
     MiuixSettingsGroup(modifier = Modifier) {
-        MiuixSettingsRow(
-            icon = Icons.Default.Download,
-            title = SettingsPage.DOWNLOADS.label,
-            summary = downloadsSummary(downloadTasks, settings),
-        ) { onOpenPage(SettingsPage.DOWNLOADS) }
-        MiuixDivider()
         MiuixSettingsRow(
             icon = Icons.Default.Save,
             title = SettingsPage.BACKUP.label,
@@ -981,7 +979,7 @@ internal fun SettingsSubPage(
         title = page.label,
         onBack = onBack,
         scrollState = pageScroll,
-        backDescription = "返回设置",
+        backDescription = "返回上一页",
         extraBottom = if (isDownloads) SettingsDim.downloadBarClearance else SettingsDim.none,
     ) {
         when (page) {
@@ -1218,12 +1216,31 @@ internal fun DownloadsPage(vm: MainViewModel, settings: AppSettings) {
     var dirDialog by remember { mutableStateOf(false) }
     // 统一读任务看板：顶部状态、任务列表、暂停提示都从同一份任务列表派生
     val tasks by vm.downloadTasks.collectAsStateWithLifecycle()
+    val focusId by vm.downloadFocus.collectAsStateWithLifecycle()
+    var kindFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var statusFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val filteredTasks = tasks.filter { task ->
+        (kindFilter == null || task.kind.label == kindFilter) && (statusFilter == null || task.status.name == statusFilter)
+    }
+    LaunchedEffect(focusId) { if (!focusId.isNullOrBlank()) { kindFilter = null; statusFilter = null } }
     val runningTask = tasks.firstOrNull { it.status == com.kiite.player.core.DownloadTaskStatus.RUNNING }
     val queuedCount = tasks.count { it.status == com.kiite.player.core.DownloadTaskStatus.QUEUED }
     val pausedCount = tasks.count { it.status == com.kiite.player.core.DownloadTaskStatus.PAUSED }
     val running = runningTask != null
 
     // 进页先给一句状态：有任务在跑就不该让用户从卡片里猜
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        FilterChip(selected = kindFilter == null, onClick = { kindFilter = null }, label = { Text("全部") })
+        DownloadTaskKind.entries.forEach { kind ->
+            FilterChip(selected = kindFilter == kind.label, onClick = { kindFilter = kind.label }, label = { Text(kind.label) })
+        }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        FilterChip(selected = statusFilter == null, onClick = { statusFilter = null }, label = { Text("全部状态") })
+        com.kiite.player.core.DownloadTaskStatus.entries.forEach { state ->
+            FilterChip(selected = statusFilter == state.name, onClick = { statusFilter = state.name }, label = { Text(com.kiite.player.core.DownloadTaskUi.statusLabel(state.name)) })
+        }
+    }
     val statusText = when {
         runningTask != null -> com.kiite.player.core.DownloadTaskUi.headline(runningTask) + " · " + runningTask.title
         queuedCount > 0 -> "排队中 " + queuedCount + " 个任务"
@@ -1282,12 +1299,32 @@ internal fun DownloadsPage(vm: MainViewModel, settings: AppSettings) {
         if (tasks.isEmpty()) {
             EmptyState(
                 title = "现在没有下载任务",
-                description = "在 DLsite 作品页点「下载」，或在 asmr.one 选好作品点下载，任务都会出现在这里；一次只跑一个，其余自动排队。",
+                description = "作品、AI 模型与更新包依次下载。在线字幕、作品封面和换机接收独立运行，也会显示在这里。",
                 icon = Icons.Default.Download,
                 modifier = Modifier.fillMaxWidth(),
             )
         } else {
-            tasks.forEachIndexed { index, task ->
+            if (filteredTasks.isEmpty()) FieldHint("当前筛选下没有任务")
+            val grouped = filteredTasks.sortedWith(compareByDescending<com.kiite.player.core.DownloadTask> { it.id == focusId }
+                .thenBy { if (it.running) -1 else it.status.ordinal })
+            grouped.forEachIndexed { index, task ->
+                if (task.id == focusId) {
+                    val requester = remember(task.id) { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+                    LaunchedEffect(task.id) { androidx.compose.runtime.withFrameNanos { }; requester.bringIntoView() }
+                    Text("当前任务 · ${task.title}", Modifier.bringIntoViewRequester(requester), color = MaterialTheme.colorScheme.primary)
+                } else if (index == 0 || grouped[index - 1].status != task.status || grouped[index - 1].id == focusId) {
+                    FieldLabel(com.kiite.player.core.DownloadTaskUi.statusLabel(task.status.name))
+                }
+                val modelId = (task.spec as? com.kiite.player.core.DownloadJobSpec.Model)?.id
+                if (modelId != null) vm.aiModels.firstOrNull { it.modelId == modelId }?.let { model ->
+                    var expanded by remember(task.id) { mutableStateOf(false) }
+                    TextAction(text = if (expanded) "收起文件" else "查看 ${model.files.size} 个模型文件", onClick = { expanded = !expanded })
+                    if (expanded) model.files.forEach { file ->
+                        FieldHint("${file.path} · ${com.kiite.player.core.SizeFormat.text(file.sizeBytes)} · " +
+                            if (vm.aiFileReady(modelId, file.path)) "已就绪" else if (task.running && task.fileName.endsWith(file.path)) "处理中" else "待下载")
+                    }
+                }
+                if ((task.kind.sessionOnly || (task.spec as? com.kiite.player.core.DownloadJobSpec.DlsiteDirect)?.url == "") && task.retryable) FieldHint("请从原页面重新发起此会话")
                 if (index > 0) Spacer(Modifier.height(Spacing.sm))
                 DownloadTaskRow(
                     task = task,
@@ -1300,7 +1337,7 @@ internal fun DownloadsPage(vm: MainViewModel, settings: AppSettings) {
             }
         }
         if (pausedCount > 0) {
-            FieldHint("已暂停的任务保留已下载的部分：点「继续」从断点接着下。")
+            FieldHint("点「继续」尝试续传；来源不支持时将从头下载。")
         }
     }
 
@@ -1454,10 +1491,7 @@ internal fun DownloadTaskRow(
     val scheme = MaterialTheme.colorScheme
     val status = task.status
     val statusLabel = com.kiite.player.core.DownloadTaskUi.statusLabel(task)
-    val kindLabel = when (task.kind) {
-        com.kiite.player.core.DownloadTaskKind.DLSITE -> "DLsite 下载"
-        com.kiite.player.core.DownloadTaskKind.ASMRONE -> "asmr.one 下载"
-    }
+    val kindLabel = task.kind.label
     val statusTint = when (status) {
         com.kiite.player.core.DownloadTaskStatus.RUNNING,
         com.kiite.player.core.DownloadTaskStatus.QUEUED,
@@ -1543,7 +1577,9 @@ internal fun DownloadTaskRow(
             }
         }
         // 进度条：细线 + 进度端点圆点（排队 / 下载 / 暂停 / 完成都显示）
-        if (task.active || status == com.kiite.player.core.DownloadTaskStatus.COMPLETED) {
+        if (task.running && !task.hasTotal) {
+            androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        } else if (task.active || status == com.kiite.player.core.DownloadTaskStatus.COMPLETED) {
             Spacer(Modifier.height(Spacing.sm))
             val fraction = task.progress.coerceIn(0f, 1f)
             Box(Modifier.fillMaxWidth().height(Spacing.xs), contentAlignment = Alignment.CenterStart) {
@@ -1596,7 +1632,7 @@ internal fun DownloadTaskRow(
                 com.kiite.player.core.DownloadTaskStatus.RUNNING,
                 com.kiite.player.core.DownloadTaskStatus.QUEUED,
                 -> {
-                    DownloadTaskAction(Icons.Default.Pause, "暂停下载", onPause)
+                    if (!task.kind.sessionOnly) DownloadTaskAction(Icons.Default.Pause, "暂停下载", onPause)
                     DownloadTaskAction(Icons.Default.Close, "取消下载", onCancel)
                 }
                 com.kiite.player.core.DownloadTaskStatus.PAUSED -> {
@@ -1607,7 +1643,7 @@ internal fun DownloadTaskRow(
                 com.kiite.player.core.DownloadTaskStatus.FAILED,
                 com.kiite.player.core.DownloadTaskStatus.CANCELLED,
                 -> {
-                    if (task.retryable) DownloadTaskAction(Icons.Default.Refresh, "重试下载", onResume)
+                    if (task.retryable && !task.kind.sessionOnly && (task.spec as? com.kiite.player.core.DownloadJobSpec.DlsiteDirect)?.url != "") DownloadTaskAction(Icons.Default.Refresh, "重试下载", onResume)
                     DownloadTaskAction(Icons.Default.DeleteOutline, "移除任务", onRemove)
                 }
                 com.kiite.player.core.DownloadTaskStatus.COMPLETED -> {

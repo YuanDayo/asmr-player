@@ -138,6 +138,10 @@ fun HomeScreen(
     val history by vm.history.collectAsStateWithLifecycle()
     val purchases by vm.purchases.collectAsStateWithLifecycle()
     val ignoredScripts by vm.ignoredScriptTracks.collectAsStateWithLifecycle()
+    val coverage by vm.coverage.collectAsStateWithLifecycle()
+    val downloads by vm.downloadTasks.collectAsStateWithLifecycle()
+    val aiQueue by vm.aiQueue.collectAsStateWithLifecycle()
+    val aiStatus by vm.aiTask.collectAsStateWithLifecycle()
     val scriptUi by vm.script.collectAsStateWithLifecycle()
     val currentTrack by vm.currentTrack.collectAsStateWithLifecycle()
     val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
@@ -357,8 +361,8 @@ fun HomeScreen(
             }
 
             // 扫描 / 匹配状态条：替代原来一闪而过的「扫描完成」Toast，未匹配数是可点的
-            val matchedCount = scan?.tracks?.count { it.hasScript } ?: 0
-            val unmatchedCount = scan?.tracks?.count { !it.hasScript && it.path !in ignoredScripts } ?: 0
+            val matchedCount = coverage.values.count { it.available }
+            val unmatchedCount = coverage.count { (key, state) -> state.missing && key !in ignoredScripts }
             if (unmatchedCount > 0 && displayMode != com.kiite.player.core.DisplayMode.ONLINE) {
                 item(key = "scan-status") {
                     TapCard(onClick = { scriptWizardOpen = true }) {
@@ -412,6 +416,16 @@ fun HomeScreen(
                 )
             }
 
+            val running = downloads.filter { it.active }
+            if (running.isNotEmpty()) item(key = "active-downloads") {
+                com.kiite.player.ui.components.TextAction(text = "下载管理 · ${running.size} 项 · ${running.first().title}",
+                    onClick = { vm.openDownloads(running.first().id) })
+            }
+            val activeAi = aiQueue.count { it.isActive }
+            if (activeAi > 0) item(key = "active-ai") {
+                com.kiite.player.ui.components.TextAction(text = "AI 任务 · $activeAi 项 · ${aiStatus.stageLabel}",
+                    onClick = vm::requestOpenAiSettings)
+            }
             // 书签区：首页除了「继续收听」也能直接回到标过的句子 / 时间点
             if (displayMode != com.kiite.player.core.DisplayMode.ONLINE) item(key = "bookmarks") {
                 HomeBookmarkSection(

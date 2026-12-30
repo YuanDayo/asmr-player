@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kiite.player.ui.AppRoot
@@ -18,11 +19,26 @@ import com.kiite.player.ui.theme.SkinStyle
 import com.kiite.player.ui.theme.ThemeMode
 
 class MainActivity : ComponentActivity() {
+    private var notification by androidx.compose.runtime.mutableStateOf<android.content.Intent?>(null)
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        notification = intent
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) notification = intent
         enableEdgeToEdge()
         setContent {
             val vm: MainViewModel = viewModel()
+            notification?.let { request ->
+                androidx.compose.runtime.LaunchedEffect(request) {
+                    request.getStringExtra("downloadId")?.let(vm::openDownloads)
+                    if (request.getBooleanExtra("aiQueue", false)) vm.requestOpenAiSettings()
+                    notification = null
+                }
+            }
             val settings by vm.settings.collectAsStateWithLifecycle()
             // 有在播作品（含暂停）时用封面主色当主题色；没播或关掉开关时为 null
             val coverAccent by vm.coverAccent.collectAsStateWithLifecycle()

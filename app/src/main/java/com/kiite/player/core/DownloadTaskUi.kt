@@ -20,7 +20,8 @@ object DownloadTaskUi {
     }
 
     fun findAsmrTask(tasks: List<DownloadTask>, workId: Long): DownloadTask? =
-        tasks.firstOrNull { it.kind == DownloadTaskKind.ASMRONE && it.dedupeKey == "asmrone:" + workId }
+        tasks.filter { it.kind == DownloadTaskKind.ASMRONE && (it.dedupeKey == "asmrone:$workId" || it.dedupeKey.startsWith("asmrone:$workId:")) }
+            .let { matches -> matches.firstOrNull { it.active } ?: matches.firstOrNull() }
 
     /** 当前正在运行的那条任务（通知栏暂停/取消时按类型定位看板任务）。 */
     fun findRunning(tasks: List<DownloadTask>, kind: DownloadTaskKind): DownloadTask? =
@@ -41,9 +42,19 @@ object DownloadTaskUi {
             null
         }
 
+    fun statusLabel(statusName: String): String = when (statusName) {
+        "QUEUED" -> "排队中"
+        "RUNNING" -> "下载中"
+        "PAUSED" -> "已暂停"
+        "COMPLETED" -> "已完成"
+        "FAILED" -> "失败"
+        "CANCELLED" -> "已取消"
+        else -> statusName
+    }
+
     fun statusLabel(task: DownloadTask): String = when (task.status) {
         DownloadTaskStatus.QUEUED -> "排队中"
-        DownloadTaskStatus.RUNNING -> "下载中"
+        DownloadTaskStatus.RUNNING -> if (task.fileName.startsWith("校验")) "校验中" else "下载中"
         DownloadTaskStatus.PAUSED -> if (task.interrupted) "已中断（可继续）" else "已暂停"
         DownloadTaskStatus.COMPLETED -> if (task.imported) "已完成 · 已导入" else "已完成"
         DownloadTaskStatus.FAILED -> "失败 · " + (task.errorKind?.label ?: "未知错误")
@@ -54,7 +65,7 @@ object DownloadTaskUi {
     fun headline(task: DownloadTask): String = when (task.status) {
         DownloadTaskStatus.QUEUED -> QUEUED_HINT
         DownloadTaskStatus.RUNNING ->
-            if (task.totalBytes > 0L) "下载中 " + percent(task) + "%" else "下载中"
+            if (task.totalBytes > 0L) statusLabel(task) + " " + percent(task) + "%" else statusLabel(task)
         DownloadTaskStatus.PAUSED ->
             if (task.interrupted) "已中断，可继续下载" else "已暂停，已保留下载的部分"
         DownloadTaskStatus.COMPLETED ->

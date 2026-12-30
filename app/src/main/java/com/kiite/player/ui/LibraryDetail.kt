@@ -440,101 +440,10 @@ internal fun ProjectDetail(
         val titleMatches by vm.titleMatches.collectAsStateWithLifecycle()
         val coverOverrides by vm.coverOverrides.collectAsStateWithLifecycle()
         val wm = remember(project, workMetaMap) { vm.workMetaOf(project) }
-        val allTracks = remember(project) { vm.tracksOfProject(project.path) }
+        val currentScan by vm.scan.collectAsStateWithLifecycle()
+        val allTracks = remember(project, currentScan) { vm.tracksOfProject(project.path) }
         val eps = remember(project, workMetaMap, allTracks) { vm.visibleEpisodes(project, allTracks) }
-        // 曲目行台本概要：AI 字幕稿也纳入展示；AI 稿写入/编辑/删除后同步刷新对应曲目
-        val aiDoc by vm.aiActiveDoc.collectAsStateWithLifecycle()
-        val aiTask by vm.aiTask.collectAsStateWithLifecycle()
-        val aiQueue by vm.aiQueue.collectAsStateWithLifecycle()
-        val aiDownloadStates by vm.aiDownloadStates.collectAsStateWithLifecycle()
-        val aiSettings by vm.settings.collectAsStateWithLifecycle()
-        val aiRevision by vm.aiRevision.collectAsStateWithLifecycle()
-        val aiDocs = remember(allTracks) {
-            mutableStateMapOf<String, com.kiite.player.data.ai.AiSubtitleDoc>()
-        }
-        var aiDocsLoaded by remember(allTracks) { mutableStateOf(false) }
-        val aiSummaries = allTracks.count { track ->
-            track.hasScript || aiDocs[track.path] != null
-        }
-        val aiTranslated = allTracks.count { track -> aiDocs[track.path]?.hasTranslation == true }
-        var aiTargetTrack by remember(project.path) { mutableStateOf<TrackEntry?>(null) }
-        var aiTrackPickerOpen by remember(project.path) { mutableStateOf(false) }
-        var aiDependencyTrack by remember(project.path) { mutableStateOf<TrackEntry?>(null) }
-        var aiDependencyModels by remember(project.path) { mutableStateOf(emptyList<com.kiite.player.data.ai.AiModelEntry>()) }
-        var aiDependencyNeedsTranslation by remember(project.path) { mutableStateOf(false) }
-        var aiPendingTrack by remember(project.path) { mutableStateOf<TrackEntry?>(null) }
-        var aiPendingNeedsTranslation by remember(project.path) { mutableStateOf(false) }
-        var aiPendingModels by remember(project.path) { mutableStateOf(emptyList<com.kiite.player.data.ai.AiModelEntry>()) }
-        var aiViewerTrack by remember(project.path) { mutableStateOf<TrackEntry?>(null) }
-        val scriptSummaries = remember(allTracks) { mutableStateMapOf<String, String>() }
-        fun startAiForTrack(track: TrackEntry, needsTranslation: Boolean) {
-            detailScope.launch {
-                if (needsTranslation) {
-                    val source = vm.parseScriptForTrack(track)
-                    if (source != null) vm.aiTranslateScript(track, source.first, source.second)
-                    else vm.aiTranslateDocument(track)
-                } else {
-                    vm.aiGenerateForTrack(track)
-                }
-            }
-        }
-        fun runAiForTrack(track: TrackEntry) {
-            aiTargetTrack = track
-            val existing = vm.aiDocumentFor(track.path)
-            if (existing?.hasTranslation == true) {
-                aiViewerTrack = track
-                return
-            }
-            val needsTranslation = track.hasScript || existing != null
-            val missing = if (needsTranslation) vm.aiModelsForTranslation() else vm.aiModelsForGenerate()
-            if (missing.isNotEmpty() || (needsTranslation && !vm.aiTranslationConfigured())) {
-                aiDependencyTrack = track
-                aiDependencyModels = missing
-                aiDependencyNeedsTranslation = needsTranslation
-            } else {
-                startAiForTrack(track, needsTranslation)
-            }
-        }
-        LaunchedEffect(aiPendingTrack, aiDownloadStates) {
-            val track = aiPendingTrack ?: return@LaunchedEffect
-            if (aiPendingModels.all { vm.aiModelReady(it.modelId) } &&
-                aiQueue.none { it.isActive && it.trackKey == track.path }
-            ) {
-                val needsTranslation = aiPendingNeedsTranslation
-                aiPendingTrack = null
-                aiPendingNeedsTranslation = false
-                aiPendingModels = emptyList()
-                startAiForTrack(track, needsTranslation)
-            }
-        }
-        LaunchedEffect(allTracks, aiRevision, aiDoc?.docId) {
-            aiDocsLoaded = false
-            val loaded = withContext(Dispatchers.IO) {
-                allTracks.associate { it.path to vm.aiDocumentFor(it.path) }
-            }
-            aiDocs.clear()
-            aiDocs.putAll(loaded.filterValues { it != null }.mapValues { it.value!! })
-            aiDocsLoaded = true
-        }
-        LaunchedEffect(allTracks) {
-            val loaded = withContext(Dispatchers.IO) {
-                allTracks.associate { it.path to vm.scriptSummaryOf(it) }
-            }
-            scriptSummaries.putAll(loaded)
-        }
-        LaunchedEffect(aiDoc) {
-            val doc = aiDoc
-            if (doc != null) {
-                allTracks.firstOrNull { it.path == doc.trackKey }?.let { t ->
-                    scriptSummaries[t.path] = vm.scriptSummaryOf(t, doc)
-                }
-            } else {
-                val refreshed = withContext(Dispatchers.IO) {
-                    allTracks.associate { it.path to vm.scriptSummaryOf(it) }
-                }
-                scriptSummaries.putAll(refreshed)
-            }
-        }
+        val ai = workActions(vm, project.name, eps)
         val chapters = vm.chaptersOf(project)
         val myTags = remember(project, manualTags) { vm.tagsOf(project) }
         val rating = remember(project, manualRatings, dlsiteMeta) { vm.ratingOf(project) }
@@ -1033,6 +942,7 @@ TextButton(onClick = { vm.dismissDlsiteTitleMatches() }) { Text("关闭") }
             }
         }
         } // end item "hero"
+        item(key = "ai-script-actions") { ai.header() }
         item(key = "info") {
         // 操作区：识别 / 分级切换 / 更多。
         //
@@ -1228,63 +1138,6 @@ TextButton(onClick = { vm.dismissDlsiteTitleMatches() }) { Text("关闭") }
             }
         }
         } // end item "info"
-        item(key = "ai-script-actions") {
-            val pendingTrack = aiTargetTrack
-            val task = pendingTrack?.let { track ->
-                aiQueue.firstOrNull { it.isActive && it.trackKey == track.path }
-            }
-            val doc = pendingTrack?.let { aiDocs[it.path] }
-            val mainLabel = when {
-                !aiDocsLoaded -> "正在读取台本状态…"
-                pendingTrack == null && eps.size > 1 -> "选择音轨处理"
-                pendingTrack == null && eps.isEmpty() -> "没有可处理音轨"
-                task != null -> when (task.state) {
-                    "queued" -> "排队中 · ${task.title}"
-                    else -> "处理中 · ${task.title}"
-                }
-                doc?.hasTranslation == true -> "查看译文"
-                pendingTrack?.hasScript == true || doc != null -> "一键翻译"
-                else -> "一键识别台本"
-            }
-            Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
-                MiuixText(
-                    "台本与 AI",
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Spacer(Modifier.height(Spacing.xs))
-                MiuixText(
-                    "已有台本 $aiSummaries/${eps.size} 轨 · 已译 $aiTranslated/${eps.size} 轨",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(Spacing.sm))
-                PrimaryAction(
-                    text = mainLabel,
-                    icon = Icons.Default.Language,
-                    enabled = aiDocsLoaded && eps.isNotEmpty() && task == null,
-                    onClick = {
-                        val selected = pendingTrack ?: if (eps.size == 1) eps.first() else null
-                        if (selected == null) aiTrackPickerOpen = true
-                        else if (doc?.hasTranslation == true) aiViewerTrack = selected
-                        else runAiForTrack(selected)
-                    },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = TouchTarget.min),
-                )
-                pendingTrack?.let { selected ->
-                    if (task != null) {
-                        Spacer(Modifier.height(Spacing.xs))
-                        MiuixText(
-                            "${task.title} · ${task.message ?: task.state}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        Spacer(Modifier.height(Spacing.xs))
-                        TextAction(text = "更换音轨 · ${vm.episodeTitle(project, selected)}", onClick = { aiTargetTrack = null })
-                    }
-                }
-            }
-        }
         item(key = "arch") {
         val unsupported = vm.archivesOfProject(project.path).filter { !it.extractable }
         if (unsupported.isNotEmpty()) {
@@ -1297,117 +1150,6 @@ TextButton(onClick = { vm.dismissDlsiteTitleMatches() }) { Text("关闭") }
             )
         }
         } // end item "arch"
-        if (aiTrackPickerOpen) {
-            item(key = "ai-track-picker") {
-                AppBottomSheet(onDismissRequest = { aiTrackPickerOpen = false }, title = "选择音轨处理") {
-                    eps.forEach { track ->
-                        val doc = aiDocs[track.path]
-                        val queued = aiQueue.firstOrNull { it.isActive && it.trackKey == track.path }
-                        val label = when {
-                            queued != null -> if (queued.state == "queued") "排队中" else "处理中"
-                            doc?.hasTranslation == true -> "查看译文"
-                            track.hasScript || doc != null -> "一键翻译"
-                            else -> "一键识别台本"
-                        }
-                        SheetAction(
-                            "${vm.episodeTitle(project, track)} · $label",
-                            if (doc?.hasTranslation == true) Icons.Default.Description else Icons.Default.Language,
-                        ) {
-                            aiTrackPickerOpen = false
-                            aiTargetTrack = track
-                            if (doc?.hasTranslation == true) aiViewerTrack = track
-                            else if (queued == null) runAiForTrack(track)
-                        }
-                    }
-                }
-            }
-        }
-        if (aiDependencyTrack != null) {
-            item(key = "ai-dependency") {
-                val track = aiDependencyTrack!!
-                AppBottomSheet(onDismissRequest = {
-                    aiDependencyTrack = null
-                    aiDependencyModels = emptyList()
-                    aiDependencyNeedsTranslation = false
-                }, title = "需要 AI 模型") {
-                    MiuixText(
-                        if (aiDependencyModels.isEmpty()) {
-                            "${vm.episodeTitle(project, track)} 的云端翻译配置不完整，请前往 AI 配置填写 Base URL、模型与 API Key。"
-                        } else {
-                            "${vm.episodeTitle(project, track)} 需要以下模型。确认后开始下载；下载完成后再次点击该音轨的 AI 按钮即可继续。"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    aiDependencyModels.forEach { model ->
-                        MiuixText(
-                            "${model.displayName} · ${com.kiite.player.core.SizeFormat.text(model.sizeBytes)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = Spacing.xs),
-                        )
-                    }
-                    val models = aiDependencyModels
-                    val needsTranslation = aiDependencyNeedsTranslation
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextAction(text = "取消", onClick = {
-                            aiDependencyTrack = null
-                            aiDependencyModels = emptyList()
-                            aiDependencyNeedsTranslation = false
-                        })
-                        if (models.isNotEmpty()) {
-                            TextAction(text = if (needsTranslation) "下载并翻译" else "下载并识别", onClick = {
-                                aiPendingTrack = track
-                                aiPendingNeedsTranslation = needsTranslation
-                                aiPendingModels = models
-                                models.forEach { vm.aiDownloadModel(it.modelId) }
-                                aiDependencyTrack = null
-                                aiDependencyModels = emptyList()
-                                aiDependencyNeedsTranslation = false
-                            })
-                            TextAction(text = "仅下载模型", onClick = {
-                                models.forEach { vm.aiDownloadModel(it.modelId) }
-                                aiDependencyTrack = null
-                                aiDependencyModels = emptyList()
-                                aiDependencyNeedsTranslation = false
-                            })
-                        }
-                        TextAction(text = "前往 AI 配置", onClick = {
-                            aiDependencyTrack = null
-                            aiDependencyModels = emptyList()
-                            aiDependencyNeedsTranslation = false
-                            vm.requestOpenAiSettings()
-                        })
-                    }
-                }
-            }
-        }
-        if (aiViewerTrack != null) {
-            item(key = "ai-translation-viewer") {
-                val track = aiViewerTrack!!
-                val doc = aiDocs[track.path]
-                AppBottomSheet(onDismissRequest = { aiViewerTrack = null }, title = "查看译文 · ${vm.episodeTitle(project, track)}") {
-                    if (doc == null || !doc.hasTranslation) {
-                        Text("暂无可显示的译文", style = MaterialTheme.typography.bodyMedium)
-                    } else {
-                        doc.lines.forEach { line ->
-                            if (line.status == com.kiite.player.data.ai.AiSubtitleLine.STATUS_FAILED) return@forEach
-                            val text = com.kiite.player.data.ai.AiSubtitleRenderer.textOf(
-                                line,
-                                com.kiite.player.data.ai.AiDisplayModes.BILINGUAL,
-                                aiSettings.aiBilingualTranslatedFirst,
-                            )
-                            if (text.isNotBlank()) {
-                                Text(
-                                    text,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
         item(key = "eps-head") {
         Row(
             Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.gap14, bottom = Spacing.xs),
@@ -1478,8 +1220,9 @@ TextButton(onClick = { vm.dismissDlsiteTitleMatches() }) { Text("关闭") }
                     onPickScript = onPickScript,
                     onAddToQueue = { vm.queueAdd(track) },
                     title = vm.episodeTitle(project, track),
-                    subtitle = scriptSummaries[track.path] ?: ProjectTexts.scriptSummary(track),
-                    onAiAction = { runAiForTrack(track) },
+                    subtitle = ai.states[track.path]?.summary ?: "正在查询台本…",
+                    aiLabel = ai.label(track),
+                    onAiAction = { ai.invoke(track) },
                     hiddenBadge = showHiddenEps && track.path in wm.hidden,
                     emphasizeActive = true,
                     modifier = Modifier.animateItem(),
@@ -2087,6 +1830,7 @@ internal fun TrackRow(
     title: String = track.baseName,
     /** 台本概要：详情页传入含 AI 字幕稿的概要，默认只按磁盘台本。 */
     subtitle: String = ProjectTexts.scriptSummary(track),
+    aiLabel: String = "台本与 AI",
     onAiAction: (() -> Unit)? = null,
     /** 这一集被隐藏了（只有详情页打开「显示已隐藏」时才会走到）。 */
     hiddenBadge: Boolean = false,
@@ -2100,7 +1844,7 @@ internal fun TrackRow(
     val strongActive = active && emphasizeActive
     TrackListItem(
         title = title,
-        subtitle = subtitle,
+        subtitle = if (onAiAction != null) "$aiLabel · $subtitle" else subtitle,
         active = active,
         leadingIcon = {
             Box(
@@ -2149,7 +1893,7 @@ internal fun TrackRow(
                 IconButton(onClick = onAiAction, modifier = Modifier.size(TouchTarget.min)) {
                     Icon(
                         Icons.Default.Language,
-                        if (track.hasScript) "一键翻译台本" else "一键识别台本",
+                        aiLabel,
                         tint = MaterialTheme.colorScheme.primary,
                     )
                 }

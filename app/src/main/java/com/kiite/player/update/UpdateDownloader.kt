@@ -95,6 +95,7 @@ class UpdateDownloader internal constructor(
                 _state.value = UpdateDownloadState.Failed(tag, NO_VERIFY_MESSAGE)
                 return
             }
+            _state.value = UpdateDownloadState.Downloading(tag, 0, -1, 0)
             job = scope.launch {
                 // 关键：等上一次被取消的下载彻底收尾（关闭输出流）再读 .part。
                 // 否则暂停后立刻继续，新旧两个 FileOutputStream 会同时写同一个文件，续传结果摘要对不上。
@@ -106,14 +107,15 @@ class UpdateDownloader internal constructor(
 
     /**
      * 暂停进行中的下载：保留 `.part` 供下次续传。
-     * 校验阶段不可取消（已经在读盘算摘要，耗时很短）；其余状态调用无效果。
+     * 校验中暂停时丢弃本次校验结果，继续时重新验证。
      */
     fun cancel() {
         synchronized(lock) {
             val cur = _state.value
-            if (cur !is UpdateDownloadState.Downloading) return
+            val tag = cur.tagOrNull?.takeIf { cur.running } ?: return
+            val progress = cur as? UpdateDownloadState.Downloading
             generation++
-            _state.value = UpdateDownloadState.Paused(cur.tag, cur.bytes, cur.total)
+            _state.value = UpdateDownloadState.Paused(tag, progress?.bytes ?: 0, progress?.total ?: -1)
             // 保留 job 引用到协程真正结束：start() 会 join 它，避免两个写入者交错写同一个 .part
             job?.cancel()
         }

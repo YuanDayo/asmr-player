@@ -73,6 +73,7 @@ class AsmrOneController(
         val skipCount: Int = 0,
         /** 完成后的落盘目录（整部作品的文件夹），任务记录用它标记产物位置。 */
         val savedDir: String? = null,
+        val savedFiles: List<String> = emptyList(),
         /** 作品来源编号（RJ…），下载完成后用于关联曲库作品。 */
         val code: String? = null,
         /** 来源侧（asmr.one）标记的成人分级，下载完成后判定是否被「隐藏 R18」屏蔽。 */
@@ -291,7 +292,15 @@ class AsmrOneController(
                 val treeName: String?
                 val filesToFetch: List<AsmrOneTreeNode>
                 if (files != null) {
-                    filesToFetch = files
+                    filesToFetch = if (files.none { it.source.isNullOrBlank() }) files else {
+                        val leaves = AsmrOneTree.leaves(fetchTree(workId))
+                        files.map { selected ->
+                            leaves.singleOrNull { candidate ->
+                                if (!selected.hash.isNullOrBlank()) candidate.hash == selected.hash
+                                else candidate.relPath == selected.relPath && candidate.displayName == selected.displayName
+                            } ?: error("文件列表已变化，请重新选择")
+                        }
+                    }
                     treeName = rootName
                 } else {
                     _state.value = _state.value?.copy(status = "正在获取文件列表…")
@@ -316,6 +325,7 @@ class AsmrOneController(
                 var ok = 0
                 var skip = 0
                 var bytes = 0L
+                val saved = mutableListOf<String>()
                 val total = filesToFetch.size
 
                 filesToFetch.forEachIndexed { i, file ->
@@ -323,7 +333,7 @@ class AsmrOneController(
                         _state.value = stoppedState(_state.value, ok)
                         return@launch
                     }
-                    val source = file.source ?: return@forEachIndexed
+                    val source = file.source ?: error("文件下载地址缺失，请重新选择")
                     // 落盘路径用 relPath（如 mp3/01.mp3）；source 可能只是 @hash:作品/序号，
                     // 不能当文件名。relPath 缺失时退回文件本身的名字。
                     val relative = (file.relPath ?: file.displayName.ifEmpty { "track" })
@@ -336,6 +346,8 @@ class AsmrOneController(
                         .ifEmpty { file.displayName.ifEmpty { "track" } }
                     var out = java.io.File(baseDir, relative)
                     if (out.isFile && out.length() > 0) {
+                        check(file.size == null || file.size <= 0 || file.size == out.length()) { "本地同名文件大小不符，请先检查：${out.name}" }
+                        saved += out.absolutePath
                         skip++
                         bytes += out.length()
                         _state.value = _state.value?.copy(
@@ -410,12 +422,14 @@ class AsmrOneController(
                         throw lastError ?: java.io.IOException("媒体不存在（404）：" + candidates.first())
                     }
                     val written = part.length()
+                    check(written > 0 && (file.size == null || file.size <= 0 || file.size == written)) { "下载文件损坏：${out.name}" }
                     if (out.exists()) {
                         throw java.io.IOException("目标文件已存在，拒绝覆盖：" + out.name)
                     }
                     if (!part.renameTo(out)) {
                         throw java.io.IOException("保存失败：无法写入 " + out.name)
                     }
+                    saved += out.absolutePath
                     ok++
                     bytes += written
                     _state.value = _state.value?.copy(
@@ -447,6 +461,7 @@ class AsmrOneController(
                         fileTotalBytes = 1,
                         speedBps = 0,
                         savedDir = baseDir.absolutePath,
+                        savedFiles = saved.toList(),
                     ),
                 )
                 _events.tryEmit("asmr.one 下载完成：" + title + "，曲库正在刷新")

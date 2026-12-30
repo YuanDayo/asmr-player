@@ -383,7 +383,10 @@ fun ScriptCalibrationStrip(
                                     Triple("双语 VTT", "bilingual.vtt", com.kiite.player.data.ai.AiDisplayModes.BILINGUAL to true),
                                 )
                                 Column {
-                                    for ((label, suffix, cfg) in options) {
+                                    val formats = if (doc.untimed) options.filter { it.second.endsWith(".srt") }.map {
+                                        Triple(it.first.replace("SRT", "TXT"), it.second.replace(".srt", ".txt"), it.third)
+                                    } else options
+                                    for ((label, suffix, cfg) in formats) {
                                         TextAction(text = label, onClick = {
                                             val vtt = suffix.endsWith(".vtt")
                                             val content = if (vtt) {
@@ -406,11 +409,14 @@ fun ScriptCalibrationStrip(
                     }
                 }
                 editTranslationDoc?.let { open ->
-                    val live = aiDoc?.takeIf { it.docId == open.docId } ?: open
                     AiTranslationEditorDialog(
-                        doc = live,
+                        doc = open,
                         onDismiss = { editTranslationDoc = null },
-                        onEdit = { index, text -> vm.aiEditTranslation(index, text) },
+                        onEdit = { index, text ->
+                            vm.aiEditTranslation(open, index, text).also { saved ->
+                                if (saved) editTranslationDoc = vm.aiActiveDoc.value
+                            }
+                        },
                     )
                 }
                 if (confirmSetHuman) {

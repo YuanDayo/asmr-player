@@ -306,6 +306,7 @@ internal fun EqStrip(playing: Boolean, modifier: Modifier = Modifier) {
 /** 播放列表：当前项目里的全部音频（跨章节、跨格式统合）。 */
 @Composable
 internal fun PlaylistPanel(
+    coverage: Map<String, com.kiite.player.domain.ai.ScriptCoverage>,
     playlist: List<TrackEntry>,
     currentPath: String,
     autoScroll: Boolean,
@@ -322,7 +323,7 @@ internal fun PlaylistPanel(
         EmptyState(title = "播放列表为空", description = "从曲库长按曲目，选「加入播放列表」")
         return
     }
-    val index = playlist.indexOfFirst { it.path == currentPath }
+    val index = playlist.indexOfFirst { it.queueId == currentPath }
     val listState = rememberLazyListState()
     // 正在拖的是哪一行 / 它当前在第几格。重排逐格提交，下标由这里自己记：
     // 不依赖 playlist 重组后的新下标（一次触摸事件可能早于重组到达，用旧值会来回抖）。
@@ -398,21 +399,21 @@ internal fun PlaylistPanel(
         if (autoScroll && index >= 0 && draggingPath == null) listState.animateScrollToItem(index)
     }
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-        itemsIndexed(playlist, key = { _, t -> t.path }) { i, t ->
+        itemsIndexed(playlist, key = { _, t -> t.queueId }) { i, t ->
             val active = i == index
-            val dragging = draggingPath == t.path
+            val dragging = draggingPath == t.queueId
             val ext = t.name.substringAfterLast('.', "").uppercase()
             val shape = asmrShape(Radius.md)
             TrackListItem(
                 title = t.baseName,
-                subtitle = ext + " · " + (if (t.hasScript) "有台本" else "无台本"),
+                subtitle = ext + " · " + (coverage[t.path]?.summary ?: if (t.hasScript) "有台本" else "待查询"),
                 active = active,
                 leadingIcon = if (onMoveTo != null) {
                     {
                         QueueDragHandle(
                             onStart = {
-                                draggingPath = t.path
-                                dragIndex = playlist.indexOfFirst { it.path == t.path }
+                                draggingPath = t.queueId
+                                dragIndex = playlist.indexOfFirst { it.queueId == t.queueId }
                                 dragOffset.floatValue = 0f
                             },
                             onDelta = { delta ->

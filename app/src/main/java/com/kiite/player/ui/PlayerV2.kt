@@ -652,8 +652,8 @@ internal fun ScriptPreviewV2(
             }
             !script.loading -> {
                 Text(
-                    script.error ?: "点右侧按钮选择台本",
-                    modifier = Modifier.padding(vertical = Spacing.sm),
+                    script.error ?: if (allowPick) "点此识别台本，或点右侧选择已有台本" else "暂无台本",
+                    modifier = Modifier.fillMaxWidth().clickable(enabled = allowPick, role = Role.Button, onClick = onOpenScript).padding(vertical = Spacing.sm),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
                     textAlign = TextAlign.Center,

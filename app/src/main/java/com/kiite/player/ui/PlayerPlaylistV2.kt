@@ -115,7 +115,7 @@ internal fun PlayerPlaylistV2(
         history.records.sortedByDescending { it.lastPlayedAtMs }
     }
     val sourceLabel = remember(playlist, currentPath) {
-        playlist.firstOrNull { it.path == currentPath }?.folderName?.takeIf { it.isNotBlank() }
+        playlist.firstOrNull { it.queueId == currentPath }?.folderName?.takeIf { it.isNotBlank() }
             ?: playlist.firstOrNull()?.folderName?.takeIf { it.isNotBlank() }
             ?: "当前播放队列"
     }
@@ -272,7 +272,7 @@ internal fun PlayerPlaylistV2(
                                 PlaylistTextRow(
                                     title = title,
                                     artist = record.projectName,
-                                    active = record.trackPath == currentPath,
+                                    active = record.trackPath == playlist.firstOrNull { it.queueId == currentPath }?.path,
                                     onClick = {
                                         vm.continueFromHistory(record)
                                         onClose()
@@ -495,7 +495,7 @@ private fun QueueListV2(
     onMoveTo: (String, Int) -> Boolean,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val index = playlist.indexOfFirst { it.path == currentPath }
+    val index = playlist.indexOfFirst { it.queueId == currentPath }
     val listState = rememberLazyListState()
     var draggingPath by remember { mutableStateOf<String?>(null) }
     var dragIndex by remember { mutableIntStateOf(-1) }
@@ -561,9 +561,9 @@ private fun QueueListV2(
     }
 
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-        itemsIndexed(playlist, key = { _, t -> t.path }) { i, t ->
+        itemsIndexed(playlist, key = { _, t -> t.queueId }) { i, t ->
             val active = i == index
-            val dragging = draggingPath == t.path
+            val dragging = draggingPath == t.queueId
             val shape = asmrShape(Radius.md)
             PlaylistTextRow(
                 title = t.baseName,
@@ -600,8 +600,8 @@ private fun QueueListV2(
                     }
                     PlaylistDragHandle(
                         onStart = {
-                            draggingPath = t.path
-                            dragIndex = playlist.indexOfFirst { it.path == t.path }
+                            draggingPath = t.queueId
+                            dragIndex = playlist.indexOfFirst { it.queueId == t.queueId }
                             dragOffset.floatValue = 0f
                         },
                         onDelta = { delta ->

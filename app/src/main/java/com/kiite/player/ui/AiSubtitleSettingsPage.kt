@@ -110,6 +110,85 @@ internal fun AiSubtitleSettingsPage(vm: MainViewModel, settings: AppSettings) {
         }
     }
 
+    var advanced by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    SectionCard("字幕与 AI · ${vm.aiTargetLabel()}") {
+        val missing = remember(aiRevision, downloadStates, settings.aiAsrModelId) { vm.aiModelsForGenerate() }
+        FieldHint(if (missing.isEmpty()) "识别已就绪" else "识别待安装：" + missing.joinToString { it.displayName })
+        val backend = if (settings.aiTranslateBackend.startsWith("cloud")) "云端" else "本地"
+        FieldHint("$backend 翻译 · " + if (vm.aiTranslationConfigured()) "已配置" else "待配置或安装")
+        TextAction(text = if (advanced) "收起高级设置" else "高级设置 · 参数、术语表和网络", onClick = { advanced = !advanced })
+    }
+    SectionCard("翻译后端与语言") {
+        FieldLabel("目标语言")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            listOf(
+                "zh-CN" to "简体中文",
+                "zh-TW" to "繁体中文",
+                "en" to "英语",
+                "ja" to "日语",
+                "ko" to "韩语",
+            ).forEach { (id, label) ->
+                AsmrFilterChip(
+                    selected = settings.aiTranslateTargetLang == id,
+                    onClick = { vm.setAiTranslateTargetLang(id) },
+                    label = { Text(label) },
+                )
+            }
+        }
+        FieldLabel("翻译后端")
+        val config = vm.aiCloudConfig()
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            AsmrFilterChip(
+                selected = settings.aiTranslateBackend == "local",
+                onClick = { vm.setAiTranslateBackend("local") },
+                label = { Text("本地模型（Hy-MT3 · 推荐）") },
+            )
+            for (profile in config.profiles) {
+                val backend = "cloud:${profile.id}"
+                AsmrFilterChip(
+                    selected = settings.aiTranslateBackend == backend,
+                    onClick = { vm.setAiTranslateBackend(backend) },
+                    label = { Text("云端 · ${profile.name}") },
+                )
+            }
+        }
+        FieldHint("本地模型无云端内容审核、文本不出设备；未下载本地模型时可先用云端翻译（ASMR/R18 内容可能被服务商拒译或净化）。")
+
+        FieldLabel("默认显示语言")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            listOf(
+                AiDisplayModes.ORIGINAL to "原文",
+                AiDisplayModes.TRANSLATED to "译文",
+                AiDisplayModes.BILINGUAL to "双语",
+            ).forEach { (id, label) ->
+                AsmrFilterChip(
+                    selected = settings.aiDisplayLanguage == id,
+                    onClick = { vm.setAiDisplayLanguage(id) },
+                    label = { Text(label) },
+                )
+            }
+        }
+        FieldLabel("双语上下顺序")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            AsmrFilterChip(
+                selected = settings.aiBilingualTranslatedFirst,
+                onClick = { vm.setAiBilingualTranslatedFirst(true) },
+                label = { Text("译文在上") },
+            )
+            AsmrFilterChip(
+                selected = !settings.aiBilingualTranslatedFirst,
+                onClick = { vm.setAiBilingualTranslatedFirst(false) },
+                label = { Text("原文在上") },
+            )
+        }
+        SwitchRow(
+            "无人工时间轴台本时，AI 字幕生成后自动切换显示",
+            settings.aiAutoSwitchAiScript,
+            vm::setAiAutoSwitchAiScript,
+        )
+        FieldHint("切换时会有提示，可在台本详情里随时切回内嵌歌词 / 原字幕；切回后会记住你的选择，不再自动强切。")
+    }
+
     val guideUri = androidx.compose.ui.platform.LocalUriHandler.current
     SectionCard("使用说明") {
         FieldHint("模型怎么选、任务怎么跑、云端 API 怎么填、常见问题怎么解？打开详细使用说明（托管在 GitHub）。")
@@ -211,23 +290,25 @@ internal fun AiSubtitleSettingsPage(vm: MainViewModel, settings: AppSettings) {
         }
         SwitchRow("保留事件标签（笑声、水声等显示为括号提示）", settings.aiAsrShowEventTags, vm::setAiAsrShowEventTags)
         SwitchRow("识别完成后自动接着翻译", settings.aiAsrAutoTranslate, vm::setAiAsrAutoTranslate)
-        FieldLabel("识别热词（Qwen3-ASR 生效，逗号分隔；留空时自动使用术语表原文）")
-        var hotwordsText by remember(settings.aiAsrHotwords) { mutableStateOf(settings.aiAsrHotwords) }
-        OutlinedTextField(
-            value = hotwordsText,
-            onValueChange = { hotwordsText = it },
-            label = { Text("如：先輩,メイド,ご主人様") },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            TextAction(text = "保存热词", onClick = {
-                vm.setAiAsrHotwords(hotwordsText.trim())
-                vm.say("热词已保存")
-            })
+        if (advanced) {
+            FieldLabel("识别热词（Qwen3-ASR 生效，逗号分隔；留空时自动使用术语表原文）")
+            var hotwordsText by remember(settings.aiAsrHotwords) { mutableStateOf(settings.aiAsrHotwords) }
+            OutlinedTextField(
+                value = hotwordsText,
+                onValueChange = { hotwordsText = it },
+                label = { Text("如：先輩,メイド,ご主人様") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                TextAction(text = "保存热词", onClick = {
+                    vm.setAiAsrHotwords(hotwordsText.trim())
+                    vm.say("热词已保存")
+                })
+            }
         }
     }
 
-    SectionCard("术语表与文风") {
+    if (advanced) SectionCard("术语表与文风") {
         FieldLabel("文风预设")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             for ((id, label) in MtStyles.ALL) {
@@ -280,77 +361,6 @@ internal fun AiSubtitleSettingsPage(vm: MainViewModel, settings: AppSettings) {
             })
         }
         FieldHint("术语表与文风修改后，重新翻译时生效；手动编辑过的译文默认受保护，不覆盖。")
-    }
-
-    SectionCard("翻译后端与语言") {
-        FieldLabel("目标语言")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            listOf(
-                "zh-CN" to "简体中文",
-                "zh-TW" to "繁体中文",
-                "en" to "英语",
-                "ja" to "日语",
-                "ko" to "韩语",
-            ).forEach { (id, label) ->
-                AsmrFilterChip(
-                    selected = settings.aiTranslateTargetLang == id,
-                    onClick = { vm.setAiTranslateTargetLang(id) },
-                    label = { Text(label) },
-                )
-            }
-        }
-        FieldLabel("翻译后端")
-        val config = vm.aiCloudConfig()
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            AsmrFilterChip(
-                selected = settings.aiTranslateBackend == "local",
-                onClick = { vm.setAiTranslateBackend("local") },
-                label = { Text("本地模型（Hy-MT3 · 推荐）") },
-            )
-            for (profile in config.profiles) {
-                val backend = "cloud:${profile.id}"
-                AsmrFilterChip(
-                    selected = settings.aiTranslateBackend == backend,
-                    onClick = { vm.setAiTranslateBackend(backend) },
-                    label = { Text("云端 · ${profile.name}") },
-                )
-            }
-        }
-        FieldHint("本地模型无云端内容审核、文本不出设备；未下载本地模型时可先用云端翻译（ASMR/R18 内容可能被服务商拒译或净化）。")
-
-        FieldLabel("默认显示语言")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            listOf(
-                AiDisplayModes.ORIGINAL to "原文",
-                AiDisplayModes.TRANSLATED to "译文",
-                AiDisplayModes.BILINGUAL to "双语",
-            ).forEach { (id, label) ->
-                AsmrFilterChip(
-                    selected = settings.aiDisplayLanguage == id,
-                    onClick = { vm.setAiDisplayLanguage(id) },
-                    label = { Text(label) },
-                )
-            }
-        }
-        FieldLabel("双语上下顺序")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            AsmrFilterChip(
-                selected = settings.aiBilingualTranslatedFirst,
-                onClick = { vm.setAiBilingualTranslatedFirst(true) },
-                label = { Text("译文在上") },
-            )
-            AsmrFilterChip(
-                selected = !settings.aiBilingualTranslatedFirst,
-                onClick = { vm.setAiBilingualTranslatedFirst(false) },
-                label = { Text("原文在上") },
-            )
-        }
-        SwitchRow(
-            "无人工时间轴台本时，AI 字幕生成后自动切换显示",
-            settings.aiAutoSwitchAiScript,
-            vm::setAiAutoSwitchAiScript,
-        )
-        FieldHint("切换时会有提示，可在台本详情里随时切回内嵌歌词 / 原字幕；切回后会记住你的选择，不再自动强切。")
     }
 
     SectionCard("云端 API（可选）") {
@@ -493,7 +503,7 @@ internal fun AiSubtitleSettingsPage(vm: MainViewModel, settings: AppSettings) {
         FieldHint("「测试连接」用上方表单里的 Base URL / 模型 / Key 发 1 句固定日译中（消耗极小），显示延迟与示例译文或错误原因；测试使用当前网络连接模式。")
     }
 
-    SectionCard("网络连接模式（云端 API）") {
+    if (advanced) SectionCard("网络连接模式（云端 API）") {
         FieldLabel("模式")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             AsmrFilterChip(
@@ -646,15 +656,14 @@ private fun AiModelRow(
                     color = if (state is AiDownloadState.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            val tasks by vm.downloadTasks.collectAsStateWithLifecycle()
+            val download = tasks.firstOrNull { (it.spec as? com.kiite.player.core.DownloadJobSpec.Model)?.id == model.modelId }
             Column(horizontalAlignment = Alignment.End) {
                 when {
-                    state is AiDownloadState.Downloading -> TextAction(text = "取消", onClick = { vm.aiCancelDownload(model.modelId) })
-                    state is AiDownloadState.Verifying -> TextAction(text = "校验中…", onClick = {})
-                    state is AiDownloadState.Failed -> {
-                        TextAction(text = "重试", onClick = { vm.aiDownloadModel(model.modelId) })
-                        TextAction(text = "导入文件", onClick = { onImport(model.modelId) })
+                    download != null && (download.active || download.retryable && !ready) -> {
+                        TextAction(text = "查看下载", onClick = { vm.openDownloads(download.id) })
+                        if (!download.active) TextAction(text = "导入文件", onClick = { onImport(model.modelId) })
                     }
-                    state is AiDownloadState.Paused -> TextAction(text = "续传", onClick = { vm.aiDownloadModel(model.modelId) })
                     ready -> TextAction(text = "删除", onClick = { confirmDelete = true }, enabled = !taskRunning)
                     else -> {
                         TextAction(text = "下载", onClick = { vm.aiDownloadModel(model.modelId) }, enabled = !taskRunning)

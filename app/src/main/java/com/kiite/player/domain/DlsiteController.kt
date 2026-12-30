@@ -471,6 +471,9 @@ class DlsiteController(
                 ),
             )
         }
+        val board = DownloadTasks.getOrNull()
+        val job = kotlinx.coroutines.Job()
+        var taskId: String? = null
         val path = runCatching {
             dir.mkdirs()
             if (!force && out.isFile && out.length() > 0 &&
@@ -480,10 +483,12 @@ class DlsiteController(
             }
             // 注意：这里**不再先删旧图**。旧图先留着，新图下到 .part 成功后才顶替；
             // 一次网络失败不该让原本能显示的封面消失。
+            taskId = board?.startSession(com.kiite.player.core.DownloadTaskKind.COVER, "DLsite 封面 · ${work.code}", "cover:${work.code}:${out.absolutePath}", job)
             for (src in candidates) {
                 // false = 裸请求（只带 UA，2.4.0 的做法，不登录也能下）；true = 带 Referer / 会话
                 for (withIdentity in booleanArrayOf(false, true)) {
-                    when (fetchCover(src, out, work, withIdentity)) {
+                    if (!job.isActive) return@runCatching null
+                    when (fetchCover(src, out, work, withIdentity, job, taskId)) {
                         CoverFetch.OK -> return@runCatching out.absolutePath
                         // 主机根本连不上：换候选地址也是一样的结局，别让用户干等 N 次超时
                         CoverFetch.NETWORK -> return@runCatching null
@@ -493,6 +498,11 @@ class DlsiteController(
             }
             null
         }.getOrNull()
+        taskId?.let { id ->
+            if (path != null) board?.complete(id, listOf(path))
+            else if (job.isActive) board?.fail(id, com.kiite.player.core.DownloadErrors.classify(lastCoverError ?: "封面下载失败"))
+        }
+        job.complete()
         // 成功与否都把 coverUrl 定成理想地址：本地可能暂时是降级的图，
         // 但地址指向主图，下次重新抓取还能再试，不会被样图地址永久钉住。
         return if (path == null) {
@@ -545,6 +555,8 @@ class DlsiteController(
         out: java.io.File,
         work: DlsiteWork,
         withIdentity: Boolean,
+        job: kotlinx.coroutines.Job,
+        taskId: String?,
     ): CoverFetch {
         val tmp = java.io.File(out.parentFile, work.code + ".part")
         runCatching { tmp.delete() }
@@ -594,7 +606,26 @@ class DlsiteController(
                     failure = msg
                     error(msg)
                 }
-                conn.inputStream.use { input -> tmp.outputStream().use { output -> input.copyTo(output) } }
+                val cancel = job.invokeOnCompletion { cause -> if (cause != null) conn.disconnect() }
+                try {
+                    conn.inputStream.use { input ->
+                        tmp.outputStream().use { output ->
+                            val buffer = ByteArray(32 * 1024)
+                            var received = 0L
+                            while (job.isActive) {
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                check(job.isActive)
+                                output.write(buffer, 0, n)
+                                received += n
+                                taskId?.let { DownloadTasks.getOrNull()?.progress(it, received, length) }
+                            }
+                            check(job.isActive && (length <= 0 || received == length))
+                        }
+                    }
+                } finally {
+                    cancel.dispose()
+                }
             } finally {
                 conn.disconnect()
             }
@@ -612,6 +643,7 @@ class DlsiteController(
                 failure = msg
                 error(msg)
             }
+            check(job.isActive)
             if (!tmp.renameTo(out)) {
                 tmp.copyTo(out, overwrite = true)
                 runCatching { tmp.delete() }

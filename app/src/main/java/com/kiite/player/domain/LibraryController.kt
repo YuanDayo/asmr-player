@@ -74,6 +74,12 @@ class LibraryController(
 
     /** 自动匹配的原始结果；手动指定始终在它之上重算，清除后能正确回落。 */
     private var rawScan: ScanResult? = null
+    private var tracksByProject: Map<String, List<TrackEntry>> = emptyMap()
+
+    private fun publishScan(result: ScanResult) {
+        tracksByProject = result.tracks.groupBy { ProjectGrouper.projectRootOf(result.rootPath, it.folderPath) }
+        _scan.value = result
+    }
 
     /**
      * 已从曲库移除的作品目录。只从展示里过滤，磁盘文件仍在时也不会被重扫复活；
@@ -94,6 +100,7 @@ class LibraryController(
     fun clear() {
         _scan.value = null
         rawScan = null
+        tracksByProject = emptyMap()
         _selectedProject.value = null
         _presence.value = com.kiite.player.core.PresenceReport()
         expectedGone.clear()
@@ -163,7 +170,7 @@ class LibraryController(
                     }
                     rawScan = result
                     val merged = withManualLinks(result, _manualLinks.value)
-                    _scan.value = merged
+                    publishScan(merged)
                     AppLog.log(
                         "扫描完成：项目 " + merged.projectCount + "，音频 " + merged.trackCount +
                             "，已配台本 " + merged.withScriptCount + "，压缩包 " + merged.archiveCount,
@@ -259,7 +266,7 @@ class LibraryController(
                 repo.saveHiddenProjects(next)
                 _hidden.value = next
             }
-            reapply()
+            refreshRemoved(deleteFiles)
             if (_selectedProject.value == target.path) _selectedProject.value = null
             notify(
                 if (deleteFiles) "已删除作品和本地文件，正在刷新曲库"
@@ -326,10 +333,7 @@ class LibraryController(
                 repo.saveHiddenProjects(hidden)
                 _hidden.value = hidden
             }
-            // 删了文件的这批必须重扫：`reapply()` 只按隐藏标记过滤，看不到「目录已经不在」，
-            // 不重扫的话列表里会留着刚删掉的作品（提示说已删除、列表还在）。
-            // 只移出索引的那批不用扫，过滤隐藏标记就够了。
-            if (deleteFiles) rescan() else reapply()
+            refreshRemoved(deleteFiles)
             if (_selectedProject.value in removed) _selectedProject.value = null
             onFailed(failures)
             val tail = if (failures.isNotEmpty()) "（" + failures.size + " 部失败）" else ""
@@ -420,7 +424,7 @@ class LibraryController(
     }
 
     private fun withManualLinks(scan: ScanResult, links: Map<String, String>): ScanResult {
-        val hidden = _hidden.value
+        val hidden = _hidden.value + expectedGone
         fun hiddenFolder(folderPath: String): Boolean {
             val root = ProjectGrouper.projectRootOf(scan.rootPath, folderPath)
             return hidden.any { root == it || root.startsWith(it + File.separator) }
@@ -434,14 +438,19 @@ class LibraryController(
             tracks = tracks,
             archives = archives,
             projects = ProjectGrouper.group(scan.rootPath, tracks, archives) { path ->
-                knownCovers[path] ?: com.kiite.player.core.CoverArtFinder.find(File(path), 2)
+                knownCovers[path]
             },
         )
     }
 
+    private fun refreshRemoved(deleteFiles: Boolean) {
+        reapply()
+        if (deleteFiles) rescan()
+    }
+
     private fun reapply() {
         val raw = rawScan ?: return
-        _scan.value = withManualLinks(raw, _manualLinks.value)
+        publishScan(withManualLinks(raw, _manualLinks.value))
     }
 
     // ---------- 查询 ----------
@@ -455,12 +464,7 @@ class LibraryController(
         return if (folderPath == null) tracks else tracks.filter { it.folderPath == folderPath }
     }
 
-    fun tracksOfProject(projectPath: String): List<TrackEntry> {
-        val scan = _scan.value ?: return emptyList()
-        return scan.tracks.filter {
-            ProjectGrouper.projectRootOf(scan.rootPath, it.folderPath) == projectPath
-        }
-    }
+    fun tracksOfProject(projectPath: String): List<TrackEntry> = tracksByProject[projectPath].orEmpty()
 
     /** 某个总项目里未解压的压缩包。 */
     fun archivesOfProject(projectPath: String): List<ArchiveEntry> {

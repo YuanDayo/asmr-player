@@ -76,6 +76,7 @@ data class TrackEntry(
     val scripts: List<ScriptAttachment> = emptyList(),
     /** 同名但其它格式的音频（如同时有 mp3 与 wav），可在播放页切换。 */
     val altPaths: List<String> = emptyList(),
+    @kotlinx.serialization.Transient val queueId: String = path,
 ) {
     val baseName: String get() = name.substringBeforeLast('.', name)
     val formats: List<String> get() = (listOf(path) + altPaths).map { it.substringAfterLast('.', "").uppercase() }

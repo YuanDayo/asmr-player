@@ -1,5 +1,7 @@
 package com.kiite.player.data
 
+import kotlinx.coroutines.ensureActive
+
 import com.kiite.player.core.DlsitePlayException
 import com.kiite.player.core.DlsiteSubtitleVtt
 import com.kiite.player.core.ParsedScript
@@ -42,10 +44,28 @@ class RemoteSubtitleLoader(
         return runCatching { file.readText() }.getOrNull()?.takeIf { it.isNotBlank() }
     }
 
-    private fun writeCache(key: String, text: String) {
-        val file = cacheFile(key) ?: return
-        if (text.toByteArray(Charsets.UTF_8).size > maxBytes) return
-        runCatching { AtomicFiles.writeText(file, text) }
+    private suspend fun fetch(key: String, ref: RemoteSubtitleRef, request: suspend () -> Pair<String, ParsedScript>): ParsedScript {
+        val file = cacheFile(key) ?: return request().second
+        val board = com.kiite.player.domain.DownloadTasks.getOrNull()
+        val id = board?.startSession(com.kiite.player.core.DownloadTaskKind.SUBTITLE,
+            ref.path?.substringAfterLast('/')?.substringBefore('?') ?: "在线字幕", "subtitle:${file.name}",
+            kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]!!)
+        try {
+            val (text, parsed) = request()
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (text.isBlank() || parsed.isEmpty || !AtomicFiles.writeText(file, text)) throw IOException("字幕为空或缓存写入失败")
+            if (id != null) {
+                board.progress(id, file.length(), file.length())
+                board.complete(id, listOf(file.absolutePath))
+            }
+            return parsed
+        } catch (e: Exception) {
+            if (id != null) {
+                if (e is kotlinx.coroutines.CancellationException) board.cancel(id)
+                else board.fail(id, com.kiite.player.core.DownloadErrors.classify(e.message))
+            }
+            throw e
+        }
     }
 
     private fun parseBody(text: String, ref: RemoteSubtitleRef, fallbackName: String?): ParsedScript {
@@ -74,6 +94,10 @@ class RemoteSubtitleLoader(
         readCache(cacheKey)?.let { cached ->
             runCatching { parseBody(cached, ref, null) }.getOrNull()?.let { return@withContext it }
         }
+        fetch(cacheKey, ref) { requestAsmr(absolute, base, ref) }
+    }
+
+    private suspend fun requestAsmr(absolute: String, base: String, ref: RemoteSubtitleRef): Pair<String, ParsedScript> {
         val token = if (HttpRedirects.sameOrigin(absolute, base)) guestTokens.token(false) else null
         val headers = LinkedHashMap<String, String>()
         headers["Accept"] = "*/*"
@@ -85,14 +109,13 @@ class RemoteSubtitleLoader(
         if (resp.status !in 200..299) throw IOException("字幕 HTTP ${resp.status}")
         if (resp.body.size > maxBytes) throw IOException("字幕文件超过大小上限")
         val text = resp.body.toString(Charsets.UTF_8).removePrefix("\uFEFF")
-        writeCache(cacheKey, text)
         val declaredName = ref.path?.substringAfterLast('/')?.takeIf { it.contains('.') }
         val formatName = when {
             declaredName != null -> declaredName
             absolute.substringBefore('?').endsWith(".json", ignoreCase = true) -> "subtitle.vtt"
             else -> absolute.substringBefore('?').substringAfterLast('/').ifBlank { "subtitle.vtt" }
         }
-        if (formatName.endsWith(".json", ignoreCase = true) || text.trimStart().startsWith("{")) {
+        return text to if (formatName.endsWith(".json", ignoreCase = true) || text.trimStart().startsWith("{")) {
             parser.parseText("subtitle.vtt", DlsiteSubtitleVtt.fromJson(text))
         } else {
             parser.parseText(formatName, text)
@@ -107,6 +130,10 @@ class RemoteSubtitleLoader(
         readCache(cacheKey)?.let { cached ->
             runCatching { parseBody(cached, ref, null) }.getOrNull()?.let { return it }
         }
+        return fetch(cacheKey, ref) { requestDlsite(ref, play, code, optimizedName) }
+    }
+
+    private suspend fun requestDlsite(ref: RemoteSubtitleRef, play: DlsitePlayClient, code: String, optimizedName: String): Pair<String, ParsedScript> {
         for (attempt in 0..1) {
             try {
                 val signed = play.streamUrl(code, optimizedName)
@@ -127,8 +154,7 @@ class RemoteSubtitleLoader(
                 if (resp.status !in 200..299) throw IOException("字幕 HTTP ${resp.status}")
                 if (resp.body.size > maxBytes) throw IOException("字幕文件超过大小上限")
                 val text = resp.body.toString(Charsets.UTF_8).removePrefix("\uFEFF")
-                writeCache(cacheKey, text)
-                return parseBody(text, ref, null)
+                return text to parseBody(text, ref, null)
             } catch (e: DlsitePlayException) {
                 throw e
             } catch (e: IOException) {

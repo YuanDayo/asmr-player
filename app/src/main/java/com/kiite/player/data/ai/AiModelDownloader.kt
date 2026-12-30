@@ -71,6 +71,7 @@ class AiModelDownloader(
             if (prev != null && prev.isActive && !prev.isCancelled) return
             val gen = (generations[modelId] ?: 0) + 1
             generations[modelId] = gen
+            _states.update { it + (modelId to AiDownloadState.Downloading(modelId, "准备下载", 0, -1, 0)) }
             jobs[modelId] = scope.launch {
                 // 先等上一次被取消的任务彻底收尾，避免两个写入者交错写同一个 .part。
                 prev?.join()
@@ -83,9 +84,10 @@ class AiModelDownloader(
     fun cancel(modelId: String) {
         synchronized(lock) {
             val cur = _states.value[modelId]
-            if (cur !is AiDownloadState.Downloading) return
+            if (cur !is AiDownloadState.Downloading && cur !is AiDownloadState.Verifying) return
+            val progress = cur as? AiDownloadState.Downloading
             generations[modelId] = (generations[modelId] ?: 0) + 1
-            _states.update { it + (modelId to AiDownloadState.Paused(modelId, cur.bytes, cur.total)) }
+            _states.update { it + (modelId to AiDownloadState.Paused(modelId, progress?.bytes ?: 0, progress?.total ?: -1)) }
             jobs[modelId]?.cancel()
         }
     }

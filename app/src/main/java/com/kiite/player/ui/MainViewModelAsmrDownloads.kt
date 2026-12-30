@@ -36,6 +36,12 @@ fun MainViewModel.asmrFreeBytes(): Long? {
     return runCatching { java.io.File(root).usableSpace }.getOrNull()?.takeIf { it > 0 }
 }
 
+internal fun MainViewModel.asmrTaskKey(work: AsmrOneWork, files: List<AsmrOneTreeNode>? = null, rootName: String? = null): String {
+    val selection = files?.map { it.hash ?: it.source?.substringBefore('?') ?: it.title.orEmpty() }?.sorted()
+    val location = settings.value.rootPath
+    return "asmrone:${work.id}:" + java.util.UUID.nameUUIDFromBytes("$location|$rootName|$selection".toByteArray())
+}
+
 fun MainViewModel.downloadAsmrOne(
     work: AsmrOneWork,
     files: List<AsmrOneTreeNode>? = null,
@@ -49,17 +55,10 @@ fun MainViewModel.downloadAsmrOne(
     val result = downloadBoard.submit(
         kind = DownloadTaskKind.ASMRONE,
         title = "asmr.one · " + title,
-        dedupeKey = "asmrone:" + work.id,
+        dedupeKey = asmrTaskKey(work, files, rootName),
         spec = DownloadJobSpec.AsmrOne(work = work, files = files, rootName = rootName),
     )
-    if (!result.added) {
-        if (result.task.status == DownloadTaskStatus.PAUSED) {
-            downloadBoard.resume(result.task.id)
-            say("继续之前暂停的下载：" + result.task.title)
-        } else {
-            say(result.message)
-        }
-    }
+    offerDownload(result)
 }
 
 fun MainViewModel.cancelAsmrDownload() {

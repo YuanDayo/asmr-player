@@ -75,7 +75,15 @@ class AiTaskService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL) {
-            AiTasks.get(application).cancelAll()
+            val id = intent.getStringExtra("downloadId")
+            val ai = AiTasks.get(application)
+            if (id == null) ai.cancelTask() else {
+                val board = com.kiite.player.domain.DownloadTasks.get()
+                val task = board.find(id)?.takeIf { it.running } ?: return START_NOT_STICKY
+                val spec = task.spec as? com.kiite.player.core.DownloadJobSpec.Model ?: return START_NOT_STICKY
+                board.cancel(id)
+                ai.cancelDownload(spec.id)
+            }
         }
         return START_NOT_STICKY
     }
@@ -136,18 +144,22 @@ class AiTaskService : Service() {
     }
 
     private fun buildNotification(title: String, text: String, percent: Int?): Notification {
+        val task = com.kiite.player.domain.DownloadTasks.getOrNull()?.tasks?.value?.firstOrNull {
+            it.running && it.kind == com.kiite.player.core.DownloadTaskKind.MODEL
+        }?.takeIf { title == "AI 模型下载" }
         val open = PendingIntent.getActivity(
             this,
-            0,
+            NOTIF_ID,
             Intent(this, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                if (task == null) putExtra("aiQueue", true) else putExtra("downloadId", task.id)
             },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val cancel = PendingIntent.getService(
             this,
             1,
-            Intent(this, AiTaskService::class.java).setAction(ACTION_CANCEL),
+            Intent(this, AiTaskService::class.java).setAction(ACTION_CANCEL).putExtra("downloadId", task?.id),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val b = NotificationCompat.Builder(this, CHANNEL_ID)

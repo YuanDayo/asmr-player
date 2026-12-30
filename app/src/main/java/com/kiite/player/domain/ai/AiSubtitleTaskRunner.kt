@@ -55,7 +55,10 @@ class AiSubtitleTaskRunner(
         onDocUpdated: (AiSubtitleDoc) -> Unit = {},
     ): AiSubtitleDoc {
         val docId = store.docIdFor(trackKey)
-        val checkpoint = store.loadCheckpoint(docId)?.takeIf { it.trackKey == trackKey }
+        val inputVersion = "${mediaFile.length()}:${mediaFile.lastModified()}:$modelId:$modelRevision:$sourceLang:$showEventTags"
+        val checkpoint = store.loadCheckpoint(docId)?.takeIf {
+            it.trackKey == trackKey && (it.inputVersion == null || it.inputVersion == inputVersion)
+        }
         val lines = ArrayList<AiSubtitleLine>(checkpoint?.lines.orEmpty())
         val createdAt = checkpoint?.createdAtEpochMs?.takeIf { it > 0 } ?: System.currentTimeMillis()
         val resumeAfter = checkpoint?.processedSegments ?: 0
@@ -94,15 +97,16 @@ class AiSubtitleTaskRunner(
                         val text = AsrTextPostProcessor.withEventTag(result.text, result.event, showEventTags)
                         lines.add(AiSubtitleLine(startMs = seg.startMs, endMs = seg.endMs, source = text))
                     }
-                    store.saveCheckpoint(
+                    if (!store.saveCheckpoint(
                         docId,
                         AiAsrCheckpoint(
                             trackKey = trackKey,
                             processedSegments = processed,
+                            inputVersion = inputVersion,
                             createdAtEpochMs = createdAt,
                             lines = lines.toList(),
                         ),
-                    )
+                    )) throw java.io.IOException("识别进度保存失败")
                     onProgress("transcribing", lines.size.toLong(), 0)
                     onDocUpdated(buildDoc())
                 }
@@ -117,6 +121,10 @@ class AiSubtitleTaskRunner(
             consume(segmenter.finish())
 
             val doc = buildDoc()
+            if (doc.lines.none { it.source.isNotBlank() }) {
+                store.clearCheckpoint(docId)
+                throw java.io.IOException("未识别到语音，请检查音轨或更换识别模型")
+            }
             if (!store.save(doc)) throw java.io.IOException("AI 字幕写入失败")
             store.clearCheckpoint(docId)
             onProgress("done", lines.size.toLong(), lines.size.toLong())
@@ -144,18 +152,20 @@ class AiSubtitleTaskRunner(
         onProgress: (stage: String, done: Long, total: Long) -> Unit = { _, _, _ -> },
         onDocUpdated: (AiSubtitleDoc) -> Unit = {},
     ): AiSubtitleDoc = withContext(Dispatchers.IO) {
-        val mutable = doc.lines.toMutableList()
-        val indices = doc.lines.indices.filter { i ->
-            val line = doc.lines[i]
+        val input = if (doc.translation == null && doc.lines.any { it.userEdited }) doc else doc.forTarget(targetLang)
+        val mutable = input.lines.toMutableList()
+        val indices = input.lines.indices.filter { i ->
+            val line = mutable[i]
             when {
+                line.source.isBlank() -> false
                 line.userEdited && !overwriteUserEdited -> false
                 onlyFailed -> line.status == AiSubtitleLine.STATUS_FAILED
-                else -> true
+                else -> overwriteUserEdited || line.status != AiSubtitleLine.STATUS_DONE || line.translated.isNullOrBlank()
             }
         }
         if (indices.isEmpty()) {
             onProgress("done", 0, 0)
-            return@withContext doc
+            return@withContext input
         }
         val translationMeta = AiTranslationMeta(
             providerKind = providerKind,
@@ -164,10 +174,10 @@ class AiSubtitleTaskRunner(
             promptVersion = promptVersion,
             glossaryHash = glossaryHash,
         )
-        fun snapshot(): AiSubtitleDoc = doc.copy(translation = translationMeta, lines = mutable.toList())
+        fun snapshot(): AiSubtitleDoc = input.copy(translation = translationMeta, lines = mutable.toList())
         fun persist() {
             val next = snapshot()
-            store.save(next)
+            if (!store.save(next)) throw java.io.IOException("翻译进度保存失败")
             onDocUpdated(next)
         }
 
@@ -198,7 +208,6 @@ class AiSubtitleTaskRunner(
             val pos = index - 1
             if (pos in mutable.indices) {
                 mutable[pos] = mutable[pos].copy(
-                    translated = null,
                     status = AiSubtitleLine.STATUS_FAILED,
                 )
             }

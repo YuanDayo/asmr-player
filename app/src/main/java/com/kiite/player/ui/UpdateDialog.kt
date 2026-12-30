@@ -42,7 +42,7 @@ import com.kiite.player.update.UpdateDownloadState
  *
  * 应用内更新链路的所有状态都在这里展示：
  * - 可下载 → 「下载并校验」；
- * - 下载中（进度 / 速度 / 预计剩余）→ 「暂停」（保留 .part 断点）；
+ * - 下载中（进度 / 速度 / 预计剩余）→ 「查看下载」；
  * - 校验中 → 说明正在算整包 SHA-256；
  * - 校验通过 → **安装前结果展示**（版本 / 大小 / 完整摘要），只有这一步之后才有「安装更新」；
  * - 失败 → 原因 + 「重试」/「前往下载」；
@@ -164,7 +164,7 @@ private fun DownloadingBlock(st: UpdateDownloadState.Downloading, onPause: () ->
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Spacer(Modifier.height(Spacing.lg))
-    DialogFooter(dismissLabel = "暂停", onDismiss = onPause)
+    DialogFooter(dismissLabel = "查看下载", onDismiss = onPause)
 }
 
 @Composable

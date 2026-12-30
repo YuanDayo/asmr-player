@@ -28,6 +28,30 @@ class DownloadTaskBoardTest {
     private fun board(file: File) = DownloadTaskBoard(DownloadTaskStore(file), ::clock)
 
     @Test
+    fun concurrentModelRequestsShareOneAttemptAndRejectDamagedFiles() {
+        val file = tmp.newFile("tasks.json")
+        val b = board(file)
+        val spec = DownloadJobSpec.Model("asr", "1")
+        fun submit() = b.submit(DownloadTaskKind.MODEL, "ASR", "model:asr:1", spec)
+        val calls = List(12) { java.util.concurrent.CompletableFuture.supplyAsync { submit() } }.map { it.get() }
+        assertEquals(1, calls.count { it.added })
+        val id = calls.map { it.task.id }.distinct().single()
+        b.start(id)
+        b.cancel(id)
+        val model = tmp.newFile("model.bin").apply { writeText("abc") }
+        b.complete(id, listOf(model.path))
+        assertEquals(DownloadTaskStatus.CANCELLED, b.find(id)?.status)
+        b.retry(id)
+        b.start(id)
+        b.complete(id, listOf(model.path))
+        model.writeText("a")
+        val restarted = board(file)
+        restarted.restore()
+        assertEquals(DownloadTaskStatus.FAILED, restarted.find(id)?.status)
+        assertTrue(restarted.submit(DownloadTaskKind.MODEL, "ASR", "model:asr:1", spec).added)
+    }
+
+    @Test
     fun `提交 去重 与落盘往返`() {
         val file = File(tmp.root, "download_tasks.json")
         val b = board(file)

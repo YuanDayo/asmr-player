@@ -33,7 +33,7 @@ private val AiEditorListMaxHeight = 420.dp
 internal fun AiTranslationEditorDialog(
     doc: AiSubtitleDoc,
     onDismiss: () -> Unit,
-    onEdit: (index: Int, text: String) -> Unit,
+    onEdit: (index: Int, text: String) -> Boolean,
 ) {
     val drafts = remember(doc.docId) { mutableStateMapOf<Int, String>() }
     AppDialog(onDismissRequest = onDismiss, title = "编辑 AI 译文") {
@@ -79,8 +79,7 @@ internal fun AiTranslationEditorDialog(
                             text = if (value == original) "未修改" else "保存此句",
                             enabled = value != original,
                             onClick = {
-                                onEdit(index, value)
-                                drafts.remove(index)
+                                if (onEdit(index, value)) drafts.remove(index)
                             },
                         )
                     }

@@ -352,7 +352,7 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
     // 首页点头像 / 昵称 → 切到设置并直接打开「个人资料」；设置页处理完就复位
     var settingsProfileRequest by remember { mutableStateOf(false) }
     // 播放页台本框「字幕与 AI 设置」跳转：切到设置并打开 AI 子页（同时收起播放页）
-    var settingsAiRequest by remember { mutableStateOf(false) }
+    var settingsAiRequest by rememberSaveable { mutableStateOf(false) }
     // 首页「已购作品」空态点「去登录 DLsite」→ 切到设置并直接拉起登录页
     var settingsLoginRequest by remember { mutableStateOf(false) }
 
@@ -375,8 +375,7 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
     LaunchedEffect(aiSettingsRequests) {
         if (aiSettingsRequests > 0) {
             settingsAiRequest = true
-            tab = TAB_SETTINGS
-            if (playerOpen) closeRequest++
+            vm.consumeAiSettingsRequest()
         }
     }
 
@@ -482,7 +481,12 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
     val localFavorites by vm.localFavorites.collectAsStateWithLifecycle()
     // 右侧快捷侧边栏：顶栏按钮 / 主页左滑打开，点遮罩 / 返回键 / 右上角把手关闭。
     var quickDrawerOpen by rememberSaveable { mutableStateOf(false) }
-    var settingsDownloadsRequest by remember { mutableStateOf(false) }
+    val downloadFocus by vm.downloadFocus.collectAsStateWithLifecycle()
+    LaunchedEffect(vm) {
+        vm.downloadOffers.collect { (message, id) ->
+            if (snackbar.showSnackbar(message, actionLabel = "查看下载", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) vm.openDownloads(id)
+        }
+    }
     var settingsEntryRequest by remember { mutableStateOf<SettingsSearchEntry?>(null) }
     // 侧边栏全局搜索：本地作品 + 收藏里的云端作品，配 SettingsSearchIndex 一起搜
     val sidebarWorks = remember(scan, localFavorites, cloudFavState) {
@@ -692,7 +696,10 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
             download = updateDownload,
             onDismiss = { vm.dismissUpdate() },
             onDownload = { vm.startUpdateDownload() },
-            onPause = { vm.pauseUpdateDownload() },
+            onPause = {
+                vm.dismissUpdate()
+                vm.openDownloads(vm.downloadTasks.value.firstOrNull { it.kind == com.kiite.player.core.DownloadTaskKind.UPDATE }?.id.orEmpty())
+            },
             onInstall = { vm.installUpdate() },
             onOpenBrowser = { target ->
                 runCatching {
@@ -909,8 +916,7 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
                                             tab = TAB_LIBRARY
                                         },
                                         onOpenDownloads = {
-                                            settingsDownloadsRequest = true
-                                            tab = TAB_SETTINGS
+                                            vm.openDownloads()
                                         },
                                         onOpenProfile = {
                                             settingsEntryRequest = SettingsSearchIndex.entry("profile-kikoeru")
@@ -926,10 +932,6 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
                                     onProfileHandled = { settingsProfileRequest = false },
                                     requestLogin = settingsLoginRequest,
                                     onLoginHandled = { settingsLoginRequest = false },
-                                    requestDownloads = settingsDownloadsRequest,
-                                    onDownloadsHandled = { settingsDownloadsRequest = false },
-                                    requestAi = settingsAiRequest,
-                                    onAiHandled = { settingsAiRequest = false },
                                     requestSearchEntry = settingsEntryRequest,
                                     onSearchEntryHandled = { settingsEntryRequest = null },
                                 )
@@ -1374,7 +1376,7 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
     // 玻璃栏、风格割裂）；SnackbarHost 外层不拦截点击，只有胶囊本身可交互
     SnackbarHost(
         hostState = snackbar,
-        modifier = Modifier
+        modifier = Modifier.zIndex(11f)
             .align(Alignment.BottomCenter)
             .fillMaxWidth()
             .padding(horizontal = Spacing.lg)
@@ -1464,8 +1466,7 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
         },
         onOpenDownloads = {
             quickDrawerOpen = false
-            settingsDownloadsRequest = true
-            tab = TAB_SETTINGS
+            vm.openDownloads()
         },
         onOpenSettings = {
             quickDrawerOpen = false
@@ -1491,6 +1492,16 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
             tab = TAB_SETTINGS
         },
     )
+    if (settingsAiRequest || downloadFocus != null) {
+        val downloads = downloadFocus != null
+        val close: () -> Unit = { if (downloads) vm.downloadFocus.value = null else settingsAiRequest = false }
+        androidx.activity.compose.BackHandler { close() }
+        Surface(Modifier.fillMaxSize().zIndex(10f)) {
+            androidx.compose.runtime.key(downloads) {
+                SettingsSubPage(vm, settings, if (downloads) SettingsPage.DOWNLOADS else SettingsPage.AI, {}, close)
+            }
+        }
+    }
     }
     }
     }

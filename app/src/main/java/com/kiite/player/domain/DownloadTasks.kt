@@ -34,20 +34,51 @@ class DownloadTaskBoard(
     private val seq = AtomicInteger(0)
     private var restored = false
 
-    /** 启动时载入并恢复上次的任务。返回被恢复为「已中断」的任务数。 */
+    private val sessionJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+
+    @Synchronized
+    fun startSession(kind: DownloadTaskKind, title: String, key: String, job: kotlinx.coroutines.Job): String {
+        require(kind.sessionOnly)
+        val result = submit(kind, title, key, null)
+        check(result.added) { "该资源正在接收" }
+        val id = result.task.id
+        start(id)
+        sessionJobs[id] = job
+        job.invokeOnCompletion { cause ->
+            sessionJobs.remove(id, job)
+            if (cause != null) cancel(id)
+        }
+        return id
+    }
+
+    @Synchronized
     fun restore(): Int {
         if (restored) return 0
         restored = true
         val loaded = runCatching { store?.load().orEmpty() }.getOrDefault(emptyList())
         if (loaded.isEmpty()) return 0
         val now = clock()
-        val recovered = DownloadTaskMachine.restore(loaded, now)
+        val recovered = DownloadTaskMachine.restore(loaded, now).map { task ->
+            if (task.active && (task.kind.sessionOnly || task.spec is DownloadJobSpec.DlsiteDirect)) {
+                task.copy(status = com.kiite.player.core.DownloadTaskStatus.FAILED, error = "会话已结束，请从来源重新发起", interrupted = true)
+            } else if (task.status == com.kiite.player.core.DownloadTaskStatus.COMPLETED && missing(task)) {
+                task.copy(status = com.kiite.player.core.DownloadTaskStatus.FAILED, error = "已保存的文件缺失或大小不符，请重新下载",
+                    errorKind = com.kiite.player.core.DownloadErrorKind.CORRUPT)
+            } else task
+        }
         _tasks.value = recovered
         if (recovered != loaded) persist(recovered)
         return recovered.count { it.interrupted }
     }
 
+    private fun missing(task: DownloadTask): Boolean = !task.imported && task.savedPaths.withIndex().any { (index, path) ->
+        val f = File(path)
+        val expected = task.savedSizes.getOrNull(index)
+        !f.exists() || f.isFile && (f.length() == 0L || expected != null && expected > 0 && expected != f.length())
+    }
+
     /** 提交一个新任务（同去重键的活动/已完成任务会被拦下，不重复下载）。 */
+    @Synchronized
     fun submit(
         kind: DownloadTaskKind,
         title: String,
@@ -64,13 +95,19 @@ class DownloadTaskBoard(
             createdAtMs = now,
             updatedAtMs = now,
         )
-        val result = DownloadTaskMachine.enqueue(_tasks.value, draft, now)
+        val valid = _tasks.value.filterNot { old ->
+            old.dedupeKey == dedupeKey && old.status == com.kiite.player.core.DownloadTaskStatus.COMPLETED &&
+                (kind.sessionOnly || kind == DownloadTaskKind.UPDATE || kind == DownloadTaskKind.MODEL ||
+                    missing(old))
+        }
+        val result = DownloadTaskMachine.enqueue(valid, draft, now)
         if (result.added) update(result.tasks, persist = true)
         return SubmitResult(result.task, result.outcome)
     }
 
     fun start(id: String) = mutate { DownloadTaskMachine.start(it, id, clock()) }
 
+    @Synchronized
     fun progress(
         id: String,
         doneBytes: Long = 0L,
@@ -98,12 +135,20 @@ class DownloadTaskBoard(
 
     fun resume(id: String) = mutate(persist = true) { DownloadTaskMachine.resume(it, id, clock()) }
 
-    fun cancel(id: String) = mutate(persist = true) { DownloadTaskMachine.cancel(it, id, clock()) }
+    fun cancel(id: String) {
+        mutate { DownloadTaskMachine.cancel(it, id, clock()) }
+        sessionJobs.remove(id)?.cancel()
+    }
 
     fun retry(id: String) = mutate(persist = true) { DownloadTaskMachine.retry(it, id, clock()) }
 
     fun complete(id: String, savedPaths: List<String>) =
-        mutate(persist = true) { DownloadTaskMachine.complete(it, id, savedPaths, clock()) }
+        mutate(persist = true) { tasks ->
+            if (tasks.none { it.id == id && it.running }) return@mutate tasks
+            DownloadTaskMachine.complete(tasks, id, savedPaths, clock()).map { task ->
+                if (task.id == id) task.copy(savedSizes = savedPaths.map { File(it).length() }) else task
+            }
+        }
 
     fun fail(id: String, error: DownloadError) =
         mutate(persist = true) { DownloadTaskMachine.fail(it, id, error, clock()) }
@@ -119,6 +164,7 @@ class DownloadTaskBoard(
     /** 供测试/特殊场景整体写回（例如导入旧数据）；生产路径不直接调。 */
     fun replaceAll(tasks: List<DownloadTask>, persist: Boolean = true) = update(tasks, persist)
 
+    @Synchronized
     private fun mutate(persist: Boolean = true, change: (List<DownloadTask>) -> List<DownloadTask>) {
         val old = _tasks.value
         val next = change(old)

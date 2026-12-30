@@ -301,6 +301,7 @@ private fun CloudDetailBody(
     val scan by vm.scan.collectAsStateWithLifecycle()
     val localTracks = remember(work, scan) { vm.localProjectForCloudWork(work)?.second.orEmpty() }
     val hasLocalCopy = localTracks.isNotEmpty()
+    val ai = workActions(vm, work.title, localTracks)
     // 只有已下载到本机（并在本地曲库识别到）的作品才能播放；云端只展示详情与下载入口
     val canPlay = hasLocalCopy
     val downloadFirstHint = if (work.source == CloudSource.DLSITE) {
@@ -408,6 +409,7 @@ private fun CloudDetailBody(
                     color = scheme.primary,
                 )
             }
+            item(key = "local-ai") { ai.header() }
             item(key = "local-tracks-header") {
                 CloudSectionTitle("本地曲目　" + localTracks.size + " 曲")
             }
@@ -433,6 +435,7 @@ private fun CloudDetailBody(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    com.kiite.player.ui.components.TextAction(text = ai.label(track), onClick = { ai.invoke(track) })
                     Icon(
                         Icons.Default.PlayArrow,
                         "播放 " + track.baseName,
@@ -443,7 +446,7 @@ private fun CloudDetailBody(
         } else {
             item(key = "download-first-hint") {
                 Text(
-                    "尚未下载到本机：下载并解压入库后才能播放；当前仅展示云端详情与下载入口。",
+                    "请先下载音频并入库，即可在这里一键识别台本或翻译。",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs),
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.onSurfaceVariant,

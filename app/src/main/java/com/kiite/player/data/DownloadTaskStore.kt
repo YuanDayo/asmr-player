@@ -38,6 +38,16 @@ class DownloadTaskStore(private val file: File) {
             runCatching { if (file.isFile) file.delete() }
             return
         }
-        AtomicFiles.writeText(file, json.encodeToString(DownloadTaskFile(tasks = tasks)))
+        val records = tasks.map { task ->
+            when (val spec = task.spec) {
+                is com.kiite.player.core.DownloadJobSpec.DlsiteDirect -> task.copy(spec = spec.copy(
+                    url = "", userAgent = null, referer = null, contentDisposition = null))
+                is com.kiite.player.core.DownloadJobSpec.AsmrOne -> task.copy(spec = spec.copy(files = spec.files?.map { node ->
+                    node.copy(source = null, mediaDownloadUrl = null, mediaStreamUrl = null, streamLowQualityUrl = null, children = emptyList())
+                }))
+                else -> task
+            }
+        }
+        AtomicFiles.writeText(file, json.encodeToString(DownloadTaskFile(tasks = records)))
     }
 }

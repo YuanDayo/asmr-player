@@ -182,6 +182,28 @@ class AiSubtitleTaskRunnerTest {
     }
 
     @Test
+    fun resumeSkipsSuccessAndSwitchingLanguageDoesNotRelabelEdits() {
+        val store = newStore()
+        val doc = AiSubtitleDoc(
+            docId = store.docIdFor("B"), trackKey = "B",
+            translation = com.kiite.player.data.ai.AiTranslationMeta(targetLang = "zh-CN"),
+            lines = listOf(
+                AiSubtitleLine(0, 9, "a", "手改", "done", true),
+                AiSubtitleLine(10, 19, "b", "已译", "done"),
+                AiSubtitleLine(20, 29, "c"),
+            ),
+        )
+        store.save(doc)
+        val runner = AiSubtitleTaskRunner(store)
+        val provider = FakeProvider()
+        val resumed = runBlocking { runner.translate(doc, provider, "zh-CN") }
+        assertEquals(listOf(3), provider.requested.flatten().map { it.index })
+        val english = runBlocking { runner.translate(resumed, FakeProvider(), "en") }
+        assertFalse(english.lines.first().userEdited)
+        assertEquals("译:a", english.lines.first().translated)
+    }
+
+    @Test
     fun translateProtectsUserEditedLinesAndPersists() {
         val store = newStore()
         val docId = store.docIdFor("/music/a.mp3")
@@ -243,6 +265,15 @@ class AiSubtitleTaskRunnerTest {
         }
         assertEquals(AiSubtitleLine.STATUS_DONE, first.lines[0].status)
         assertEquals("译:ok", first.lines[0].translated)
+        val progress = ScriptCoverage.from("zh-CN", null, first)
+        assertEquals(1, progress.done)
+        assertEquals(1, progress.failed)
+        assertTrue(!progress.complete)
+        assertEquals(0, ScriptCoverage.from("en", null, first).done)
+        val plain = first.copy(untimed = true, lines = listOf(first.lines.first(), AiSubtitleLine(0, 0, ""), first.lines.last()))
+        val rendered = com.kiite.player.data.ai.AiSubtitleRenderer.toParsedScript(plain)
+        assertEquals("ok\n\nbad", rendered.plainText)
+        assertTrue(rendered.timedLines.isEmpty())
         assertEquals(AiSubtitleLine.STATUS_FAILED, first.lines[1].status)
         assertNull(first.lines[1].translated)
 

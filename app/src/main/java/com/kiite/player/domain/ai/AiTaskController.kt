@@ -113,8 +113,16 @@ class AiTaskController(context: Context, private val scope: CoroutineScope) {
     private val _queue = MutableStateFlow<List<AiQueueItem>>(emptyList())
     val queue: StateFlow<List<AiQueueItem>> = _queue.asStateFlow()
 
-    /** 待翻译的文档（`translate` 排队时暂存，执行时取用；`translateFailed` 从磁盘重新读取最新稿）。 */
     private val pendingDocs = HashMap<String, AiSubtitleDoc>()
+    private val options = HashMap<String, AppSettings>()
+    private var activeKey: String? = null
+    private var activeLanguage: String? = null
+    private val _changes = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val changes = _changes.asStateFlow()
+
+    fun changed(key: String) = synchronized(lock) {
+        _changes.value = _changes.value + (key to ((_changes.value[key] ?: 0L) + 1))
+    }
 
     private val _activeDoc = MutableStateFlow<AiSubtitleDoc?>(null)
     val activeDoc: StateFlow<AiSubtitleDoc?> = _activeDoc.asStateFlow()
@@ -127,13 +135,6 @@ class AiTaskController(context: Context, private val scope: CoroutineScope) {
     // ── 模型下载 ───────────────────────────────────────────────────────────
     fun downloadModel(modelId: String) {
         downloader.start(modelId)
-        AiTaskService.start(app)
-    }
-
-    fun downloadRecommended() {
-        for (m in catalog.recommended()) {
-            if (!manager.isReady(m)) downloader.start(m.modelId)
-        }
         AiTaskService.start(app)
     }
 
@@ -161,6 +162,7 @@ class AiTaskController(context: Context, private val scope: CoroutineScope) {
                 if (it.isActive) it.copy(state = "cancelled", message = "已取消") else it
             }
             pendingDocs.clear()
+            options.clear()
             val cur = _status.value
             _status.value = AiTaskStatus(
                 running = false,
@@ -183,7 +185,10 @@ class AiTaskController(context: Context, private val scope: CoroutineScope) {
     /** 移除队列里还没开始的任务（不打断正在运行的）。 */
     fun removeQueued(itemId: String) {
         synchronized(lock) {
-            _queue.value = _queue.value.filterNot { it.id == itemId && it.state == "queued" }
+            if (_queue.value.none { it.id == itemId && it.state == "queued" }) return
+            _queue.value = _queue.value.filterNot { it.id == itemId }
+            pendingDocs.remove(itemId)
+            options.remove(itemId)
         }
     }
 
@@ -202,12 +207,10 @@ class AiTaskController(context: Context, private val scope: CoroutineScope) {
         if (requests.isEmpty()) return
         synchronized(lock) {
             val activeKeys = _queue.value.filter { it.isActive }.map { it.trackKey }.toSet()
-            val activePaths = _queue.value.filter { it.isActive && it.kind == "generate" }.map { it.trackKey }.toSet()
-            val now = System.currentTimeMillis()
-            val add = requests.filter { it.trackKey !in activeKeys && it.trackKey !in activePaths }
-                .mapIndexed { i, r ->
+            val add = requests.distinctBy { it.trackKey }.filter { it.trackKey !in activeKeys }
+                .map { r ->
                     AiQueueItem(
-                        id = "g${now}_$i",
+                        id = java.util.UUID.randomUUID().toString(),
                         kind = "generate",
                         trackKey = r.trackKey,
                         mediaPath = r.mediaPath,
@@ -215,8 +218,9 @@ class AiTaskController(context: Context, private val scope: CoroutineScope) {
                     )
                 }
             if (add.isEmpty()) return
+            add.forEach { options[it.id] = settings }
             _queue.value = _queue.value + add
-            startWorkerLocked(settings)
+            startWorkerLocked()
         }
     }
 
@@ -243,31 +247,38 @@ class AiTaskController(context: Context, private val scope: CoroutineScope) {
             val activeSameKey = _queue.value.any { it.isActive && it.trackKey == doc.trackKey }
             if (activeSameKey) return
             val item = AiQueueItem(
-                id = "t${System.currentTimeMillis()}",
+                id = java.util.UUID.randomUUID().toString(),
                 kind = if (onlyFailed) "translateFailed" else "translate",
                 trackKey = doc.trackKey,
                 mediaPath = doc.trackPathAtCreation,
                 title = title,
             )
-            pendingDocs[item.id] = doc
+            pendingDocs[item.id] = doc.forTarget(settings.aiTranslateTargetLang)
+            options[item.id] = settings
             _queue.value = _queue.value + item
-            startWorkerLocked(settings)
+            startWorkerLocked()
         }
     }
 
-    private fun startWorkerLocked(settings: AppSettings) {
+    private fun startWorkerLocked() {
         if (job?.isActive == true) return
         job = scope.launch {
             while (true) {
-                val next = synchronized(lock) { _queue.value.firstOrNull { it.state == "queued" } } ?: break
-                val gen = synchronized(lock) { ++generation }
-                updateItem(next.id) { it.copy(state = "running", message = null) }
-                AiTaskService.start(app)
+                val (next, gen, settings) = synchronized(lock) {
+                    if (job?.isCancelled == true || !coroutineContext[Job]!!.isActive) return@launch
+                    val item = _queue.value.firstOrNull { it.state == "queued" } ?: run {
+                        job = null
+                        return@launch
+                    }
+                    updateItem(item.id) { it.copy(state = "running", message = null) }
+                    Triple(item, ++generation, options.remove(item.id)!!)
+                }
                 try {
+                    AiTaskService.start(app)
                     when (next.kind) {
                         "translate", "translateFailed" -> {
                             val onlyFailed = next.kind == "translateFailed"
-                            val doc = (if (onlyFailed) null else synchronized(lock) { pendingDocs.remove(next.id) })
+                            val doc = synchronized(lock) { pendingDocs.remove(next.id) }
                                 ?: store.loadForTrack(next.trackKey)
                             if (doc == null) {
                                 fail(gen, "translate", next.trackKey, next.title, "找不到要翻译的字幕稿")
@@ -278,11 +289,14 @@ class AiTaskController(context: Context, private val scope: CoroutineScope) {
                         else -> runGenerate(gen, next.trackKey, next.mediaPath, next.title, settings)
                     }
                 } catch (e: CancellationException) {
+                    changed(next.trackKey)
                     updateItem(next.id) { it.copy(state = "cancelled", message = "已取消") }
                     throw e
                 } catch (t: Throwable) {
-                    updateItem(next.id) { it.copy(state = "failed", message = t.message?.takeIf { it.isNotBlank() } ?: "AI 任务失败") }
+                    fail(gen, next.kind, next.trackKey, next.title, t.message?.takeIf { it.isNotBlank() } ?: "AI 任务失败")
                 }
+                if (synchronized(lock) { gen != generation }) return@launch
+                changed(next.trackKey)
                 val st = _status.value
                 val ok = st.stage == "done"
                 updateItem(next.id) {
@@ -292,7 +306,6 @@ class AiTaskController(context: Context, private val scope: CoroutineScope) {
                     )
                 }
             }
-            synchronized(lock) { job = null }
         }
     }
 
@@ -396,6 +409,10 @@ class AiTaskController(context: Context, private val scope: CoroutineScope) {
             }
         }
         val failed = finalDoc.lines.count { it.status == AiSubtitleLine.STATUS_FAILED }
+        if (failed > 0 && !finalDoc.hasTranslation) {
+            fail(gen, "translate", trackKey, title, "识别原文已保留，全部翻译失败，请检查翻译配置后重试")
+            return
+        }
         val msg = buildString {
             append("AI 字幕已生成（共 ${finalDoc.lines.size} 句")
             if (finalDoc.hasTranslation) append("，已翻译")
@@ -441,6 +458,10 @@ class AiTaskController(context: Context, private val scope: CoroutineScope) {
             )
             setActiveDoc(gen, updated)
             val failed = updated.lines.count { it.status == AiSubtitleLine.STATUS_FAILED }
+            if (!updated.hasTranslation || updated.translation?.targetLang != target) {
+                fail(gen, "translate", doc.trackKey, title, "没有成功翻译的句子，请检查翻译配置后重试")
+                return
+            }
             val msg = if (failed > 0) "翻译完成，仍有 $failed 句失败（可切换本地模型或重试失败行）" else "字幕翻译完成"
             succeed(gen, "translate", doc.trackKey, title, msg)
         } catch (e: CancellationException) {
@@ -490,8 +511,7 @@ class AiTaskController(context: Context, private val scope: CoroutineScope) {
             val profileId = backend.removePrefix("cloud:").takeIf { it.isNotBlank() && backend.startsWith("cloud:") }
                 ?: settings.aiCloudActiveProfile
             val cfg = cloudStore.load()
-            val profile = cfg.profiles.firstOrNull { it.id == profileId }
-                ?: cfg.profiles.firstOrNull { it.id == cfg.activeProfileId }
+            val profile = cfg.profiles.firstOrNull { it.id == (profileId?.takeIf(String::isNotBlank) ?: cfg.activeProfileId) }
                 ?: return null
             val origins = settings.aiCleartextOrigins.lines().map { it.trim() }.filter { it.isNotEmpty() }
             val gate = CloudHttpGate(
@@ -544,26 +564,37 @@ class AiTaskController(context: Context, private val scope: CoroutineScope) {
 
     private fun setActiveDoc(gen: Int, doc: AiSubtitleDoc?) {
         synchronized(lock) {
-            if (gen == generation) _activeDoc.value = doc
+            if (gen == generation && doc != null && activeKey == doc.trackKey) {
+                _activeDoc.value = activeLanguage?.let(doc::forTarget) ?: doc
+            }
         }
     }
 
     /** 明确读盘加载某曲已有 AI 稿（换曲 / 接入显示）。 */
-    fun loadDocIntoActive(trackKey: String): AiSubtitleDoc? {
-        val doc = store.loadForTrack(trackKey)
-        _activeDoc.value = doc
-        return doc
+    fun loadDocIntoActive(trackKey: String, language: String? = null): AiSubtitleDoc? {
+        synchronized(lock) {
+            activeKey = trackKey
+            activeLanguage = language
+            val doc = store.loadForTrack(trackKey)
+            return (if (language != null) doc?.forTarget(language) else doc).also { _activeDoc.value = it }
+        }
     }
 
-    fun clearActiveDoc() {
+    fun clearActiveDoc() = synchronized(lock) {
+        activeKey = null
         _activeDoc.value = null
     }
 
-    /** 逐句编辑译文后落盘并同步当前活动文档（不打断运行中任务）。 */
-    fun saveEditedDoc(doc: AiSubtitleDoc): Boolean {
-        val ok = store.save(doc)
-        if (ok) _activeDoc.value = doc
-        return ok
+    fun saveEditedDoc(expected: AiSubtitleDoc, doc: AiSubtitleDoc): Boolean = synchronized(lock) {
+        val stored = store.loadForTrack(expected.trackKey)
+        val current = activeLanguage?.let { stored?.forTarget(it) } ?: stored
+        if (activeKey != expected.trackKey || doc.trackKey != expected.trackKey || doc.docId != expected.docId ||
+            _queue.value.any { it.isActive && it.trackKey == expected.trackKey } ||
+            current != expected || !store.save(doc)
+        ) return false
+        _activeDoc.value = doc
+        changed(doc.trackKey)
+        true
     }
 
     /**

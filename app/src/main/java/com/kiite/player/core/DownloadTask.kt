@@ -3,17 +3,25 @@ package com.kiite.player.core
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/**
- * 下载任务（D1）：一次「DLsite 已购作品 / DLsite 网页直链 / asmr.one 作品」下载的完整生命周期记录。
- *
- * 为什么要有它：以前两个下载器各自只有一个易失的 `State`，页面离开、进程被杀之后
- * 什么也不剩——既看不出上次卡在哪一步，也没法区分「暂停」和「取消」，更没有「排队」。
- * 这里把任务本身做成可序列化的记录：状态迁移是纯函数（[DownloadTaskMachine]），
- * 落盘由 `data/DownloadTaskStore` 负责，执行仍由两个下载器各自完成。
- */
 enum class DownloadTaskKind {
     DLSITE,
     ASMRONE,
+    MODEL,
+    UPDATE,
+    SUBTITLE,
+    COVER,
+    TRANSFER;
+
+    val sessionOnly get() = this == SUBTITLE || this == TRANSFER || this == COVER
+    val label get() = when (this) {
+        DLSITE -> "DLsite"
+        ASMRONE -> "asmr.one"
+        MODEL -> "AI 模型"
+        UPDATE -> "应用更新"
+        SUBTITLE -> "在线字幕"
+        COVER -> "作品封面"
+        TRANSFER -> "换机接收"
+    }
 }
 
 enum class DownloadTaskStatus {
@@ -115,6 +123,13 @@ object DownloadErrors {
 /** 下载任务从哪来：持久化时只记必要信息，不保存 Cookie 等敏感数据。 */
 @Serializable
 sealed interface DownloadJobSpec {
+    @Serializable
+    @SerialName("model")
+    data class Model(val id: String, val revision: String) : DownloadJobSpec
+
+    @Serializable
+    @SerialName("update")
+    data class Update(val tag: String, val sha256: String) : DownloadJobSpec
 
     /** DLsite 已购作品（按编号重新解析直链）。 */
     @Serializable
@@ -163,6 +178,7 @@ data class DownloadTask(
     val error: String? = null,
     val errorHint: String? = null,
     val savedPaths: List<String> = emptyList(),
+    val savedSizes: List<Long> = emptyList(),
     /** 解压入库是否已经完成（完成后只导入一次）。 */
     val imported: Boolean = false,
     val importedAtMs: Long? = null,

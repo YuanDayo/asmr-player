@@ -57,6 +57,9 @@ class CloudSubtitleController(
                     _state.value = RemoteSubtitleUi(stableKey = stableKey, title = ref.path, parsed = parsed)
                 }
             } catch (e: CancellationException) {
+                if (currentKey == stableKey && job == coroutineContext[Job]) {
+                    _state.value = RemoteSubtitleUi(stableKey = stableKey, title = ref.path, error = "字幕下载已取消，可重试")
+                }
                 throw e
             } catch (e: Exception) {
                 if (currentKey == stableKey) {

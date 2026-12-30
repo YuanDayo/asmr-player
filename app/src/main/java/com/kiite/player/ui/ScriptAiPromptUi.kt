@@ -62,6 +62,8 @@ internal fun ScriptNoScriptAiActions(
     aiTask: AiTaskStatus,
     onPickScript: () -> Unit,
 ) {
+    val current by vm.currentTrack.collectAsStateWithLifecycle()
+    val actions = workActions(vm, current?.folderName.orEmpty(), listOfNotNull(current), player = true, pickScript = onPickScript)
     val canGen = vm.aiCanGenerate()
     if (aiTask.running) {
         Text(
@@ -76,7 +78,7 @@ internal fun ScriptNoScriptAiActions(
     }
     PrimaryAction(
         text = "AI 生成字幕",
-        onClick = { vm.aiGenerateForCurrent() },
+        onClick = { current?.let { actions.invoke(it) } },
         enabled = !aiTask.running,
     )
     Spacer(Modifier.height(Spacing.sm))
@@ -101,7 +103,7 @@ internal fun ScriptNoScriptAiActions(
  * 预览卡高度有限，只放一行「AI 生成字幕」+「字幕与 AI 设置」，缺模型时给一行提示。
  */
 @Composable
-internal fun ScriptCompactAiActions(vm: MainViewModel, aiTask: AiTaskStatus) {
+internal fun ScriptCompactAiActions(vm: MainViewModel, aiTask: AiTaskStatus, onGenerate: () -> Unit) {
     val canGen = vm.aiCanGenerate()
     val scheme = MaterialTheme.colorScheme
     if (aiTask.running) {
@@ -127,7 +129,7 @@ internal fun ScriptCompactAiActions(vm: MainViewModel, aiTask: AiTaskStatus) {
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextAction(text = "AI 生成字幕", onClick = { vm.aiGenerateForCurrent() })
+            TextAction(text = "一键识别台本", onClick = onGenerate)
             Spacer(Modifier.width(Spacing.xs))
             TextAction(text = "字幕与 AI 设置", onClick = { vm.requestOpenAiSettings() })
         }
@@ -157,12 +159,12 @@ internal fun ScriptNoChinesePrompt(
     val parsed = script.parsed ?: return
     if (parsed.isEmpty) return
     val isAiScript = script.attachment?.scriptPath?.startsWith("ai://") == true
-    val hasChinese = if (isAiScript) aiDoc?.hasTranslation == true else looksLikeChinese(parsed.plainText)
-    if (hasChinese) return
-
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val current by vm.currentTrack.collectAsStateWithLifecycle()
+    val actions = workActions(vm, current?.baseName.orEmpty(), listOfNotNull(current), player = true)
     val target = AiLanguages.displayName(settings.aiTranslateTargetLang)
-    val hasAiTranslation = aiDoc?.hasTranslation == true
+    val hasAiTranslation = actions.states[current?.path]?.complete == true
+    if (isAiScript && hasAiTranslation || !isAiScript && actions.states[current?.path]?.originalMatches == true) return
     val timedCount = parsed.timedLines.size
 
     Column(
@@ -175,19 +177,19 @@ internal fun ScriptNoChinesePrompt(
     ) {
         Text(
             when {
-                hasAiTranslation -> "已有中文译文"
-                isAiScript -> "AI 字幕还没有中文译文"
-                else -> "当前台本没有中文译文"
+                hasAiTranslation -> "已有${target}译文"
+                isAiScript -> "AI 字幕可翻译为$target"
+                else -> "当前台本可翻译为$target"
             },
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
             when {
-                hasAiTranslation -> "点下方按钮切到中文 AI 译文（双语显示）。"
+                hasAiTranslation -> "点下方按钮查看${target}译文。"
                 isAiScript -> "用 AI 把这份字幕翻译为" + target + "（本地模型不上传文本到云端）。"
                 timedCount > 0 -> "用 AI 把当前台本翻译为" + target + "（保留原文时间轴与逐句校准）。"
-                else -> "当前是纯文本台本，可用「AI 生成字幕」生成带时间轴的中文字幕。"
+                else -> "按原文段落翻译，保留空行。"
             },
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -206,24 +208,12 @@ internal fun ScriptNoChinesePrompt(
             verticalArrangement = Arrangement.Center,
         ) {
             when {
-                hasAiTranslation -> PrimaryAction(
-                    text = "查看中文译文",
-                    onClick = { vm.aiShowChineseTranslation() },
-                )
-                isAiScript -> PrimaryAction(
-                    text = "翻译为" + target,
-                    onClick = { vm.aiTranslateCurrentDoc(onlyFailed = false) },
-                    enabled = !aiTask.running,
-                )
-                timedCount > 0 -> PrimaryAction(
-                    text = "翻译为" + target,
-                    onClick = { vm.aiTranslateExistingScript() },
-                    enabled = !aiTask.running,
+                hasAiTranslation && aiDoc?.translation?.targetLang == settings.aiTranslateTargetLang -> PrimaryAction(
+                    text = "查看${target}译文", onClick = { vm.aiShowTranslation() },
                 )
                 else -> PrimaryAction(
-                    text = "AI 生成字幕",
-                    onClick = { vm.aiGenerateForCurrent() },
-                    enabled = !aiTask.running,
+                    text = if (hasAiTranslation) "查看译文" else "翻译为$target",
+                    onClick = { current?.let { actions.invoke(it) } }, enabled = !aiTask.running,
                 )
             }
             if (aiTask.running) {
@@ -231,13 +221,6 @@ internal fun ScriptNoChinesePrompt(
             }
             TextAction(text = "字幕与 AI 设置", onClick = { vm.requestOpenAiSettings() })
         }
-        if (!vm.aiCanGenerate() && !aiTask.running && !hasAiTranslation) {
-            Text(
-                "还没下载语音识别模型 / VAD 组件？可在「字幕与 AI」里下载或导入。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = Spacing.xxs),
-            )
-        }
+
     }
 }

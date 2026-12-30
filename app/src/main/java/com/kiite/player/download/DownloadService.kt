@@ -241,11 +241,15 @@ class DownloadService : Service() {
         d: DlsiteDownloader.State?,
         u: Model?,
     ): Notification {
+        val task = com.kiite.player.domain.DownloadTasks.getOrNull()?.tasks?.value?.firstOrNull {
+            it.running && !it.kind.sessionOnly && it.kind != com.kiite.player.core.DownloadTaskKind.MODEL
+        }
         val open = PendingIntent.getActivity(
             this,
             0,
             Intent(this, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("downloadId", task?.id.orEmpty())
             },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
@@ -294,7 +298,7 @@ class DownloadService : Service() {
                     } else {
                         "暂停"
                     }
-                    b.addAction(0, pauseLabel, actionIntent(m.kind, pause = true))
+                    b.addAction(0, pauseLabel, actionIntent(m.kind, task?.id, pause = true))
                 }
                 val label = if (running.size > 1) {
                     when (m.kind) {
@@ -305,7 +309,7 @@ class DownloadService : Service() {
                 } else {
                     "取消"
                 }
-                b.addAction(0, label, actionIntent(m.kind, pause = false))
+                b.addAction(0, label, actionIntent(m.kind, task?.id, pause = false))
             }
             if (primary.percent != null) {
                 b.setProgress(100, primary.percent!!, false)
@@ -318,7 +322,7 @@ class DownloadService : Service() {
         return b.build()
     }
 
-    private fun actionIntent(kind: String, pause: Boolean): PendingIntent = PendingIntent.getBroadcast(
+    private fun actionIntent(kind: String, id: String?, pause: Boolean): PendingIntent = PendingIntent.getBroadcast(
         this,
         // requestCode 必须按类型 + 动作区分：PendingIntent 匹配不看 extras，
         // 复用同一个 requestCode 时后一个按钮会把先前按钮的 kind / 动作覆盖掉
@@ -330,6 +334,7 @@ class DownloadService : Service() {
         // 显式指定接收器：Android 8+ 对清单注册的隐式广播有拦截，显式最稳
         Intent(this, DownloadCancelReceiver::class.java)
             .setAction(if (pause) ACTION_PAUSE else ACTION_CANCEL)
+            .putExtra("downloadId", id)
             .putExtra(EXTRA_KIND, kind),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
@@ -365,7 +370,12 @@ internal object DownloadNotificationActions {
     fun perform(app: android.app.Application, kind: String?, pause: Boolean) {
         val board = com.kiite.player.domain.DownloadTasks.getOrNull()
         when (kind) {
-            DownloadService.KIND_UPDATE -> UpdateDownloads.get(app).cancel()
+            DownloadService.KIND_UPDATE -> {
+                board?.tasks?.value?.firstOrNull { it.running && it.kind == com.kiite.player.core.DownloadTaskKind.UPDATE }?.let {
+                    if (pause) board.pause(it.id) else board.cancel(it.id)
+                }
+                UpdateDownloads.get(app).cancel()
+            }
             DownloadService.KIND_DLSITE -> {
                 val task = board?.let {
                     com.kiite.player.core.DownloadTaskUi.findRunning(
@@ -405,6 +415,8 @@ class DownloadCancelReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action
         if (action != DownloadService.ACTION_CANCEL && action != DownloadService.ACTION_PAUSE) return
+        val id = intent.getStringExtra("downloadId") ?: return
+        if (com.kiite.player.domain.DownloadTasks.getOrNull()?.find(id)?.running != true) return
         val app = context.applicationContext as android.app.Application
         DownloadNotificationActions.perform(
             app,
