@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Menu
@@ -121,6 +122,7 @@ fun QuickSideDrawerOverlay(
     onOpenDlsite: () -> Unit,
     onOpenKikoeru: () -> Unit,
     onOpenFavorites: () -> Unit,
+    onOpenDownloads: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     works: List<SidebarWork> = emptyList(),
     onOpenWork: (SidebarWork) -> Unit = {},
@@ -158,6 +160,7 @@ fun QuickSideDrawerOverlay(
                     onOpenDlsite = onOpenDlsite,
                     onOpenKikoeru = onOpenKikoeru,
                     onOpenFavorites = onOpenFavorites,
+                    onOpenDownloads = onOpenDownloads,
                     onOpenSettings = onOpenSettings,
                     works = works,
                     onOpenWork = onOpenWork,
@@ -186,6 +189,7 @@ private fun QuickSideDrawerPanel(
     onOpenDlsite: () -> Unit,
     onOpenKikoeru: () -> Unit,
     onOpenFavorites: () -> Unit,
+    onOpenDownloads: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     works: List<SidebarWork> = emptyList(),
     onOpenWork: (SidebarWork) -> Unit = {},
@@ -289,6 +293,15 @@ private fun QuickSideDrawerPanel(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
             ) {
+                if (q.isEmpty() || matches("下载管理", "下载")) {
+                    if (q.isEmpty()) SidebarSectionLabel("常用操作")
+                    SidebarTextRow(
+                        title = "下载管理",
+                        subtitle = "查看下载中、排队与已完成任务",
+                        icon = Icons.Default.Download,
+                        onClick = onOpenDownloads,
+                    )
+                }
                 if (q.isNotEmpty()) {
                     if (workHits.isNotEmpty()) {
                         SidebarSectionLabel("作品 · " + workHits.size)
@@ -529,29 +542,39 @@ private fun SidebarTextRow(
     subtitle: String,
     onClick: () -> Unit,
     error: Boolean = false,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
 ) {
-    Column(
+    Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = TouchTarget.row)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = Spacing.xl, vertical = Spacing.sm),
-        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (subtitle.isNotBlank()) {
+        if (icon != null) {
+            Icon(icon, null, Modifier.size(IconSize.md), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(Spacing.sm))
+        }
+        Column(
+            Modifier.weight(1f),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+        ) {
             Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                title,
+                style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

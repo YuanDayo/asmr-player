@@ -987,11 +987,9 @@ fun PlayerScreen(
                     add(
                         MoreItem(
                             Icons.Default.Image,
-                            "查看图片",
-                            onClick = {
-                                showPlaylist = false
-                                viewerIndex = 0
-                            },
+                            if (showImages) "切回台本" else "查看图片",
+                            selected = showImages,
+                            onClick = { showImages = !showImages; showPlaylist = false },
                         ),
                     )
                 }
@@ -1656,6 +1654,22 @@ fun PlayerScreen(
                                 }
                                 TextButton(onClick = { vm.queueReset() }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.sm)) { Text("重置") }
                                 TextButton(onClick = { showAddToQueue = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.sm)) { Text("＋ 加入") }
+                            }
+                        }
+                    }
+                    showImages -> {
+                        {
+                            // 图片墙（2.6.2 样式）：留一个回台本的出口，行为与播放列表卡一致
+                            IconButton(
+                                onClick = { showImages = false },
+                                modifier = Modifier.size(ControlSize.inline),
+                            ) {
+                                Icon(
+                                    Icons.Default.MenuBook,
+                                    "回到台本",
+                                    Modifier.size(IconSize.sm),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }
@@ -2394,6 +2408,9 @@ fun PlayerScreen(
                             )
                         }
                     }
+                    // 阅读模式（台本占满整页）与 2.6.2 样式的图片墙都让内容卡独占页面；
+                    // 图片墙由「更多 → 查看图片」切换，收起头图区与走带。
+                    val panelOnly = reading || showImages
                     Column(
                         Modifier
                             .fillMaxSize()
@@ -2436,7 +2453,7 @@ fun PlayerScreen(
                         ) {
                             Column(Modifier.fillMaxWidth()) {
                                 androidx.compose.animation.AnimatedVisibility(
-                                    visible = !reading,
+                                    visible = !panelOnly,
                                     enter = collapseEnter(),
                                     exit = collapseExit(),
                                     modifier = Modifier.onSizeChanged { topBlockPx = it.height },
@@ -2470,6 +2487,11 @@ fun PlayerScreen(
                                             artSize = heroArtSize,
                                             onCollapsedHeight = { heroCollapsedPx = it },
                                             onExpandedHeight = { heroExpandedPx = it },
+                                            scriptNoScriptAiActions = if (!isRemote) {
+                                                { ScriptCompactAiActions(vm = vm, aiTask = aiTaskForPrompt) }
+                                            } else {
+                                                null
+                                            },
                                             modifier = Modifier.draggable(
                                                 state = dragState,
                                                 orientation = Orientation.Vertical,
@@ -2488,11 +2510,11 @@ fun PlayerScreen(
                                     Modifier
                                         .sheetHeight(
                                             reservePx = {
-                                                if (reading) 0 else with(density) { PlayerDim.sheetControlsMin.toPx() }.toInt()
+                                                if (panelOnly) 0 else with(density) { PlayerDim.sheetControlsMin.toPx() }.toInt()
                                             },
                                         ) {
-                                            if (reading) {
-                                                ((pageHpx - padOf()).coerceAtLeast(0f) * progressOf()).roundToInt()
+                                            if (panelOnly) {
+                                                ((pageHpx - topReservePx - padOf()).coerceAtLeast(0f) * progressOf()).roundToInt()
                                             } else {
                                                 0
                                             }
@@ -2503,7 +2525,7 @@ fun PlayerScreen(
                                     contentCard()
                                 }
                                 androidx.compose.animation.AnimatedVisibility(
-                                    visible = !reading,
+                                    visible = !panelOnly,
                                     enter = collapseEnter(),
                                     exit = collapseExit(),
                                 ) {
@@ -2703,6 +2725,17 @@ fun PlayerScreen(
                         },
                         onOpenInfo = { workDetailV2 = true },
                         onPickScript = { showScriptPicker = true },
+                        noScriptAiActions = if (!isRemote) {
+                            {
+                                ScriptNoScriptAiActions(
+                                    vm = vm,
+                                    aiTask = aiTaskForPrompt,
+                                    onPickScript = { showScriptPicker = true },
+                                )
+                            }
+                        } else {
+                            null
+                        },
                         onClose = { scriptFullV2 = false },
                         accent = coverTint,
                         isPlaying = ui.isPlaying,
@@ -3533,6 +3566,8 @@ internal fun PlayerHeroMorph(
     artSize: androidx.compose.ui.unit.Dp,
     onCollapsedHeight: (Int) -> Unit,
     onExpandedHeight: (Int) -> Unit,
+    /** 无台本时台本预览卡里的 AI 入口（全屏播放页传入）。 */
+    scriptNoScriptAiActions: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -3668,6 +3703,7 @@ internal fun PlayerHeroMorph(
                     onPickScript = onPickScript,
                     allowPick = allowPick,
                     onCardBounds = onScriptCardBounds,
+                    noScriptAiActions = scriptNoScriptAiActions,
                 )
             }
         }

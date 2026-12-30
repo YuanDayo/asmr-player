@@ -1462,6 +1462,11 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
             vm.requestLibrary(LibraryIntent(openFavorites = true))
             tab = TAB_LIBRARY
         },
+        onOpenDownloads = {
+            quickDrawerOpen = false
+            settingsDownloadsRequest = true
+            tab = TAB_SETTINGS
+        },
         onOpenSettings = {
             quickDrawerOpen = false
             tab = TAB_SETTINGS

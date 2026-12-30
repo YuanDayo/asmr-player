@@ -3814,6 +3814,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
 
     // ---------- 字幕与 AI（P1）----------
+    /**
+     * 曲目行的台本概要：把已生成的 AI 字幕稿一并纳入（与播放页按 track.path 读取同一份结果），
+     * 避免详情页只认磁盘台本而误报「未匹配到台本」。已有磁盘台本时沿用原概要。
+     */
+    fun scriptSummaryOf(
+        track: TrackEntry,
+        aiDoc: com.kiite.player.data.ai.AiSubtitleDoc? =
+            if (track.primaryScript == null) aiTasks.docFor(track.path) else null,
+    ): String = com.kiite.player.core.ProjectTexts.scriptSummary(
+        track,
+        aiScriptLines = aiDoc?.lines?.size ?: 0,
+        aiScriptTranslated = aiDoc?.hasTranslation == true,
+    )
+
     private fun resolvedAiMode(doc: com.kiite.player.data.ai.AiSubtitleDoc, mode: String): String {
         val hasTr = doc.hasTranslation
         return when (mode) {
@@ -3822,6 +3836,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (hasTr) mode else com.kiite.player.data.ai.AiDisplayModes.ORIGINAL
             else -> com.kiite.player.data.ai.AiDisplayModes.ORIGINAL
         }
+    }
+
+    fun aiDocumentFor(trackKey: String): com.kiite.player.data.ai.AiSubtitleDoc? = aiTasks.docFor(trackKey)
+
+    fun aiModelsForGenerate(): List<com.kiite.player.data.ai.AiModelEntry> {
+        val asr = aiTasks.catalog.find(_settings.value.aiAsrModelId)
+            ?: aiTasks.catalog.models.firstOrNull { it.kind == com.kiite.player.data.ai.AiModelKinds.ASR }
+        val required = asr?.let { listOf(it) + it.dependsOn.mapNotNull(aiTasks.catalog::find) }.orEmpty()
+        return required.distinctBy { it.modelId }.filterNot { aiTasks.hasModel(it.modelId) }
+    }
+
+    fun aiModelsForTranslation(): List<com.kiite.player.data.ai.AiModelEntry> {
+        if (_settings.value.aiTranslateBackend.startsWith("cloud")) return emptyList()
+        return listOfNotNull(aiTasks.localMtModel()).filterNot { aiTasks.hasModel(it.modelId) }
+    }
+
+    fun aiTranslationConfigured(): Boolean {
+        val settings = _settings.value
+        if (!settings.aiTranslateBackend.startsWith("cloud")) return aiModelsForTranslation().isEmpty()
+        val cfg = aiTasks.cloudStore.load()
+        val profileId = settings.aiTranslateBackend.removePrefix("cloud:")
+            .takeIf { it.isNotBlank() && settings.aiTranslateBackend.startsWith("cloud:") }
+            ?: settings.aiCloudActiveProfile
+        val profile = cfg.profiles.firstOrNull { it.id == profileId }
+            ?: cfg.profiles.firstOrNull { it.id == cfg.activeProfileId }
+            ?: return false
+        return profile.baseUrl.isNotBlank() && profile.model.isNotBlank() &&
+            aiTasks.cloudStore.loadApiKey(profile.id)?.isNotBlank() == true
     }
 
     fun aiModelReady(modelId: String): Boolean = aiTasks.hasModel(modelId)
@@ -3933,14 +3975,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun aiGenerateForCurrent() {
         val track = playback.currentTrack.value ?: run { say("当前没有正在播放的本地曲目"); return }
-        if (aiTasks.status.value.running) { say("已有 AI 字幕任务在运行，请稍候"); return }
+        aiGenerateForTrack(track)
+    }
+
+    fun aiGenerateForTrack(track: TrackEntry) {
         val title = File(track.path).nameWithoutExtension
+        val queued = aiTasks.queue.value.any { it.isActive && it.trackKey == track.path }
+        if (queued) { say("该音轨已有 AI 任务，请稍候"); return }
         aiTasks.generate(track.path, track.path, title, _settings.value)
     }
 
     fun aiTranslateCurrentDoc(onlyFailed: Boolean = false) {
         val track = playback.currentTrack.value ?: run { say("当前没有正在播放的本地曲目"); return }
-        if (aiTasks.status.value.running) { say("已有 AI 字幕任务在运行，请稍候"); return }
+        aiTranslateDocument(track, onlyFailed)
+    }
+
+    fun aiTranslateDocument(track: TrackEntry, onlyFailed: Boolean = false) {
         val doc = aiTasks.docFor(track.path) ?: aiActiveDoc.value?.takeIf { it.trackKey == track.path }
         if (doc == null || doc.lines.isEmpty()) { say("当前没有可翻译的字幕"); return }
         if (onlyFailed && doc.lines.none { it.status == com.kiite.player.data.ai.AiSubtitleLine.STATUS_FAILED }) {
@@ -3951,14 +4001,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun aiTranslateExistingScript() {
         val track = playback.currentTrack.value ?: run { say("当前没有正在播放的本地曲目"); return }
-        if (aiTasks.status.value.running) { say("已有 AI 字幕任务在运行，请稍候"); return }
-        val lines = scripts.script.value.parsed?.timedLines.orEmpty()
-        if (lines.isEmpty()) { say("当前没有带时间轴的台本可翻译"); return }
-        val fp = scripts.fingerprint()
+        val script = scripts.script.value
+        val attachment = script.attachment ?: run { say("当前没有可翻译的台本"); return }
+        val parsed = script.parsed ?: run { say("台本还没有读取完成"); return }
+        aiTranslateScript(track, attachment.scriptPath, parsed)
+    }
+
+    fun aiTranslateScript(track: TrackEntry, scriptPath: String, parsed: ParsedScript) {
+        if (parsed.isEmpty) { say("这份台本没有可翻译的文字"); return }
+        val timed = parsed.timedLines
+        val textLines = if (timed.isNotEmpty()) {
+            timed.map { Triple(it.startMs, it.endMs, it.text) }
+        } else {
+            parsed.plainText.lineSequence().map { it.trim() }.filter { it.isNotBlank() }
+                .map { Triple(0L, 0L, it) }.toList()
+        }
+        if (textLines.isEmpty()) { say("这份台本没有可翻译的文字"); return }
+        val fingerprint = if (timed.isNotEmpty()) {
+            com.kiite.player.core.ReadingState.fingerprintTimed(timed)
+        } else {
+            com.kiite.player.core.ReadingState.fingerprintPlain(parsed.plainText)
+        }
         val existing = aiTasks.docFor(track.path)
         val doc = if (
             existing != null && existing.sourceKind == com.kiite.player.data.ai.AiSubtitleDoc.SOURCE_EXISTING &&
-            existing.sourceScriptFingerprint == fp && existing.lines.size == lines.size
+            existing.sourceScriptFingerprint == fingerprint && existing.lines.size == textLines.size
         ) {
             existing
         } else {
@@ -3967,12 +4034,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 trackKey = track.path,
                 trackPathAtCreation = track.path,
                 sourceKind = com.kiite.player.data.ai.AiSubtitleDoc.SOURCE_EXISTING,
-                sourceScriptFingerprint = fp,
+                sourceScriptFingerprint = fingerprint,
                 createdAtEpochMs = System.currentTimeMillis(),
-                lines = lines.map { com.kiite.player.data.ai.AiSubtitleLine(it.startMs, it.endMs ?: it.startMs, it.text) },
+                lines = textLines.map { (start, end, text) ->
+                    com.kiite.player.data.ai.AiSubtitleLine(start, end ?: start, text)
+                },
             )
         }
+        val queued = aiTasks.queue.value.any { it.isActive && it.trackKey == track.path }
+        if (queued) { say("该音轨已有 AI 任务，请稍候"); return }
         aiTasks.translate(doc, File(track.path).nameWithoutExtension, _settings.value)
+    }
+
+    suspend fun parseScriptForTrack(track: TrackEntry): Pair<String, ParsedScript>? {
+        val attachment = track.primaryScript ?: return null
+        return attachment.scriptPath to repo.parseScript(attachment.scriptPath)
     }
 
     /** 从播放页台本框跳到「设置 → 字幕与 AI」页（AppRoot 监听并切页）。 */

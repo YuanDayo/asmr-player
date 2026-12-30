@@ -6,10 +6,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kiite.player.ai.translate.AiLanguages
 import com.kiite.player.data.ai.AiSubtitleDoc
@@ -91,6 +94,52 @@ internal fun ScriptNoScriptAiActions(
     )
     Spacer(Modifier.height(Spacing.xs))
     TextAction(text = "前往「字幕与 AI」设置", onClick = { vm.requestOpenAiSettings() })
+}
+
+/**
+ * 全屏播放页（大封面）台本预览卡的空态 AI 入口：
+ * 预览卡高度有限，只放一行「AI 生成字幕」+「字幕与 AI 设置」，缺模型时给一行提示。
+ */
+@Composable
+internal fun ScriptCompactAiActions(vm: MainViewModel, aiTask: AiTaskStatus) {
+    val canGen = vm.aiCanGenerate()
+    val scheme = MaterialTheme.colorScheme
+    if (aiTask.running) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "AI · " + aiTask.stageLabel + " · " + aiTask.title + (aiTask.percent?.let { " · $it%" } ?: ""),
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Spacer(Modifier.width(Spacing.xs))
+            TextAction(text = "取消任务", onClick = { vm.aiCancelTask() })
+        }
+    } else {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextAction(text = "AI 生成字幕", onClick = { vm.aiGenerateForCurrent() })
+            Spacer(Modifier.width(Spacing.xs))
+            TextAction(text = "字幕与 AI 设置", onClick = { vm.requestOpenAiSettings() })
+        }
+    }
+    if (!canGen && !aiTask.running) {
+        Text(
+            "首次使用需先下载语音识别模型与 VAD 组件（约 240 MB）",
+            style = MaterialTheme.typography.labelSmall,
+            color = scheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
 }
 
 /**

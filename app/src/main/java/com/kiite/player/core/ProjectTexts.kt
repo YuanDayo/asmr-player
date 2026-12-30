@@ -7,9 +7,21 @@ package com.kiite.player.core
  */
 object ProjectTexts {
 
-    /** 台本概要：曲目行的副标题文案（未匹配 / 格式 · 文件名 · 是否可逐句同步）。 */
-    fun scriptSummary(track: TrackEntry): String {
-        val primary = track.primaryScript ?: return "未匹配到台本"
+    /**
+     * 台本概要：曲目行的副标题文案（未匹配 / 格式 · 文件名 · 是否可逐句同步）。
+     * 没有磁盘台本但已有 AI 字幕稿时按 AI 稿展示（区分原文 / 已有译文），不再误报「未匹配到台本」。
+     */
+    fun scriptSummary(
+        track: TrackEntry,
+        aiScriptLines: Int = 0,
+        aiScriptTranslated: Boolean = false,
+    ): String {
+        val primary = track.primaryScript
+        if (primary == null) {
+            if (aiScriptLines <= 0) return "未匹配到台本"
+            val translated = if (aiScriptTranslated) "已翻译" else "原文"
+            return "AI 字幕 · " + translated + " · 可逐句同步"
+        }
         val manual = if (primary.manual) "手动 · " else ""
         val extra = if (track.scripts.size > 1) " 等 ${track.scripts.size} 份" else ""
         val timed = if (primary.format.isTimed) " · 可逐句同步" else ""

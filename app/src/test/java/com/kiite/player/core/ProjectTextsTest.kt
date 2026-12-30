@@ -59,6 +59,33 @@ class ProjectTextsTest {
     }
 
     @Test
+    fun `没有磁盘台本时已有 AI 字幕稿不再显示未匹配`() {
+        val t = track(emptyList())
+        assertEquals(
+            "AI 字幕 · 原文 · 可逐句同步",
+            ProjectTexts.scriptSummary(t, aiScriptLines = 3),
+        )
+        assertEquals(
+            "AI 字幕 · 已翻译 · 可逐句同步",
+            ProjectTexts.scriptSummary(t, aiScriptLines = 3, aiScriptTranslated = true),
+        )
+        // 空稿（无有效句）仍算未匹配
+        assertEquals(
+            "未匹配到台本",
+            ProjectTexts.scriptSummary(t, aiScriptLines = 0, aiScriptTranslated = true),
+        )
+        // 已有磁盘台本时沿用磁盘台本概要
+        assertEquals(
+            "文本 · story.txt",
+            ProjectTexts.scriptSummary(
+                track(listOf(script())),
+                aiScriptLines = 3,
+                aiScriptTranslated = true,
+            ),
+        )
+    }
+
+    @Test
     fun `作品摘要展示章节 曲目 台本 压缩包与分级`() {
         val project = ProjectEntry(
             path = "/lib/RJ001",

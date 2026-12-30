@@ -523,6 +523,8 @@ internal fun ScriptPreviewV2(
     onPickScript: () -> Unit,
     allowPick: Boolean = true,
     onCardBounds: (androidx.compose.ui.geometry.Rect) -> Unit = {},
+    /** 无台本时额外显示的 AI 入口（全屏播放页传入；V2 原型调用不传时保持原样）。 */
+    noScriptAiActions: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val parsed = script.parsed
@@ -656,6 +658,7 @@ internal fun ScriptPreviewV2(
                     color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
                     textAlign = TextAlign.Center,
                 )
+                noScriptAiActions?.invoke()
             }
         }
     }
@@ -761,6 +764,8 @@ internal fun PlayerScriptFullV2(
     onPrev: () -> Unit = {},
     onNext: () -> Unit = {},
     onOpenPlaylist: () -> Unit = {},
+    /** 无台本空态的 AI 入口（全屏台本页）：传了就用它替换仅「选择台本」的按钮。 */
+    noScriptAiActions: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
     /** 顶栏的拖拽修饰（从台本全文页下滑缩回预览卡）。 */
     headerDragModifier: Modifier = Modifier,
@@ -894,11 +899,15 @@ internal fun PlayerScriptFullV2(
                     )
                     if (allowLineActions) {
                         Spacer(Modifier.height(Spacing.md))
-                        PrimaryAction(
-                            text = "选择台本",
-                            onClick = onPickScript,
-                            icon = Icons.Default.Description,
-                        )
+                        if (noScriptAiActions != null) {
+                            noScriptAiActions()
+                        } else {
+                            PrimaryAction(
+                                text = "选择台本",
+                                onClick = onPickScript,
+                                icon = Icons.Default.Description,
+                            )
+                        }
                     }
                 }
             }

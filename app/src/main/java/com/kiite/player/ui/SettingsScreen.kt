@@ -404,6 +404,11 @@ fun SettingsScreen(
                             searchFocusAnchor = null
                             route = SettingsRoute.Page(SettingsPage.PROFILE)
                         },
+                        onOpenDownloads = {
+                            lastGroup = null
+                            searchFocusAnchor = null
+                            route = SettingsRoute.Page(SettingsPage.DOWNLOADS)
+                        },
                         onOpenGroup = { group ->
                             lastGroup = null
                             searchFocusAnchor = null
@@ -448,9 +453,11 @@ internal fun SettingsHome(
     vm: MainViewModel,
     settings: AppSettings,
     onOpenProfile: () -> Unit,
+    onOpenDownloads: () -> Unit,
     onOpenGroup: (SettingsGroup) -> Unit,
     onOpenSearchEntry: (SettingsSearchEntry) -> Unit = {},
 ) {
+    val downloadTasks by vm.downloadTasks.collectAsStateWithLifecycle()
     val loginState by vm.dlsiteLoginState.collectAsStateWithLifecycle()
     val favoritesState by vm.cloudFavoritesState.collectAsStateWithLifecycle()
     var searchQuery by remember { mutableStateOf("") }
@@ -491,6 +498,12 @@ internal fun SettingsHome(
                     " · DLsite " + dlsiteStateLabel(loginState) +
                     " · kikoeru " + kikoeruAccountLabel(favoritesState),
             ) { onOpenProfile() }
+            MiuixDivider()
+            MiuixSettingsRow(
+                icon = Icons.Default.Download,
+                title = SettingsPage.DOWNLOADS.label,
+                summary = downloadsSummary(downloadTasks, settings),
+            ) { onOpenDownloads() }
             SettingsGroup.entries.forEach { group ->
                 MiuixDivider()
                 MiuixSettingsRow(
