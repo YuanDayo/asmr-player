@@ -10,6 +10,32 @@ plugins {
 val appVersionName = "2.6.5"
 val appVersionCode = 117
 
+// ── AI 原生依赖（P0 起）────────────────────────────────────────────────────────
+// AAR 与 llama.cpp 源码都不进 Git，放在 .tmp/ai-deps/；缺失时由 prepareAiDeps 任务
+// 自动调用 scripts/prepare_ai_deps.py 下载并按脚本内硬编码的 SHA-256 校验。
+val aiDepsDir = rootProject.layout.projectDirectory.dir(".tmp/ai-deps")
+val sherpaAar = aiDepsDir.file("sherpa-onnx-static-link-onnxruntime-2.0.4.aar").asFile
+val llamaSrcDir = aiDepsDir.dir("llama.cpp-2bbde6cd123cb9e344cb7fe4f58746c7f28a204d").asFile
+
+val prepareAiDeps = tasks.register<Exec>("prepareAiDeps") {
+    group = "kiite"
+    description = "拉取并校验 AI 原生依赖（sherpa-onnx 静态 AAR + llama.cpp 源码）到 .tmp/ai-deps/"
+    workingDir(rootProject.projectDir)
+    commandLine("python", "scripts/prepare_ai_deps.py")
+    inputs.file(rootProject.file("scripts/prepare_ai_deps.py"))
+    outputs.file(sherpaAar)
+    outputs.file(File(llamaSrcDir, "src/llama-arch.cpp"))
+}
+
+// 会消费 AAR / llama.cpp 源码的任务先跑 prepareAiDeps；已就绪时按 outputs 跳过，不重复下载。
+tasks.matching {
+    it.name == "preBuild" ||
+        it.name.startsWith("configureCMake") ||
+        it.name.startsWith("buildCMake") ||
+        it.name.endsWith("AarMetadata") ||
+        (it.name.startsWith("merge") && it.name.endsWith("JniLibFolders"))
+}.configureEach { dependsOn(prepareAiDeps) }
+
 // 签名：本地读仓库根目录 keystore.properties（已在 .gitignore 里），CI 读环境变量。
 // 私钥绝不进仓库。四项信息缺一不可；**release 变体不许回退 debug 签名** ——
 // debug keystore 每台机器都不一样，回退一次就会签出一个谁也覆盖不上的包。
@@ -41,6 +67,8 @@ if (providers.gradleProperty("requireReleaseSigning").orNull == "true" && !hasRe
 android {
     namespace = "com.kiite.player"
     compileSdk = 35
+    // 与 ubuntu-latest 预装 NDK 对齐，避免 AGP 自动下载默认的 27.0.x
+    ndkVersion = "27.3.13750724"
 
     defaultConfig {
         applicationId = "com.kiite.player"
@@ -49,6 +77,21 @@ android {
         versionCode = appVersionCode
         versionName = appVersionName
         vectorDrawables { useSupportLibrary = true }
+
+        // 原生推理只打 arm64-v8a（sherpa AAR 自带四套 ABI，必须裁剪）。
+        ndk { abiFilters += listOf("arm64-v8a") }
+        externalNativeBuild {
+            cmake {
+                arguments += listOf("-DLLAMA_SRC=${llamaSrcDir.absolutePath.replace('\\', '/')}")
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.31.5"
+        }
     }
 
     signingConfigs {
@@ -134,6 +177,9 @@ dependencies {
     implementation(libs.pdfbox.android)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+
+    // sherpa-onnx 静态链接 onnxruntime 的 AAR（仅 arm64-v8a，SHA-256 由准备脚本校验）
+    implementation(files(sherpaAar))
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

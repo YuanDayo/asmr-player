@@ -570,6 +570,8 @@ fun PlayerScreen(
     val isRemote = track == null && remoteTrack != null
     val ui by vm.player.collectAsStateWithLifecycle()
     val localScript by vm.script.collectAsStateWithLifecycle()
+    val aiDocForPrompt by vm.aiActiveDoc.collectAsStateWithLifecycle()
+    val aiTaskForPrompt by vm.aiTask.collectAsStateWithLifecycle()
     val script = if (isRemote) {
         com.kiite.player.domain.ScriptUi(
             parsed = remoteSubtitle.parsed,
@@ -1386,41 +1388,53 @@ fun PlayerScreen(
                     LoadingState(message = if (isRemote) "正在加载在线字幕…" else "正在解析台本…", rows = 4)
                 }
                 script.parsed != null && !script.parsed!!.isEmpty -> {
-                    // 台本区不再有常驻状态条与底部偏移面板，整块高度都留给台词本身
-                    ScriptPanel(
-                        parsed = script.parsed!!,
-                        positionMs = ui.positionMs,
-                        durationMs = ui.durationMs,
-                        autoScroll = settings.autoScroll,
-                        speed = settings.scrollSpeed,
-                        fontScale = settings.scriptFontScale,
-                        onSeek = { vm.seekTo(it) },
-                        onLongPressLine = { if (!isRemote) calibrateLine = it },
-                        // 只在当前这一集里找，别集的行号没有意义；云端字幕同样支持逐句书签
-                        bookmarkedLines = bookmarkedLines,
-                        onToggleLineBookmark = { vm.toggleLineBookmark(it) },
-                        allowLineActions = true,
-                        lineHeightScale = settings.scriptLineHeight,
-                        fontFamily = when (settings.scriptFontFamily) {
-                            "serif" -> FontFamily.Serif
-                            "mono" -> FontFamily.Monospace
-                            else -> FontFamily.SansSerif
-                        },
-                        theme = ScriptReadTheme.of(settings.scriptTheme),
-                        readingKey = readingKey,
-                        savedReading = savedReading,
-                        onSaveReading = { vm.saveReadingPosition(it) },
-                    )
+                    // 台本框里先给「没中文台本」的 AI 提示（有中文或已是中文则不显示），再显示台词本身
+                    Column(Modifier.fillMaxSize()) {
+                        if (!isRemote) {
+                            ScriptNoChinesePrompt(
+                                vm = vm,
+                                script = script,
+                                aiDoc = aiDocForPrompt,
+                                aiTask = aiTaskForPrompt,
+                            )
+                        }
+                        Box(Modifier.fillMaxWidth().weight(1f)) {
+                            ScriptPanel(
+                                parsed = script.parsed!!,
+                                positionMs = ui.positionMs,
+                                durationMs = ui.durationMs,
+                                autoScroll = settings.autoScroll,
+                                speed = settings.scrollSpeed,
+                                fontScale = settings.scriptFontScale,
+                                onSeek = { vm.seekTo(it) },
+                                onLongPressLine = { if (!isRemote) calibrateLine = it },
+                                // 只在当前这一集里找，别集的行号没有意义；云端字幕同样支持逐句书签
+                                bookmarkedLines = bookmarkedLines,
+                                onToggleLineBookmark = { vm.toggleLineBookmark(it) },
+                                allowLineActions = true,
+                                lineHeightScale = settings.scriptLineHeight,
+                                fontFamily = when (settings.scriptFontFamily) {
+                                    "serif" -> FontFamily.Serif
+                                    "mono" -> FontFamily.Monospace
+                                    else -> FontFamily.SansSerif
+                                },
+                                theme = ScriptReadTheme.of(settings.scriptTheme),
+                                readingKey = readingKey,
+                                savedReading = savedReading,
+                                onSaveReading = { vm.saveReadingPosition(it) },
+                            )
+                        }
+                    }
                 }
                 else -> {
-                    // 台本空态：本地给出「选择台本」出路；远端只提示无字幕，加载失败时允许重试
+                    // 台本空态：本地给出「AI 生成字幕 / 选择已有台本 / 字幕与 AI 设置」出路；远端只提示无字幕，加载失败时允许重试
                     Column(
                         Modifier.fillMaxSize().padding(Spacing.xl),
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            script.error ?: if (isRemote) "本曲没有在线字幕" else "没有可显示的台本",
+                            script.error ?: if (isRemote) "本曲没有在线字幕" else "还没有台本",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -1435,10 +1449,10 @@ fun PlayerScreen(
                                 )
                             }
                         } else {
-                            PrimaryAction(
-                                text = "选择台本",
-                                onClick = { showScriptPicker = true },
-                                icon = Icons.Default.Description,
+                            ScriptNoScriptAiActions(
+                                vm = vm,
+                                aiTask = aiTaskForPrompt,
+                                onPickScript = { showScriptPicker = true },
                             )
                         }
                     }

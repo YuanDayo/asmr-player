@@ -8,7 +8,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7f52ff?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![License](https://img.shields.io/github/license/YuanDayo/asmr-player?label=License&color=lightgrey)](LICENSE)
 
-[**⬇ 下载正式版（稳定）**](https://github.com/YuanDayo/asmr-player/releases/latest) ｜ [下载测试版（Pre-release）](https://github.com/YuanDayo/asmr-player/releases) ｜ [更新日志](CHANGELOG.md) ｜ [常见问题](#常见问题)
+[**⬇ 下载正式版（稳定）**](https://github.com/YuanDayo/asmr-player/releases/latest) ｜ [下载测试版（Pre-release）](https://github.com/YuanDayo/asmr-player/releases) ｜ [更新日志](CHANGELOG.md) ｜ [**使用说明**](docs/USER-GUIDE.md) ｜ [常见问题](#常见问题)
 
 ![Kiite Player](docs/promo/banner-2.6.1.png)
 
@@ -99,6 +99,7 @@ asmr/
 - **阅读体验**：重新打开自动回到**上次读到的位置**；台本与插图可**同屏分栏**并拖动比例；时间轴支持单句微调、整体偏移、批量复制到其他集。
 - **手动指定**：任意曲目可手动选择台本覆盖自动匹配，随时清除回落。
 - **可选写入标签**：默认绝不改原文件；主动操作时才把歌词写进 MP3 `USLT` / FLAC `LYRICS` / M4A `©lyr`。
+- **AI 字幕与自动翻译**：本地 Silero VAD + SenseVoiceSmall 识别生成带时间轴字幕（默认本地 Hy-MT3 翻译，也可用自配的 OpenAI 兼容云端 API），模型应用内按需下载或导入，支持原文/译文/双语与导出 SRT/VTT；详见 [使用说明 · AI 字幕与自动翻译](docs/USER-GUIDE.md#4-ai-字幕与自动翻译重点)。
 
 ### 在线资源与下载
 

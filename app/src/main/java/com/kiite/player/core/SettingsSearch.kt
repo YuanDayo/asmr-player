@@ -19,6 +19,7 @@ enum class SettingsSearchPage(val label: String) {
     APPEARANCE("外观与皮肤"),
     LIBRARY("曲库与扫描"),
     SCRIPT("台本与音频"),
+    AI("字幕与 AI"),
     PLAYBACK("播放与列表"),
     DOWNLOADS("下载管理"),
     COMPAT("系统兼容与权限"),
@@ -91,6 +92,10 @@ object SettingsSearchIndex {
         SettingsSearchEntry(
             "page-script", "台本与音频", SettingsSearchGroup.GENERAL, SettingsSearchPage.SCRIPT,
             keywords = listOf("台本", "音频", "匹配", "阅读", "自动跟随", "图文并行", "悬浮窗", "歌词"),
+        ),
+        SettingsSearchEntry(
+            "page-ai-subtitle", "字幕与 AI", SettingsSearchGroup.GENERAL, SettingsSearchPage.AI,
+            keywords = listOf("字幕", "识别", "翻译", "asr", "ai 字幕", "ai字幕", "模型", "云端", "api", "语音识别", "hy-mt3", "sensevoice", "下载模型", "本地翻译", "局域网", "ollama"),
         ),
         SettingsSearchEntry(
             "action-script-report", "台本匹配报告", SettingsSearchGroup.TOOLS,

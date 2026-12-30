@@ -1292,6 +1292,7 @@ internal fun AboutPage(vm: MainViewModel) {
         SwitchRow("启动时不提示更新（仍可手动检查）", settings.noUpdatePrompt, vm::setNoUpdatePrompt)
         TextButton(onClick = { vm.say("邮件地址已复制") ; copyEmail(context) }) { Text("复制联系邮箱") }
 
+        TextAction(text = "使用说明（GitHub）", onClick = { uriHandler.openUri(AppInfo.USER_GUIDE_URL) })
         TextButton(onClick = { uriHandler.openUri(AppInfo.REPO_URL) }) { Text("开源页（GitHub）") }
         TextButton(onClick = { openGithubBugReport(context, vm) }) { Text("反馈 Bug（GitHub Issues）") }
         TextButton(onClick = { uriHandler.openUri(AppInfo.BILIBILI_URL) }) {

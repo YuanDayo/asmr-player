@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 1,
+  "models": [
+    {
+      "modelId": "silero-vad",
+      "displayName": "Silero VAD",
+      "kind": "vad",
+      "versionTag": "v1.0",
+      "sizeBytes": 643854,
+      "licenseId": "MIT",
+      "licenseTextAsset": "licenses/silero-vad-MIT.txt",
+      "attribution": "Silero VAD by snakers4 (MIT), distributed via k2-fsa/sherpa-onnx asr-models",
+      "sourceCommit": "k2-fsa/sherpa-onnx asr-models/silero_vad.onnx",
+      "recommended": true,
+      "dependsOn": [],
+      "files": [
+        {
+          "path": "silero_vad.onnx",
+          "sizeBytes": 643854,
+          "sha256": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
+          "urls": [
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
+          ]
+        }
+      ]
+    },
+    {
+      "modelId": "sensevoice-small-int8-20240717",
+      "displayName": "SenseVoiceSmall INT8",
+      "kind": "asr",
+      "versionTag": "2024-07-17",
+      "sizeBytes": 239549735,
+      "licenseId": "FunASR Model License v1.1",
+      "licenseTextAsset": "licenses/SenseVoiceSmall-MODEL_LICENSE.md",
+      "attribution": "SenseVoiceSmall by FunAudioLLM / Tongyi Lab (Alibaba); ONNX INT8 export by k2-fsa/sherpa-onnx",
+      "sourceCommit": "2365baeacb507f821a0c8120fcee3d484dba7a07",
+      "recommended": true,
+      "dependsOn": ["silero-vad"],
+      "files": [
+        {
+          "path": "model.int8.onnx",
+          "sizeBytes": 239233841,
+          "sha256": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
+          "urls": [
+            "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/model.int8.onnx"
+          ]
+        },
+        {
+          "path": "tokens.txt",
+          "sizeBytes": 315894,
+          "sha256": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc",
+          "urls": [
+            "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/tokens.txt"
+          ]
+        }
+      ]
+    },
+    {
+      "modelId": "hy-mt3-1.8b-q4km",
+      "displayName": "Hy-MT3-1.8B Q4_K_M",
+      "kind": "mt",
+      "versionTag": "0296962",
+      "sizeBytes": 1348432160,
+      "licenseId": "Apache-2.0",
+      "licenseTextAsset": "licenses/Hy-MT3-1.8B-LICENSE.txt",
+      "attribution": "Hy-MT3-1.8B by Tencent Hunyuan (Apache-2.0)",
+      "sourceCommit": "02969629feae5b30a9c084179517a5de188f8862",
+      "recommended": true,
+      "dependsOn": [],
+      "files": [
+        {
+          "path": "Hy-MT3-1.8B-Q4_K_M.gguf",
+          "sizeBytes": 1348432160,
+          "sha256": "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942",
+          "urls": [
+            "https://modelscope.cn/models/Tencent-Hunyuan/Hy-MT3-1.8B-GGUF/resolve/master/Hy-MT3-1.8B-Q4_K_M.gguf",
+            "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/02969629feae5b30a9c084179517a5de188f8862/Hy-MT3-1.8B-Q4_K_M.gguf"
+          ]
+        }
+      ]
+    },
+    {
+      "modelId": "qwen3-asr-0.6b-int8-20260325",
+      "displayName": "Qwen3-ASR-0.6B INT8（高精度可选）",
+      "kind": "asr",
+      "versionTag": "2026-03-25",
+      "sizeBytes": 987015347,
+      "licenseId": "Apache-2.0",
+      "licenseTextAsset": "licenses/Qwen3-ASR-0.6B-Apache-2.0.txt",
+      "attribution": "Qwen3-ASR-0.6B by Qwen Team, Alibaba (Apache-2.0); ONNX INT8 export by k2-fsa/sherpa-onnx",
+      "sourceCommit": "68818b2313fe77bd06f6a7c5068ff3ef59d02b8a",
+      "recommended": false,
+      "dependsOn": ["silero-vad"],
+      "files": [
+        {
+          "path": "conv_frontend.onnx",
+          "sizeBytes": 44148281,
+          "sha256": "d22dc4423e0940e49884e903d2ea2f7e5567c14fc1aed97e4e26d6b8f208ef9e",
+          "urls": [
+            "https://huggingface.co/csukuangfj2/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25/resolve/68818b2313fe77bd06f6a7c5068ff3ef59d02b8a/conv_frontend.onnx"
+          ]
+        },
+        {
+          "path": "encoder.int8.onnx",
+          "sizeBytes": 182491662,
+          "sha256": "60748d3e6744a57c9c91e1b17424a6c2990567e8adceb0783940c03ed98fa9d9",
+          "urls": [
+            "https://huggingface.co/csukuangfj2/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25/resolve/68818b2313fe77bd06f6a7c5068ff3ef59d02b8a/encoder.int8.onnx"
+          ]
+        },
+        {
+          "path": "decoder.int8.onnx",
+          "sizeBytes": 755914231,
+          "sha256": "4f6885be5959ae26af3089d38ee7972c5fafbeeb1cf8d5e76eab6d8b61ca5771",
+          "urls": [
+            "https://huggingface.co/csukuangfj2/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25/resolve/68818b2313fe77bd06f6a7c5068ff3ef59d02b8a/decoder.int8.onnx"
+          ]
+        },
+        {
+          "path": "tokenizer/vocab.json",
+          "sizeBytes": 2776833,
+          "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+          "urls": [
+            "https://huggingface.co/csukuangfj2/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25/resolve/68818b2313fe77bd06f6a7c5068ff3ef59d02b8a/tokenizer/vocab.json"
+          ]
+        },
+        {
+          "path": "tokenizer/merges.txt",
+          "sizeBytes": 1671853,
+          "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+          "urls": [
+            "https://huggingface.co/csukuangfj2/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25/resolve/68818b2313fe77bd06f6a7c5068ff3ef59d02b8a/tokenizer/merges.txt"
+          ]
+        },
+        {
+          "path": "tokenizer/tokenizer_config.json",
+          "sizeBytes": 12487,
+          "sha256": "4942d005604266809309cabc9f4e9cb89ce855d59b14681fdc0e1cc62ea26c4c",
+          "urls": [
+            "https://huggingface.co/csukuangfj2/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25/resolve/68818b2313fe77bd06f6a7c5068ff3ef59d02b8a/tokenizer/tokenizer_config.json"
+          ]
+        }
+      ]
+    }
+  ]
+}

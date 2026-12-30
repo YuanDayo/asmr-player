@@ -161,6 +161,26 @@ data class AppSettings(
     val featureTourSeen: Int = 0,
     /** 内容显示模式：local 本地 / online 在线 / fusion 融合（默认，沿用旧行为）。 */
     val displayMode: String = "fusion",
+    /** 字幕与 AI（P1）：默认识别模型、源/目标语言、翻译后端、显示方式与网络策略（详见计划书 §16.3）。 */
+    val aiAsrModelId: String = "sensevoice-small-int8-20240717",
+    val aiAsrSourceLang: String = "auto",
+    val aiAsrShowEventTags: Boolean = true,
+    val aiAsrAutoTranslate: Boolean = false,
+    /** Qwen3-ASR 热词（逗号 / 换行分隔）；留空时自动使用术语表原文。 */
+    val aiAsrHotwords: String = "",
+    /** 翻译文风预设（`natural` / `affectionate` / `faithful`）。 */
+    val aiMtStyle: String = "natural",
+    /** 简单术语表（每行一条 `原文=译法`）。 */
+    val aiGlossary: String = "",
+    val aiTranslateBackend: String = "local",
+    val aiTranslateTargetLang: String = "zh-CN",
+    val aiDisplayLanguage: String = "original",
+    val aiBilingualTranslatedFirst: Boolean = true,
+    val aiAutoSwitchAiScript: Boolean = true,
+    val aiCloudActiveProfile: String? = null,
+    val aiNetworkMode: String = "secure",
+    /** 自定义允许明文 HTTP 的 origin（规范化 `http://host:port`，换行分隔）。 */
+    val aiCleartextOrigins: String = "",
 )
 
 private val Context.dataStore by preferencesDataStore(name = "asmr_settings")
@@ -238,6 +258,21 @@ class SettingsStore(private val context: Context) {
         val ONBOARDING_VERSION = intPreferencesKey("onboarding_version")
         val FEATURE_TOUR_SEEN = intPreferencesKey("feature_tour_seen")
         val DISPLAY_MODE = stringPreferencesKey("display_mode")
+        val AI_ASR_MODEL_ID = stringPreferencesKey("ai_asr_model_id")
+        val AI_ASR_SOURCE_LANG = stringPreferencesKey("ai_asr_source_lang")
+        val AI_ASR_SHOW_EVENT_TAGS = booleanPreferencesKey("ai_asr_show_event_tags")
+        val AI_ASR_AUTO_TRANSLATE = booleanPreferencesKey("ai_asr_auto_translate")
+        val AI_ASR_HOTWORDS = stringPreferencesKey("ai_asr_hotwords")
+        val AI_MT_STYLE = stringPreferencesKey("ai_mt_style")
+        val AI_GLOSSARY = stringPreferencesKey("ai_glossary")
+        val AI_TRANSLATE_BACKEND = stringPreferencesKey("ai_translate_backend")
+        val AI_TRANSLATE_TARGET_LANG = stringPreferencesKey("ai_translate_target_lang")
+        val AI_DISPLAY_LANGUAGE = stringPreferencesKey("ai_display_language")
+        val AI_BILINGUAL_TRANSLATED_FIRST = booleanPreferencesKey("ai_bilingual_translated_first")
+        val AI_AUTO_SWITCH_AI_SCRIPT = booleanPreferencesKey("ai_auto_switch_ai_script")
+        val AI_CLOUD_ACTIVE_PROFILE = stringPreferencesKey("ai_cloud_active_profile")
+        val AI_NETWORK_MODE = stringPreferencesKey("ai_network_mode")
+        val AI_CLEARTEXT_ORIGINS = stringPreferencesKey("ai_cleartext_origins")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -317,6 +352,21 @@ class SettingsStore(private val context: Context) {
             // 没有这个 key 的旧安装 = 0（没看过教程）→ 升级后弹一次新功能教程
             featureTourSeen = p[Keys.FEATURE_TOUR_SEEN] ?: 0,
             displayMode = p[Keys.DISPLAY_MODE] ?: "fusion",
+            aiAsrModelId = p[Keys.AI_ASR_MODEL_ID] ?: "sensevoice-small-int8-20240717",
+            aiAsrSourceLang = p[Keys.AI_ASR_SOURCE_LANG] ?: "auto",
+            aiAsrShowEventTags = p[Keys.AI_ASR_SHOW_EVENT_TAGS] ?: true,
+            aiAsrAutoTranslate = p[Keys.AI_ASR_AUTO_TRANSLATE] ?: false,
+            aiAsrHotwords = p[Keys.AI_ASR_HOTWORDS] ?: "",
+            aiMtStyle = p[Keys.AI_MT_STYLE] ?: "natural",
+            aiGlossary = p[Keys.AI_GLOSSARY] ?: "",
+            aiTranslateBackend = p[Keys.AI_TRANSLATE_BACKEND] ?: "local",
+            aiTranslateTargetLang = p[Keys.AI_TRANSLATE_TARGET_LANG] ?: "zh-CN",
+            aiDisplayLanguage = p[Keys.AI_DISPLAY_LANGUAGE] ?: "original",
+            aiBilingualTranslatedFirst = p[Keys.AI_BILINGUAL_TRANSLATED_FIRST] ?: true,
+            aiAutoSwitchAiScript = p[Keys.AI_AUTO_SWITCH_AI_SCRIPT] ?: true,
+            aiCloudActiveProfile = p[Keys.AI_CLOUD_ACTIVE_PROFILE],
+            aiNetworkMode = p[Keys.AI_NETWORK_MODE] ?: "secure",
+            aiCleartextOrigins = p[Keys.AI_CLEARTEXT_ORIGINS] ?: "",
         )
     }
 
@@ -396,6 +446,25 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setDisplayMode(value: String) =
         context.dataStore.edit { it[Keys.DISPLAY_MODE] = value }
+
+    // ── 字幕与 AI（P1）────────────────────────────────────────────────────
+    suspend fun setAiAsrModelId(value: String) = context.dataStore.edit { it[Keys.AI_ASR_MODEL_ID] = value }
+    suspend fun setAiAsrSourceLang(value: String) = context.dataStore.edit { it[Keys.AI_ASR_SOURCE_LANG] = value }
+    suspend fun setAiAsrShowEventTags(value: Boolean) = context.dataStore.edit { it[Keys.AI_ASR_SHOW_EVENT_TAGS] = value }
+    suspend fun setAiAsrAutoTranslate(value: Boolean) = context.dataStore.edit { it[Keys.AI_ASR_AUTO_TRANSLATE] = value }
+    suspend fun setAiAsrHotwords(value: String) = context.dataStore.edit { it[Keys.AI_ASR_HOTWORDS] = value }
+    suspend fun setAiMtStyle(value: String) = context.dataStore.edit { it[Keys.AI_MT_STYLE] = value }
+    suspend fun setAiGlossary(value: String) = context.dataStore.edit { it[Keys.AI_GLOSSARY] = value }
+    suspend fun setAiTranslateBackend(value: String) = context.dataStore.edit { it[Keys.AI_TRANSLATE_BACKEND] = value }
+    suspend fun setAiTranslateTargetLang(value: String) = context.dataStore.edit { it[Keys.AI_TRANSLATE_TARGET_LANG] = value }
+    suspend fun setAiDisplayLanguage(value: String) = context.dataStore.edit { it[Keys.AI_DISPLAY_LANGUAGE] = value }
+    suspend fun setAiBilingualTranslatedFirst(value: Boolean) = context.dataStore.edit { it[Keys.AI_BILINGUAL_TRANSLATED_FIRST] = value }
+    suspend fun setAiAutoSwitchAiScript(value: Boolean) = context.dataStore.edit { it[Keys.AI_AUTO_SWITCH_AI_SCRIPT] = value }
+    suspend fun setAiCloudActiveProfile(value: String?) = context.dataStore.edit { p ->
+        if (value == null) p.remove(Keys.AI_CLOUD_ACTIVE_PROFILE) else p[Keys.AI_CLOUD_ACTIVE_PROFILE] = value
+    }
+    suspend fun setAiNetworkMode(value: String) = context.dataStore.edit { it[Keys.AI_NETWORK_MODE] = value }
+    suspend fun setAiCleartextOrigins(value: String) = context.dataStore.edit { it[Keys.AI_CLEARTEXT_ORIGINS] = value }
 
     suspend fun setThemeFromCover(value: Boolean) =
         context.dataStore.edit { it[Keys.THEME_FROM_COVER] = value }
@@ -550,5 +619,20 @@ class SettingsStore(private val context: Context) {
         // 新功能教程：老备份里没有这个字段（解码为 0），不能因此让恢复备份的人重看教程；
         // 取当前值与备份值的较大者。
         p[Keys.FEATURE_TOUR_SEEN] = maxOf(p[Keys.FEATURE_TOUR_SEEN] ?: 0, value.featureTourSeen)
+        p[Keys.AI_ASR_MODEL_ID] = value.aiAsrModelId
+        p[Keys.AI_ASR_SOURCE_LANG] = value.aiAsrSourceLang
+        p[Keys.AI_ASR_SHOW_EVENT_TAGS] = value.aiAsrShowEventTags
+        p[Keys.AI_ASR_AUTO_TRANSLATE] = value.aiAsrAutoTranslate
+        p[Keys.AI_ASR_HOTWORDS] = value.aiAsrHotwords
+        p[Keys.AI_MT_STYLE] = value.aiMtStyle
+        p[Keys.AI_GLOSSARY] = value.aiGlossary
+        p[Keys.AI_TRANSLATE_BACKEND] = value.aiTranslateBackend
+        p[Keys.AI_TRANSLATE_TARGET_LANG] = value.aiTranslateTargetLang
+        p[Keys.AI_DISPLAY_LANGUAGE] = value.aiDisplayLanguage
+        p[Keys.AI_BILINGUAL_TRANSLATED_FIRST] = value.aiBilingualTranslatedFirst
+        p[Keys.AI_AUTO_SWITCH_AI_SCRIPT] = value.aiAutoSwitchAiScript
+        value.aiCloudActiveProfile?.let { p[Keys.AI_CLOUD_ACTIVE_PROFILE] = it } ?: p.remove(Keys.AI_CLOUD_ACTIVE_PROFILE)
+        p[Keys.AI_NETWORK_MODE] = value.aiNetworkMode
+        p[Keys.AI_CLEARTEXT_ORIGINS] = value.aiCleartextOrigins
     }
 }

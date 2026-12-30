@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- P0 真机探针只存在于 debug 变体，不会进 release 包 -->
+    <application>
+        <activity
+            android:name="com.kiite.player.p0.P0ProbeActivity"
+            android:exported="true"
+            android:label="P0 Probe" />
+    </application>
+</manifest>

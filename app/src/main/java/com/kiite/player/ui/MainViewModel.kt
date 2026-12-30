@@ -98,6 +98,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val settingsStore = SettingsStore(app)
     private val connection = PlayerConnection(app)
 
+    // ── 字幕与 AI（P1，应用级单例）────────────────────────────────────────
+    private val aiTasks: com.kiite.player.domain.ai.AiTaskController =
+        com.kiite.player.domain.ai.AiTasks.get(app)
+
     /** B3：台本关系锚点（文件内容指纹 + 相对路径），路径变化后据它安全重定位。 */
     private val relationAnchorStore = com.kiite.player.data.RelationAnchorStore(app)
     private val anchorMutex = Mutex()
@@ -294,6 +298,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 全部台本校准（键 = 台本路径/内嵌歌词音频路径），跨集复制偏移预览用。 */
     val scriptCalibrations: StateFlow<Map<String, com.kiite.player.core.ScriptCalibration>> = scripts.calibrations
 
+    /** AI 字幕任务状态 / 模型下载状态 / 当前曲目的 AI 稿（UI 订阅）。 */
+    val aiTask: StateFlow<com.kiite.player.domain.ai.AiTaskStatus> = aiTasks.status
+    val aiDownloadStates: StateFlow<Map<String, com.kiite.player.data.ai.AiDownloadState>> = aiTasks.downloader.states
+    val aiActiveDoc: StateFlow<com.kiite.player.data.ai.AiSubtitleDoc?> = aiTasks.activeDoc
+    val aiModels: List<com.kiite.player.data.ai.AiModelEntry> get() = aiTasks.catalog.models
+    val aiQueue: StateFlow<List<com.kiite.player.domain.ai.AiQueueItem>> = aiTasks.queue
+
+    private val _aiRevision = MutableStateFlow(0)
+    val aiRevision: StateFlow<Int> = _aiRevision.asStateFlow()
+
+    private val _aiSettingsRequests = MutableStateFlow(0)
+    val aiSettingsRequests: StateFlow<Int> = _aiSettingsRequests.asStateFlow()
+
+    private val _aiCloudTest = MutableStateFlow<com.kiite.player.domain.ai.AiCloudTestResult?>(null)
+    val aiCloudTest: StateFlow<com.kiite.player.domain.ai.AiCloudTestResult?> = _aiCloudTest.asStateFlow()
+
     /** 当前曲目的封面：优先项目文件夹里的封面图，其次音频内嵌封面。 */
     private val _currentCover = MutableStateFlow<String?>(null)
     val currentCover: StateFlow<String?> = _currentCover.asStateFlow()
@@ -305,6 +325,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (remote != null) _currentCover.value = remote.coverUrl
                 else if (playback.currentTrack.value == null) _currentCover.value = null
             }
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            aiTasks.status.collect { st -> onAiTaskStatus(st) }
         }
     }
 
@@ -3206,7 +3232,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- 台本（转发到 ScriptController） ----------
 
-    private fun loadScriptFor(track: TrackEntry) = scripts.loadFor(track)
+    private fun loadScriptFor(track: TrackEntry) {
+        val settings = _settings.value
+        val doc = aiTasks.docFor(track.path)
+        val prefs = aiTasks.store.loadSourcePrefs()
+        val locked = prefs.lockedSourceKey[track.path]
+        val useAi = doc != null && doc.lines.isNotEmpty() && (
+            locked == com.kiite.player.domain.ai.SubtitlePresentationResolver.KEY_AI ||
+                (locked == null && settings.aiAutoSwitchAiScript && track.primaryScript == null)
+            )
+        if (useAi && doc != null) {
+            aiTasks.loadDocIntoActive(track.path)
+            val mode = resolvedAiMode(doc, settings.aiDisplayLanguage)
+            scripts.loadGenerated(
+                doc.docId,
+                com.kiite.player.data.ai.AiSubtitleRenderer.toParsedScript(doc, mode, settings.aiBilingualTranslatedFirst),
+                "AI 字幕",
+            )
+        } else {
+            if (doc != null) aiTasks.loadDocIntoActive(track.path) else aiTasks.clearActiveDoc()
+            scripts.loadFor(track)
+        }
+    }
 
     fun loadAttachment(att: ScriptAttachment) = scripts.loadAttachment(att)
 
@@ -3764,6 +3811,396 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun countAudio(dir: File) = library.countAudio(dir)
+
+
+    // ---------- 字幕与 AI（P1）----------
+    private fun resolvedAiMode(doc: com.kiite.player.data.ai.AiSubtitleDoc, mode: String): String {
+        val hasTr = doc.hasTranslation
+        return when (mode) {
+            com.kiite.player.data.ai.AiDisplayModes.TRANSLATED,
+            com.kiite.player.data.ai.AiDisplayModes.BILINGUAL ->
+                if (hasTr) mode else com.kiite.player.data.ai.AiDisplayModes.ORIGINAL
+            else -> com.kiite.player.data.ai.AiDisplayModes.ORIGINAL
+        }
+    }
+
+    fun aiModelReady(modelId: String): Boolean = aiTasks.hasModel(modelId)
+    fun aiModelUsedBytes(modelId: String): Long = aiTasks.findModel(modelId)?.let { aiTasks.readyBytes(it) } ?: 0L
+    fun aiDownloadModel(modelId: String) = aiTasks.downloadModel(modelId)
+    fun aiDownloadRecommended() = aiTasks.downloadRecommended()
+    fun aiCancelDownload(modelId: String) = aiTasks.cancelDownload(modelId)
+    fun aiDeleteModel(modelId: String): Boolean = aiTasks.deleteModel(modelId)
+    fun aiTargetLabel(): String = com.kiite.player.ai.translate.AiLanguages.displayName(_settings.value.aiTranslateTargetLang)
+    fun aiCloudConfig(): com.kiite.player.data.ai.CloudAiConfig = aiTasks.cloudStore.load()
+    fun aiCloudApiKey(profileId: String): String = aiTasks.cloudStore.loadApiKey(profileId).orEmpty()
+
+    fun aiSaveCloudProfile(profile: com.kiite.player.data.ai.CloudAiProfile, apiKey: String?) {
+        val ok = aiTasks.cloudStore.upsertProfile(profile)
+        if (ok && !apiKey.isNullOrBlank()) aiTasks.cloudStore.saveApiKey(profile.id, apiKey.trim())
+        if (ok) viewModelScope.launch { settingsStore.setAiCloudActiveProfile(profile.id) }
+        say(if (ok) "云端 API 配置已保存" else "云端 API 配置保存失败")
+    }
+
+    fun aiDeleteCloudProfile(profileId: String) {
+        aiTasks.cloudStore.removeProfile(profileId)
+        if (_settings.value.aiCloudActiveProfile == profileId) {
+            viewModelScope.launch { settingsStore.setAiCloudActiveProfile(null) }
+        }
+    }
+
+    fun setAiAsrModelId(v: String) = viewModelScope.launch { settingsStore.setAiAsrModelId(v) }
+    fun setAiAsrSourceLang(v: String) = viewModelScope.launch { settingsStore.setAiAsrSourceLang(v) }
+    fun setAiAsrShowEventTags(v: Boolean) = viewModelScope.launch { settingsStore.setAiAsrShowEventTags(v) }
+    fun setAiAsrAutoTranslate(v: Boolean) = viewModelScope.launch { settingsStore.setAiAsrAutoTranslate(v) }
+    fun setAiAsrHotwords(v: String) = viewModelScope.launch { settingsStore.setAiAsrHotwords(v) }
+    fun setAiMtStyle(v: String) = viewModelScope.launch { settingsStore.setAiMtStyle(v) }
+    fun setAiGlossary(v: String) = viewModelScope.launch { settingsStore.setAiGlossary(v) }
+    fun setAiTranslateBackend(v: String) = viewModelScope.launch { settingsStore.setAiTranslateBackend(v) }
+    fun setAiTranslateTargetLang(v: String) = viewModelScope.launch { settingsStore.setAiTranslateTargetLang(v) }
+    fun setAiAutoSwitchAiScript(v: Boolean) = viewModelScope.launch { settingsStore.setAiAutoSwitchAiScript(v) }
+    fun setAiNetworkMode(v: String) = viewModelScope.launch { settingsStore.setAiNetworkMode(v) }
+    fun setAiCleartextOrigins(v: String) = viewModelScope.launch { settingsStore.setAiCleartextOrigins(v) }
+    fun setAiDisplayLanguage(v: String) {
+        viewModelScope.launch { settingsStore.setAiDisplayLanguage(v) }
+        reapplyAiDoc(v)
+    }
+    fun setAiBilingualTranslatedFirst(v: Boolean) {
+        viewModelScope.launch { settingsStore.setAiBilingualTranslatedFirst(v) }
+        reapplyAiDoc()
+    }
+
+    private fun reapplyAiDoc(modeOverride: String? = null) {
+        val doc = aiActiveDoc.value ?: playback.currentTrack.value?.let { aiTasks.docFor(it.path) } ?: return
+        if (scripts.script.value.attachment?.scriptPath?.startsWith("ai://") != true) return
+        val settings = _settings.value
+        val mode = resolvedAiMode(doc, modeOverride ?: settings.aiDisplayLanguage)
+        scripts.loadGenerated(
+            doc.docId,
+            com.kiite.player.data.ai.AiSubtitleRenderer.toParsedScript(doc, mode, settings.aiBilingualTranslatedFirst),
+            "AI 字幕",
+        )
+    }
+
+    private fun applyAiDocToDisplay(
+        doc: com.kiite.player.data.ai.AiSubtitleDoc,
+        recordPrevious: Boolean,
+        modeOverride: String? = null,
+    ) {
+        val settings = _settings.value
+        val resolver = com.kiite.player.domain.ai.SubtitlePresentationResolver
+        val cur = scripts.script.value
+        val prevKey = when {
+            cur.attachment != null && !cur.fromEmbedded -> resolver.KEY_MANUAL
+            cur.fromEmbedded || !cur.parsed?.plainText.isNullOrBlank() -> resolver.KEY_EMBEDDED
+            remoteSubtitle.value.parsed != null -> resolver.KEY_REMOTE
+            else -> null
+        }
+        if (recordPrevious && prevKey != null && prevKey != resolver.KEY_AI) {
+            aiTasks.store.saveSourcePrefs(resolver.recordPrevious(aiTasks.store.loadSourcePrefs(), doc.trackKey, prevKey))
+        }
+        aiTasks.loadDocIntoActive(doc.trackKey)
+        val mode = resolvedAiMode(doc, modeOverride ?: settings.aiDisplayLanguage)
+        scripts.loadGenerated(
+            doc.docId,
+            com.kiite.player.data.ai.AiSubtitleRenderer.toParsedScript(doc, mode, settings.aiBilingualTranslatedFirst),
+            "AI 字幕",
+        )
+        if (recordPrevious && prevKey != null && prevKey != resolver.KEY_AI) {
+            say("已切换到 AI 生成字幕（共 ${doc.lines.size} 句）· 可在台本详情里切回" + resolver.label(prevKey))
+        }
+    }
+
+    private fun onAiTaskStatus(st: com.kiite.player.domain.ai.AiTaskStatus) {
+        if (st.running) return
+        if (st.stage != "done" && st.stage != "failed" && st.stage != "cancelled") return
+        val key = st.trackKey
+        val track = playback.currentTrack.value
+        if (key != null && track != null && track.path == key) {
+            val doc = aiTasks.docFor(key)
+            if (doc != null && doc.lines.isNotEmpty()) {
+                val resolver = com.kiite.player.domain.ai.SubtitlePresentationResolver
+                val prefs = aiTasks.store.loadSourcePrefs()
+                val locked = prefs.lockedSourceKey[key]
+                val settings = _settings.value
+                val allow = locked == resolver.KEY_AI ||
+                    (locked == null && settings.aiAutoSwitchAiScript && track.primaryScript == null)
+                if (allow) applyAiDocToDisplay(doc, recordPrevious = st.stage == "done")
+            }
+        }
+        val msg = if (st.stage == "failed") st.error else st.message
+        if (!msg.isNullOrBlank()) say(msg)
+    }
+
+    fun aiGenerateForCurrent() {
+        val track = playback.currentTrack.value ?: run { say("当前没有正在播放的本地曲目"); return }
+        if (aiTasks.status.value.running) { say("已有 AI 字幕任务在运行，请稍候"); return }
+        val title = File(track.path).nameWithoutExtension
+        aiTasks.generate(track.path, track.path, title, _settings.value)
+    }
+
+    fun aiTranslateCurrentDoc(onlyFailed: Boolean = false) {
+        val track = playback.currentTrack.value ?: run { say("当前没有正在播放的本地曲目"); return }
+        if (aiTasks.status.value.running) { say("已有 AI 字幕任务在运行，请稍候"); return }
+        val doc = aiTasks.docFor(track.path) ?: aiActiveDoc.value?.takeIf { it.trackKey == track.path }
+        if (doc == null || doc.lines.isEmpty()) { say("当前没有可翻译的字幕"); return }
+        if (onlyFailed && doc.lines.none { it.status == com.kiite.player.data.ai.AiSubtitleLine.STATUS_FAILED }) {
+            say("没有失败的翻译行"); return
+        }
+        aiTasks.translate(doc, File(track.path).nameWithoutExtension, _settings.value, onlyFailed)
+    }
+
+    fun aiTranslateExistingScript() {
+        val track = playback.currentTrack.value ?: run { say("当前没有正在播放的本地曲目"); return }
+        if (aiTasks.status.value.running) { say("已有 AI 字幕任务在运行，请稍候"); return }
+        val lines = scripts.script.value.parsed?.timedLines.orEmpty()
+        if (lines.isEmpty()) { say("当前没有带时间轴的台本可翻译"); return }
+        val fp = scripts.fingerprint()
+        val existing = aiTasks.docFor(track.path)
+        val doc = if (
+            existing != null && existing.sourceKind == com.kiite.player.data.ai.AiSubtitleDoc.SOURCE_EXISTING &&
+            existing.sourceScriptFingerprint == fp && existing.lines.size == lines.size
+        ) {
+            existing
+        } else {
+            com.kiite.player.data.ai.AiSubtitleDoc(
+                docId = aiTasks.store.docIdFor(track.path),
+                trackKey = track.path,
+                trackPathAtCreation = track.path,
+                sourceKind = com.kiite.player.data.ai.AiSubtitleDoc.SOURCE_EXISTING,
+                sourceScriptFingerprint = fp,
+                createdAtEpochMs = System.currentTimeMillis(),
+                lines = lines.map { com.kiite.player.data.ai.AiSubtitleLine(it.startMs, it.endMs ?: it.startMs, it.text) },
+            )
+        }
+        aiTasks.translate(doc, File(track.path).nameWithoutExtension, _settings.value)
+    }
+
+    /** 从播放页台本框跳到「设置 → 字幕与 AI」页（AppRoot 监听并切页）。 */
+    fun requestOpenAiSettings() {
+        _aiSettingsRequests.value = _aiSettingsRequests.value + 1
+    }
+
+    /** 当前是否已就绪「语音识别模型 + VAD」，可立即生成字幕。 */
+    fun aiCanGenerate(): Boolean {
+        val settings = _settings.value
+        val asr = aiTasks.catalog.find(settings.aiAsrModelId)
+            ?: aiTasks.catalog.models.firstOrNull { it.kind == com.kiite.player.data.ai.AiModelKinds.ASR }
+            ?: return false
+        val vad = aiTasks.catalog.models.firstOrNull { it.kind == com.kiite.player.data.ai.AiModelKinds.VAD }
+            ?: return false
+        return aiTasks.hasModel(asr.modelId) && aiTasks.hasModel(vad.modelId)
+    }
+
+    /** 已有中文 AI 译文时：切到 AI 稿并确保能看见译文（原显示为原文时切到双语）。 */
+    fun aiShowChineseTranslation() {
+        val track = playback.currentTrack.value ?: run { say("当前没有正在播放的本地曲目"); return }
+        val doc = aiTasks.docFor(track.path)
+            ?: aiActiveDoc.value?.takeIf { it.trackKey == track.path }
+            ?: run { say("还没有中文译文"); return }
+        if (!doc.hasTranslation) {
+            say("还没有中文译文，请先翻译")
+            return
+        }
+        val resolver = com.kiite.player.domain.ai.SubtitlePresentationResolver
+        val prefs = aiTasks.store.loadSourcePrefs()
+        aiTasks.store.saveSourcePrefs(resolver.userSelect(prefs, track.path, resolver.KEY_AI))
+        val cur = _settings.value.aiDisplayLanguage
+        val mode = if (cur == com.kiite.player.data.ai.AiDisplayModes.ORIGINAL) {
+            com.kiite.player.data.ai.AiDisplayModes.BILINGUAL
+        } else {
+            cur
+        }
+        if (mode != cur) viewModelScope.launch { settingsStore.setAiDisplayLanguage(mode) }
+        aiTasks.loadDocIntoActive(doc.trackKey)
+        scripts.loadGenerated(
+            doc.docId,
+            com.kiite.player.data.ai.AiSubtitleRenderer.toParsedScript(doc, mode, _settings.value.aiBilingualTranslatedFirst),
+            "AI 字幕",
+        )
+        say("已显示中文译文")
+    }
+
+    fun aiCancelTask() = aiTasks.cancelTask()
+    fun aiClearFinishedQueue() = aiTasks.clearFinished()
+    fun aiRemoveQueued(itemId: String) = aiTasks.removeQueued(itemId)
+
+    /** 云端 API 测试连接（用表单里的 Base URL / 模型 / Key 发 1 句固定日译中）。 */
+    fun aiTestCloudConnection(baseUrl: String, model: String, apiKey: String) {
+        val settings = _settings.value
+        val origins = settings.aiCleartextOrigins.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        _aiCloudTest.value = null
+        viewModelScope.launch {
+            _aiCloudTest.value = com.kiite.player.domain.ai.AiCloudTestResult(false, "正在测试连接…")
+            val result = aiTasks.testCloudConnection(
+                baseUrl = baseUrl,
+                model = model,
+                apiKey = apiKey,
+                networkMode = settings.aiNetworkMode,
+                customCleartextOrigins = origins,
+            )
+            _aiCloudTest.value = result
+            say(result.message)
+        }
+    }
+
+    /** 逐句编辑 AI 译文（标记 userEdited，重翻默认保护；清空则恢复未翻译）。 */
+    fun aiEditTranslation(index: Int, text: String): Boolean {
+        val doc = aiActiveDoc.value
+            ?: playback.currentTrack.value?.let { aiTasks.docFor(it.path) }
+            ?: run { say("没有可编辑的 AI 字幕"); return false }
+        val edited = com.kiite.player.data.ai.AiTranslationEditor.editTranslation(doc, index, text) ?: return false
+        if (!aiTasks.saveEditedDoc(edited)) {
+            say("保存译文失败，请重试")
+            return false
+        }
+        if (scripts.script.value.attachment?.scriptPath == "ai://" + doc.docId) reapplyAiDoc()
+        say("已保存第 ${index + 1} 句译文（重翻时默认保护手动修改）")
+        return true
+    }
+
+    /** 删除当前曲目的 AI 字幕稿（文档 / 派生 SRT / 断点与来源偏好）；若正在显示 AI 稿则回到原台本。 */
+    fun aiDeleteCurrentDoc(): Boolean {
+        val track = playback.currentTrack.value ?: run { say("当前没有正在播放的本地曲目"); return false }
+        val doc = aiTasks.docFor(track.path) ?: run { say("这首还没有 AI 字幕"); return false }
+        val resolver = com.kiite.player.domain.ai.SubtitlePresentationResolver
+        val prefs = aiTasks.store.loadSourcePrefs()
+        aiTasks.store.saveSourcePrefs(
+            com.kiite.player.data.ai.AiSourcePrefs(
+                previousSourceKey = prefs.previousSourceKey - track.path,
+                lockedSourceKey = prefs.lockedSourceKey - track.path,
+            ),
+        )
+        val ok = aiTasks.store.delete(doc.docId)
+        if (aiActiveDoc.value?.trackKey == track.path || aiActiveDoc.value?.docId == doc.docId) {
+            aiTasks.clearActiveDoc()
+        }
+        if (scripts.script.value.attachment?.scriptPath == "ai://" + doc.docId) scripts.loadFor(track)
+        say(if (ok) "已删除该曲 AI 字幕" else "删除 AI 字幕时部分文件未能移除")
+        return ok
+    }
+
+    /**
+     * 把当前 AI 字幕导出为 SRT 到曲目所在目录（不覆盖任何已有文件，重名自动加序号），
+     * 并通过显式手动关联设为该曲人工台本（只写 ManualLinks，不改原台本或音频）。
+     */
+    fun aiSetAsHumanScript(): Boolean {
+        val track = playback.currentTrack.value ?: run { say("当前没有正在播放的本地曲目"); return false }
+        val doc = aiTasks.docFor(track.path)
+            ?: aiActiveDoc.value?.takeIf { it.trackKey == track.path }
+            ?: run { say("还没有可设为台本的 AI 字幕"); return false }
+        if (doc.lines.isEmpty()) { say("AI 字幕为空"); return false }
+        val mode = if (doc.hasTranslation) {
+            com.kiite.player.data.ai.AiDisplayModes.BILINGUAL
+        } else {
+            com.kiite.player.data.ai.AiDisplayModes.ORIGINAL
+        }
+        val content = com.kiite.player.data.ai.AiSubtitleRenderer.renderSrt(
+            doc,
+            mode,
+            _settings.value.aiBilingualTranslatedFirst,
+        )
+        val audio = File(track.path)
+        val dir = audio.parentFile ?: run { say("无法定位曲目所在目录"); return false }
+        if (!dir.isDirectory) { say("曲目所在目录不可用"); return false }
+        val rawBase = audio.nameWithoutExtension.ifBlank { "kiite-ai-subtitle" }
+        val base = rawBase.replace(Regex("[\\/:*?\"<>|]"), "_")
+        var target = File(dir, "$base.ai.srt")
+        var seq = 2
+        while (target.exists()) {
+            target = File(dir, "$base.ai ($seq).srt")
+            seq++
+        }
+        val written = runCatching { target.writeText(content, Charsets.UTF_8) }.isSuccess
+        if (!written) { say("写入人工台本失败：无法写入曲目目录"); return false }
+        val resolver = com.kiite.player.domain.ai.SubtitlePresentationResolver
+        val prefs = aiTasks.store.loadSourcePrefs()
+        if (prefs.lockedSourceKey[track.path] == resolver.KEY_AI) {
+            aiTasks.store.saveSourcePrefs(
+                prefs.copy(lockedSourceKey = prefs.lockedSourceKey - track.path),
+            )
+        }
+        assignScript(track.path, target.absolutePath)
+        say("已设为该曲人工台本：" + target.name)
+        return true
+    }
+
+    /** 把当前作品（同目录曲目）尚未生成 AI 字幕的曲目整批排队（串行执行）。 */
+    fun aiEnqueueFolder() {
+        val track = playback.currentTrack.value ?: run { say("当前没有正在播放的本地曲目"); return }
+        val tracks = tracksOfProject(track.folderPath)
+        val targets = tracks.filter { aiTasks.docFor(it.path) == null }.ifEmpty { tracks }
+        if (targets.isEmpty()) { say("当前作品没有可排队的曲目"); return }
+        aiTasks.enqueueGenerate(
+            targets.map {
+                com.kiite.player.domain.ai.AiQueueRequest(it.path, it.path, File(it.path).nameWithoutExtension)
+            },
+            _settings.value,
+        )
+        say("已加入 AI 字幕队列：" + targets.size + " 首（串行执行）")
+    }
+
+    /** SAF 手动导入模型文件：按大小 + SHA-256 校验，匹配目录里缺失的文件。 */
+    fun aiImportModel(modelId: String, uri: android.net.Uri): Boolean {
+        val model = aiTasks.findModel(modelId) ?: return false
+        val missing = model.files.filterNot { aiTasks.manager.isFileReady(model, it) }
+        if (missing.isEmpty()) {
+            say("该模型文件已齐全")
+            return true
+        }
+        val resolver = getApplication<Application>().contentResolver
+        for (file in missing) {
+            val outcome = runCatching {
+                resolver.openInputStream(uri)?.use { input ->
+                    aiTasks.manager.importFile(model, file, input)
+                } ?: throw java.io.IOException("无法读取所选文件")
+            }.getOrNull()
+            if (outcome == com.kiite.player.data.ai.AiImportOutcome.OK) {
+                val nowReady = aiTasks.manager.isReady(model)
+                if (nowReady) aiTasks.manager.writeManifest(model)
+                _aiRevision.value = _aiRevision.value + 1
+                say(
+                    if (nowReady) "模型「${model.displayName}」导入完成"
+                    else "已导入 ${file.path}，还需导入该模型的其余文件",
+                )
+                return true
+            }
+        }
+        say("所选文件与「${model.displayName}」缺少的文件大小或 SHA-256 不匹配")
+        return false
+    }
+
+    fun aiPreviousSourceKey(): String? {
+        val track = playback.currentTrack.value ?: return null
+        return aiTasks.store.loadSourcePrefs().previousSourceKey[track.path]
+            ?.takeIf { it != com.kiite.player.domain.ai.SubtitlePresentationResolver.KEY_AI }
+    }
+
+    fun aiSelectSource(key: String) {
+        val track = playback.currentTrack.value ?: run { say("当前没有正在播放的本地曲目"); return }
+        val resolver = com.kiite.player.domain.ai.SubtitlePresentationResolver
+        val prefs = aiTasks.store.loadSourcePrefs()
+        if (key == resolver.KEY_AI) {
+            val doc = aiTasks.docFor(track.path)
+            if (doc == null || doc.lines.isEmpty()) { say("这首还没有 AI 字幕"); return }
+            aiTasks.store.saveSourcePrefs(resolver.userSelect(prefs, track.path, key))
+            applyAiDocToDisplay(doc, recordPrevious = false)
+        } else {
+            aiTasks.store.saveSourcePrefs(resolver.userSelect(prefs, track.path, key))
+            scripts.loadFor(track)
+        }
+        say("已切换到" + resolver.label(key))
+    }
+
+    fun aiSwitchBackFromAi() {
+        val track = playback.currentTrack.value ?: run { say("当前没有正在播放的本地曲目"); return }
+        val resolver = com.kiite.player.domain.ai.SubtitlePresentationResolver
+        val prefs = aiTasks.store.loadSourcePrefs()
+        val (next, prev) = resolver.switchBack(prefs, track.path)
+        val target = prev ?: run { say("没有可切回的来源"); return }
+        aiTasks.store.saveSourcePrefs(next)
+        scripts.loadFor(track)
+        say("已切回" + resolver.label(target))
+    }
 
     fun say(text: String) {
         viewModelScope.launch { _message.emit(text) }

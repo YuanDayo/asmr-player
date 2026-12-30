@@ -351,6 +351,8 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
     var tabReselect by remember { mutableIntStateOf(0) }
     // 首页点头像 / 昵称 → 切到设置并直接打开「个人资料」；设置页处理完就复位
     var settingsProfileRequest by remember { mutableStateOf(false) }
+    // 播放页台本框「字幕与 AI 设置」跳转：切到设置并打开 AI 子页（同时收起播放页）
+    var settingsAiRequest by remember { mutableStateOf(false) }
     // 首页「已购作品」空态点「去登录 DLsite」→ 切到设置并直接拉起登录页
     var settingsLoginRequest by remember { mutableStateOf(false) }
 
@@ -369,6 +371,14 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
     // 关闭请求：顶栏那颗 ⌄ 不能直接 `playerOpen = false`（那是硬切），
     // 得让播放页自己跑完「收下去」的动画再退出 —— 用一个自增的令牌传进去。
     var closeRequest by remember { mutableIntStateOf(0) }
+    val aiSettingsRequests by vm.aiSettingsRequests.collectAsStateWithLifecycle()
+    LaunchedEffect(aiSettingsRequests) {
+        if (aiSettingsRequests > 0) {
+            settingsAiRequest = true
+            tab = TAB_SETTINGS
+            if (playerOpen) closeRequest++
+        }
+    }
 
     // ── 上滑（onLift）：这条手势是**拖拽驱动**的 ──────────────────────────────
     //
@@ -918,6 +928,8 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
                                     onLoginHandled = { settingsLoginRequest = false },
                                     requestDownloads = settingsDownloadsRequest,
                                     onDownloadsHandled = { settingsDownloadsRequest = false },
+                                    requestAi = settingsAiRequest,
+                                    onAiHandled = { settingsAiRequest = false },
                                     requestSearchEntry = settingsEntryRequest,
                                     onSearchEntryHandled = { settingsEntryRequest = null },
                                 )

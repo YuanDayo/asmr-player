@@ -63,6 +63,12 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- AI 字幕 / 模型下载：前台服务 + 通知栏进度，独立通知 ID 与下载服务互不覆盖 -->
+        <service
+            android:name=".download.AiTaskService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <receiver
             android:name=".download.DownloadCancelReceiver"
             android:exported="false">

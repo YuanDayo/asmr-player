@@ -73,6 +73,10 @@ object UserDataAssets {
         bin("custom-background.img", "自定义背景"),
         bin("custom-covers/", "自定义封面图片"),
         bin("imported-scripts/", "导入的台本"),
+        // AI 生成字幕（canonical JSON 与派生 SRT）随备份/换机；模型权重、checkpoint、
+        // 来源偏好与云端 API 凭据都不登记（换机后重新下载/填写）。
+        Asset("ai-subtitles/docs/", "AI 生成字幕", Kind.APP_DATA, backup = true, transfer = true),
+        Asset("ai-subtitles/srt/", "AI 字幕 SRT", Kind.APP_DATA, backup = true, transfer = true),
     )
 
     private val dirAssets = ASSETS.filter { it.isDirectory }

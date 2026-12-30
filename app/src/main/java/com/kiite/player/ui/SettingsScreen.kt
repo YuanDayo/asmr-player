@@ -203,6 +203,7 @@ internal enum class SettingsPage(val label: String, val icon: ImageVector) {
     APPEARANCE("外观与皮肤", Icons.Default.Palette),
     LIBRARY("曲库与扫描", Icons.Default.Folder),
     SCRIPT("台本与音频", Icons.Default.Description),
+    AI("字幕与 AI", Icons.Default.Language),
     PLAYBACK("播放与列表", Icons.Default.PlayCircle),
     DOWNLOADS("下载管理", Icons.Default.Download),
     COMPAT("系统兼容与权限", Icons.Default.Security),
@@ -250,6 +251,9 @@ fun SettingsScreen(
     /** 云端页「下载管理」：直接落到下载管理子页。 */
     requestDownloads: Boolean = false,
     onDownloadsHandled: () -> Unit = {},
+    /** 播放页台本框「字幕与 AI 设置」：直接落到「字幕与 AI」子页。 */
+    requestAi: Boolean = false,
+    onAiHandled: () -> Unit = {},
     /** 侧边栏全局搜索点设置项：直接跳到对应分组/子页并高亮。 */
     requestSearchEntry: SettingsSearchEntry? = null,
     onSearchEntryHandled: () -> Unit = {},
@@ -269,6 +273,7 @@ fun SettingsScreen(
                 SettingsSearchPage.APPEARANCE -> SettingsPage.APPEARANCE
                 SettingsSearchPage.LIBRARY -> SettingsPage.LIBRARY
                 SettingsSearchPage.SCRIPT -> SettingsPage.SCRIPT
+                SettingsSearchPage.AI -> SettingsPage.AI
                 SettingsSearchPage.PLAYBACK -> SettingsPage.PLAYBACK
                 SettingsSearchPage.DOWNLOADS -> SettingsPage.DOWNLOADS
                 SettingsSearchPage.COMPAT -> SettingsPage.COMPAT
@@ -326,6 +331,13 @@ fun SettingsScreen(
             lastGroup = SettingsGroup.DATA
             route = SettingsRoute.Page(SettingsPage.DOWNLOADS)
             onDownloadsHandled()
+        }
+    }
+    LaunchedEffect(requestAi) {
+        if (requestAi) {
+            lastGroup = SettingsGroup.GENERAL
+            route = SettingsRoute.Page(SettingsPage.AI)
+            onAiHandled()
         }
     }
     // 登录页开着时把整层 chrome 交出去（顶栏、导航胶囊、左右切页都让位），
@@ -616,6 +628,12 @@ internal fun GeneralSettingsGroup(
             title = SettingsPage.SCRIPT.label,
             summary = "已匹配 " + (scan?.withScriptCount ?: 0) + " / " + (scan?.trackCount ?: 0) + " 首",
         ) { onOpenPage(SettingsPage.SCRIPT) }
+        MiuixDivider()
+        MiuixSettingsRow(
+            icon = Icons.Default.Language,
+            title = SettingsPage.AI.label,
+            summary = "模型按需下载 · AI 识别与翻译 · 云端 API",
+        ) { onOpenPage(SettingsPage.AI) }
     }
 }
 
@@ -958,6 +976,7 @@ internal fun SettingsSubPage(
             SettingsPage.APPEARANCE -> AppearancePage(vm, settings, backgroundPicker)
             SettingsPage.LIBRARY -> LibraryPage(vm, settings) { showPicker = true }
             SettingsPage.SCRIPT -> ScriptPage(vm, settings)
+            SettingsPage.AI -> AiSubtitleSettingsPage(vm, settings)
             SettingsPage.PLAYBACK -> PlaybackPage(vm, settings)
             SettingsPage.DOWNLOADS -> DownloadsPage(vm, settings)
             SettingsPage.COMPAT -> SystemCompatPage(vm)

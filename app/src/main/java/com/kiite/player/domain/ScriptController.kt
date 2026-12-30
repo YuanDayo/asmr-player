@@ -153,6 +153,22 @@ class ScriptController(
         }
     }
 
+    /**
+     * 注入 AI 生成字幕（统一门面按显示模式渲染好的时间轴）。
+     * 合成附件路径 `ai://<docId>` 只作为校准键，不指向磁盘文件，校准仍只写 App 自己的
+     * ScriptCalibration JSON，绝不回写 `ai-subtitles` 原稿。
+     */
+    fun loadGenerated(docId: String, parsed: ParsedScript, displayName: String = "AI 字幕") {
+        val att = ScriptAttachment(
+            scriptPath = "ai://$docId",
+            scriptName = displayName,
+            format = parsed.format,
+            score = 100,
+            reason = "AI 生成字幕",
+        )
+        setScript(ScriptUi(attachment = att), raw = parsed, key = att.scriptPath)
+    }
+
     // ---------- 校准 ----------
 
     /**

@@ -1,5 +1,7 @@
 package com.kiite.player.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.ExpandMore
@@ -43,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -100,6 +103,7 @@ fun ScriptCalibrationStrip(
 ) {
     val cal = ui.calibration
     val status = com.kiite.player.domain.ScriptStatus.of(ui)
+    val aiTask by vm.aiTask.collectAsStateWithLifecycle()
     val warn = ui.confidence == MatchConfidence.LOOSE
     val scheme = MaterialTheme.colorScheme
     val pillBg = when (status.kind) {
@@ -157,6 +161,24 @@ fun ScriptCalibrationStrip(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+        }
+
+        if (aiTask.running) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = Spacing.xxs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "AI · " + aiTask.stageLabel + " · " + aiTask.title +
+                        (aiTask.percent?.let { " · $it%" } ?: ""),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                TextAction(text = "取消", onClick = { vm.aiCancelTask() })
             }
         }
 
@@ -262,6 +284,186 @@ fun ScriptCalibrationStrip(
                         ) { Text("全部重置", style = MaterialTheme.typography.labelSmall) }
                     }
                 }
+
+                // ── AI 字幕（P1）─────────────────────────────────────────────
+                val aiDoc by vm.aiActiveDoc.collectAsStateWithLifecycle()
+                val guideUri = androidx.compose.ui.platform.LocalUriHandler.current
+                val aiSettings by vm.settings.collectAsStateWithLifecycle()
+                HorizontalDivider(Modifier.padding(vertical = Spacing.xs))
+                Text(
+                    "AI 字幕",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (aiTask.running) {
+                    Text(
+                        aiTask.stageLabel + "… " + aiTask.title +
+                            (aiTask.percent?.let { " · $it%" } ?: ""),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = Spacing.xxs),
+                    )
+                }
+                val isAiScript = ui.attachment?.scriptPath?.startsWith("ai://") == true
+                var editTranslationDoc by remember { mutableStateOf<com.kiite.player.data.ai.AiSubtitleDoc?>(null) }
+                var confirmSetHuman by remember { mutableStateOf(false) }
+                var confirmDeleteAi by remember { mutableStateOf(false) }
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(top = Spacing.xxs),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xxs),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    if (!isAiScript) {
+                        TextAction(text = if (aiDoc == null) "AI 生成字幕" else "重新识别", onClick = { vm.aiGenerateForCurrent() }, enabled = !aiTask.running)
+                        if (ui.calibratable) {
+                            TextAction(text = "翻译为" + vm.aiTargetLabel(), onClick = { vm.aiTranslateExistingScript() }, enabled = !aiTask.running)
+                        }
+                    } else {
+                        TextAction(text = "翻译为" + vm.aiTargetLabel(), onClick = { vm.aiTranslateCurrentDoc(onlyFailed = false) }, enabled = !aiTask.running)
+                        if (aiDoc?.lines?.any { it.status == com.kiite.player.data.ai.AiSubtitleLine.STATUS_FAILED } == true) {
+                            TextAction(text = "重试失败行", onClick = { vm.aiTranslateCurrentDoc(onlyFailed = true) }, enabled = !aiTask.running)
+                        }
+                    }
+                    if (aiTask.running) {
+                        TextAction(text = "取消任务", onClick = { vm.aiCancelTask() })
+                    }
+                    if (isAiScript) {
+                        val prev = vm.aiPreviousSourceKey()
+                        if (prev != null) {
+                            TextAction(
+                                text = "切回" + com.kiite.player.domain.ai.SubtitlePresentationResolver.label(prev),
+                                onClick = { vm.aiSwitchBackFromAi() },
+                            )
+                        }
+                    } else if (aiDoc != null && aiDoc!!.lines.isNotEmpty()) {
+                        TextAction(text = "查看 AI 字幕", onClick = {
+                                vm.aiSelectSource(com.kiite.player.domain.ai.SubtitlePresentationResolver.KEY_AI)
+                            })
+                    }
+                    if (!isAiScript) {
+                        TextAction(
+                            text = "批量排队本作品",
+                            onClick = { vm.aiEnqueueFolder() },
+                            enabled = !aiTask.running,
+                        )
+                    }
+                    TextAction(
+                        text = "AI 使用说明",
+                        onClick = { runCatching { guideUri.openUri(com.kiite.player.AppInfo.USER_GUIDE_URL) } },
+                    )
+                    if (aiDoc != null && aiDoc!!.lines.isNotEmpty()) {
+                        val context = LocalContext.current
+                        var exportDoc by remember { mutableStateOf<com.kiite.player.data.ai.AiSubtitleDoc?>(null) }
+                        var pendingExport by remember { mutableStateOf<Pair<String, String>?>(null) }
+                        val exportLauncher = rememberLauncherForActivityResult(
+                            ActivityResultContracts.CreateDocument("text/plain"),
+                        ) { uri ->
+                            val req = pendingExport
+                            pendingExport = null
+                            if (uri != null && req != null) {
+                                val ok = runCatching {
+                                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                                        out.write(req.second.toByteArray(Charsets.UTF_8))
+                                    } ?: error("无法打开输出流")
+                                }.isSuccess
+                                vm.say(if (ok) "已导出 " + req.first else "导出失败，请重试")
+                            }
+                        }
+                        TextAction(text = "导出字幕…", onClick = { exportDoc = aiDoc })
+                        exportDoc?.let { doc ->
+                            AppDialog(onDismissRequest = { exportDoc = null }, title = "导出 AI 字幕") {
+                                val base = doc.trackKey.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.')
+                                val options = listOf(
+                                    Triple("原文 SRT", "original.srt", com.kiite.player.data.ai.AiDisplayModes.ORIGINAL to true),
+                                    Triple("译文 SRT", "translated.srt", com.kiite.player.data.ai.AiDisplayModes.TRANSLATED to true),
+                                    Triple("双语 SRT（译文在上）", "bilingual.srt", com.kiite.player.data.ai.AiDisplayModes.BILINGUAL to true),
+                                    Triple("双语 SRT（原文在上）", "bilingual-original-first.srt", com.kiite.player.data.ai.AiDisplayModes.BILINGUAL to false),
+                                    Triple("原文 VTT", "original.vtt", com.kiite.player.data.ai.AiDisplayModes.ORIGINAL to true),
+                                    Triple("译文 VTT", "translated.vtt", com.kiite.player.data.ai.AiDisplayModes.TRANSLATED to true),
+                                    Triple("双语 VTT", "bilingual.vtt", com.kiite.player.data.ai.AiDisplayModes.BILINGUAL to true),
+                                )
+                                Column {
+                                    for ((label, suffix, cfg) in options) {
+                                        TextAction(text = label, onClick = {
+                                            val vtt = suffix.endsWith(".vtt")
+                                            val content = if (vtt) {
+                                                com.kiite.player.data.ai.AiSubtitleRenderer.renderVtt(doc, cfg.first, translatedFirst = cfg.second)
+                                            } else {
+                                                com.kiite.player.data.ai.AiSubtitleRenderer.renderSrt(doc, cfg.first, translatedFirst = cfg.second)
+                                            }
+                                            val name = base + ".ai." + suffix
+                                            exportDoc = null
+                                            pendingExport = name to content
+                                            exportLauncher.launch(name)
+                                        })
+                                    }
+                                }
+                            }
+                        }
+                        TextAction(text = "编辑译文…", onClick = { editTranslationDoc = aiDoc })
+                        TextAction(text = "设为人工台本…", onClick = { confirmSetHuman = true })
+                        TextAction(text = "删除 AI 字幕…", onClick = { confirmDeleteAi = true })
+                    }
+                }
+                editTranslationDoc?.let { open ->
+                    val live = aiDoc?.takeIf { it.docId == open.docId } ?: open
+                    AiTranslationEditorDialog(
+                        doc = live,
+                        onDismiss = { editTranslationDoc = null },
+                        onEdit = { index, text -> vm.aiEditTranslation(index, text) },
+                    )
+                }
+                if (confirmSetHuman) {
+                    AppDialog(onDismissRequest = { confirmSetHuman = false }, title = "设为该曲人工台本？") {
+                        Text(
+                            "会把当前 AI 字幕导出为 SRT 到曲目所在目录（同名文件存在时自动加序号，不覆盖原文件），" +
+                                "并显式设为该曲人工台本；原台本文件与音频都不会被修改。",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Spacer(Modifier.height(Spacing.sm))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextAction(text = "取消", onClick = { confirmSetHuman = false })
+                            TextAction(text = "设为人工台本", onClick = {
+                                confirmSetHuman = false
+                                vm.aiSetAsHumanScript()
+                            })
+                        }
+                    }
+                }
+                if (confirmDeleteAi) {
+                    AppDialog(onDismissRequest = { confirmDeleteAi = false }, title = "删除 AI 字幕？") {
+                        Text(
+                            "会删除该曲的 AI 字幕文档、派生 SRT 与断点；如果正在显示 AI 稿会回到原台本。此操作不可恢复。",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Spacer(Modifier.height(Spacing.sm))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextAction(text = "取消", onClick = { confirmDeleteAi = false })
+                            TextAction(text = "删除", onClick = {
+                                confirmDeleteAi = false
+                                vm.aiDeleteCurrentDoc()
+                            })
+                        }
+                    }
+                }
+                if (isAiScript && aiDoc?.hasTranslation == true) {
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(top = Spacing.xxs),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.xxs),
+                    ) {
+                        listOf(
+                            com.kiite.player.data.ai.AiDisplayModes.ORIGINAL to "原文",
+                            com.kiite.player.data.ai.AiDisplayModes.TRANSLATED to "译文",
+                            com.kiite.player.data.ai.AiDisplayModes.BILINGUAL to "双语",
+                        ).forEach { (id, label) ->
+                            AsmrFilterChip(
+                                selected = aiSettings.aiDisplayLanguage == id,
+                                onClick = { vm.setAiDisplayLanguage(id) },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -360,14 +562,11 @@ fun ScriptLineCalibrationDialog(
         }
         Spacer(Modifier.height(Spacing.sm))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(
-                onClick = {
+            TextAction(text = "重置本句", onClick = {
                     vm.resetScriptLine(index)
                     onDismiss()
-                },
-                enabled = shift != null && !shift.isZero,
-            ) { Text("重置本句") }
-            TextButton(onClick = onDismiss) { Text("完成") }
+                }, enabled = shift != null && !shift.isZero)
+            TextAction(text = "完成", onClick = onDismiss)
         }
     }
 }
@@ -378,7 +577,7 @@ private fun LineSection(title: String, onAlign: () -> Unit, onNudge: (Long) -> U
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onAlign) { Text("设到当前位置") }
+            TextAction(text = "设到当前位置", onClick = onAlign)
         }
         Row(
             Modifier.fillMaxWidth(),
@@ -489,14 +688,11 @@ fun ScriptBatchCalibrationDialog(
                     onChange = { to = it },
                     label = "止",
                 )
-                TextButton(
-                    onClick = {
+                TextAction(text = "从当前句开始", onClick = {
                         val now = lineIndexAt(lines, player.positionMs)
                         from = now
                         to = last
-                    },
-                    contentPadding = PaddingValues(horizontal = Spacing.xs),
-                ) { Text("从当前句开始", style = MaterialTheme.typography.labelSmall) }
+                    })
                 Spacer(Modifier.height(Spacing.xs))
             }
             if (mode == 1) {
@@ -538,11 +734,8 @@ fun ScriptBatchCalibrationDialog(
         }
         Spacer(Modifier.height(Spacing.sm))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(
-                onClick = { vm.resetScriptLinesRange(range.first, range.last) },
-                enabled = adjusted > 0,
-            ) { Text("清除本区间微调") }
-            TextButton(onClick = onDismiss) { Text("完成") }
+            TextAction(text = "清除本区间微调", onClick = { vm.resetScriptLinesRange(range.first, range.last) }, enabled = adjusted > 0)
+            TextAction(text = "完成", onClick = onDismiss)
         }
     }
 }
@@ -569,10 +762,7 @@ private fun RangePicker(label: String, value: Int, max: Int, onChange: (Int) -> 
         CalibrationChip("＋") { onChange((value + 1).coerceAtMost(max)) }
         Spacer(Modifier.weight(1f))
         if (value != max) {
-            TextButton(
-                onClick = { onChange(max) },
-                contentPadding = PaddingValues(horizontal = Spacing.itemGap),
-            ) { Text("末句", style = MaterialTheme.typography.labelSmall) }
+            TextAction(text = "末句", onClick = { onChange(max) })
         }
     }
 }
