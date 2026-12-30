@@ -4,6 +4,30 @@
 > 静态规则拆到了 `docs/` 下，先读 `docs/AI-ONBOARDING.md`。  
 > **版本号以仓库实时内容为准**：`app/build.gradle.kts`、`version.json`、CHANGELOG、Tag。
 
+## 2026-12-30 前端整改复核（业务 fbe5b01，首轮设备验收 0afad64）
+
+- D1｜通过｜`domain/DlsiteDownloads.kt:updateState`｜Actions 52761170815 的 `DlsiteDownloadFlowTest.kt:150` 暂停后立即继续断言失败，发布步骤跳过。将任务归属检查和写入放入同一把锁，暂停和取消由命令统一写入，去掉旧协程重复更新；执行 `:app:testReleaseUnitTest --tests '*DlsiteDownloadFlowTest'`｜本地 HTTP 专项通过｜递增预发布版本，重新核验云端打包。
+
+`main` 基线 4f7cbbf；仅临时 API 35 模拟器，1080×2400；界面证据留本机 `.verify/plan-beta2/`。表中「待实测」包含已过的子项，见实际结果和下一步。源码路径从 `app/src/main/java/com/kiite/player/` 起。
+
+编号｜状态｜实际文件:函数｜执行命令或操作｜实际结果｜下一步
+
+- S0｜通过｜`ui/MainViewModel.kt:inspectScript`｜核对 main、构建号、模拟器、旧实现，准备临时曲库｜103 部 112 轨，当前播放按媒体键，详情按所选轨 path 和输入版本｜跨云端样本见 W1。
+- S1｜待实测｜`ui/MainViewModel.kt:inspectScript`、`domain/ai/AiSubtitleTaskRunner.kt`｜`AiSubtitleTaskRunnerTest`，冷启加载历史稿并对 B6 手动匹配｜续译、旧语言、手改保护和 TXT 单测通过；B 覆盖从 4/6 到 5/6，已译仍为 1/6｜联机切歌及冲突编辑。
+- D1｜待实测｜`ui/MainViewModel.kt:startDownloadScheduler/runResource`、`domain/DownloadTasks.kt`｜扫描传输调用，`DownloadTaskBoardTest`｜asmr.one、DLsite、模型、更新串行；在线字幕、持久封面、换机接收独立登记。已知绕行 0；并发 12 次同模型同 ID、取消迟到回调和截断重启测试通过｜逐源真下载、校验、弱网和恢复。
+- D2/D2.1｜待实测｜`ui/SettingsScreen.kt:DownloadsPage`、`ui/AppRoot.kt:AppRoot`｜首页和曲库抽屉、设置首屏点下载管理再返回｜均一次进入同一空态并回原页；见 betaDrawer、betaSettings、betaDownloads 和对应 Return 截图｜限速重下 Silero VAD，从 AI 设置「查看下载」暂停，曲库抽屉和设置均显示 0% 已暂停；设置继续后唯一 ID `model-1798638049220-2` 从 PAUSED 到 COMPLETED、643854 字节。1.3 倍字体、横竖切换、双击后一次返回已测。待补其他来源。
+- W1｜待实测｜`ui/LibraryDetail.kt:ProjectDetail`、`ui/WorkScriptActions.kt:workActions`｜播放 A，查看 B 并选轨；冷启看 B4/B5；手动关联 B6｜无稿识别、LRC/TXT 翻译、查看双语稿、续译 1/2 均正确，B6 阅读器显示所选 LRC｜云端有无音频、跨来源同名、真实产出。
+- W2｜待实测｜`ui/WorkScriptActions.kt:workActions`、`ui/MainViewModel.kt:processScript`｜逐轨打开依赖弹层、取消、前往配置｜B1 提示 ASR 和 VAD，安装 VAD 后再点只提示 ASR；B2/B3/B5 只提示本地翻译模型；取消和跳转未提交｜单缺 VAD、完整模型、云配置、下载后仅触发一次。
+- P1｜待实测｜`ui/PlayerScreen.kt:PlayerScreen`、`ui/PlayerV2.kt`｜空卡片→配置→返回，更多→图片，匹配后打开全文｜原轨可返回；旧版网格依据 `8d34332^`，三列及切图到 4/120、返回和现有全文均有截图｜重建时导航及其他布局。
+- Q1｜待实测｜`domain/PlaybackController.kt:queueMoveTo/queueReset`｜`QueueEntriesTest`、六轨列表点 B6｜混合、占位、备用、重复项移动和仅撤销新增项单测通过，点播到 B6｜纯云端实播、重置定位和跨队列撤销。
+- Q2｜待实测｜`domain/PlaybackController.kt:maybeSaveProgress`｜顺序播放末轨 B6，0:11 起等待 28 秒后重播，暂停续播｜0:16 结束，再次播放 0:02，0:04 暂停后恢复 0:06｜联机恢复中切换音轨。
+- R1｜待实测｜`domain/LibraryController.kt:deleteProject/deleteProjects`｜`LibraryDeleteTest`｜删除专项通过；详情确认删除临时 ZZsample1 后，作品 103→102，音频 112→111｜批删、恢复与异常回归。
+- R2｜待实测｜`domain/PlaybackController.kt:imagesFor`、`domain/LibraryController.kt:publishScan`｜`dumpsys gfxinfo com.kiite.player framestats`｜详见下方帧记录，图片采集已在 IO 上执行｜补多轮主线程跟踪，优先排查展开长帧。
+- U1｜待实测｜`ui/HomeScreen.kt:HomeScreen`、`ui/LibraryScreen.kt:LibraryScreen`｜首页、曲库、设置、`check_ui_tokens.py`、`check_a11y.py`｜继续收听、台本筛选与报告可见，门禁通过｜完整主题、窄屏、读屏与跨来源搜索。
+- V1｜待实测｜`app/build.gradle.kts:appVersionName`｜`testDebugUnitTest assembleDebug testReleaseUnitTest assembleRelease -PrequireReleaseSigning=true`、`apk_cert.py`、版本和日志门禁｜两变体各 1007 通过，零失败/错误/跳过，证书匹配；临时副本用 Debug 验收｜真实大模型、付费服务及安装更新需先取得许可。
+
+同模拟器 103 部、112 轨、120 图；前测已有分组索引，后测多两份历史文档。每项一次，格式为帧数／从 IntendedVsync 至 SyncQueued 最大毫秒／至 FrameCompleted 最大毫秒：筛选 20/192.6/240.6 → 17/184.6/252.1；报告 25/115.1/167.2 → 18/81.8/136.9；展开 13/99.1/178.3 → 6/262.8/674.6；连切 28/133.2/203.4 → 21/54.6/164.7。单帧峰值不能换算为操作耗时，展开样本有明显长帧。
+
 ## 0. 一句话现状
 
 本地曲库播放器 + asmr.one / DLsite 在线抓取与下载，Kotlin + Compose 单 module。  

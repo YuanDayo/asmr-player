@@ -168,16 +168,6 @@ class DlsiteDownloader(
     @Volatile
     private var control: TaskControl? = null
 
-    /**
-     * 完成回调（标记「已下载」用）：作品编号 + 落盘路径。
-     *
-     * 路径必须一起给出去：台账只记编号的话，用户把文件删了应用还认为本机有
-     * （见 [com.kiite.player.core.DownloadedLedger]）。一次性，跑完即清，
-     * 避免长期持有界面层对象。
-     */
-    @Volatile
-    private var onCompleted: ((String?, List<String>) -> Unit)? = null
-
     val running: Boolean get() = job?.isActive == true
 
     /** 下载协程是否还没收尾（暂停/取消后可能还在断开连接、清理半截文件）。 */
@@ -246,7 +236,6 @@ class DlsiteDownloader(
             }
             val ctrl = TaskControl().apply { discardPartial = false }
             control = ctrl
-            this.onCompleted = onCompleted
             // 先同步置为「进行中」再起协程：DownloadService 起来时读到的第一帧就是 running，
             // 否则它可能先看到上一轮的结束态而立刻 stopSelf。
             _state.value = State(code = code, status = initialStatus)
@@ -265,22 +254,20 @@ class DlsiteDownloader(
                     return@launch
                 }
                 updateState(ctrl) { it.copy(fileCount = files.size) }
-                // downloadAll 在暂停/取消时返回 null（状态已经由 downloadFile 写好），
+                // downloadAll 在暂停/取消时返回 null（状态由 pause/cancel 发布），
                 // 其它失败一律抛异常，这里统一转成可读的失败态 —— 别让界面停在「进行中」。
                 val result = withContext(Dispatchers.IO) {
                     runCatching { downloadAll(files, code, rootDir, ctrl) }
                 }
-                if (control !== ctrl) return@launch
-                this@DlsiteDownloader.onCompleted = null
+                if (ctrl.stopRequested || control !== ctrl) return@launch
                 val saved = result.getOrNull()
                 if (saved == null) {
                     if (!ctrl.stopRequested) fail(code, result.exceptionOrNull()?.message ?: "下载失败", ctrl, result.exceptionOrNull())
                     return@launch
                 }
-                if (saved.isNotEmpty() && control === ctrl) {
-                    val st = _state.value ?: State(code = code, running = false)
+                if (saved.isNotEmpty()) {
                     val bytes = saved.sumOf { it.length() }
-                    _state.value = st.copy(
+                    if (!updateState(ctrl) { st -> st.copy(
                         status = if (saved.size > 1) {
                             "已保存 " + saved.size + " 个文件（" + SizeFormat.text(bytes) + "）"
                         } else {
@@ -292,7 +279,7 @@ class DlsiteDownloader(
                         savedPaths = saved.map { it.absolutePath },
                         doneBytes = bytes,
                         fileIndex = saved.size.coerceAtLeast(1),
-                    )
+                    ) }) return@launch
                     runCatching { onCompleted?.invoke(code, saved.map { it.absolutePath }) }
                     _events.tryEmit(
                         if (saved.size > 1) "DLsite 下载完成：" + saved.size + " 个文件"
@@ -305,10 +292,9 @@ class DlsiteDownloader(
 
     /** 失败收尾：状态 + 分类 + 提示一起给，界面不用再自己拼。旧任务的迟到失败不覆盖新任务。 */
     private fun fail(code: String?, message: String, ctrl: TaskControl, cause: Throwable? = null) {
-        if (control !== ctrl) return
-        this.onCompleted = null
         val classified = DownloadErrors.classify(message, error = cause)
-        _state.value = (_state.value ?: State(code = code, running = false)).copy(
+        if (!updateState(ctrl) { it.copy(
+            code = code,
             status = message,
             running = false,
             failed = true,
@@ -317,14 +303,15 @@ class DlsiteDownloader(
             errorKind = classified.kind,
             errorHint = classified.hint,
             speedBps = 0L,
-        )
+        ) }) return
         _events.tryEmit("DLsite 下载失败：" + message)
     }
 
-    private inline fun updateState(ctrl: TaskControl, transform: (State) -> State) {
-        if (control !== ctrl) return
-        val s = _state.value ?: return
-        if (control === ctrl) _state.value = transform(s)
+    private inline fun updateState(ctrl: TaskControl, transform: (State) -> State): Boolean = synchronized(this) {
+        if (control !== ctrl || ctrl.stopRequested) return false
+        val current = _state.value ?: return false
+        _state.value = transform(current)
+        true
     }
 
     /**
@@ -373,6 +360,7 @@ class DlsiteDownloader(
     }
 
     /** 清掉结束状态（离开下载页时调用）。 */
+    @Synchronized
     fun clear() {
         if (job?.isActive != true) _state.value = null
     }
@@ -459,27 +447,6 @@ class DlsiteDownloader(
         }
         if (ctrl.stopRequested) {
             if (ctrl.discardPartial) runCatching { part.delete() }
-            updateState(ctrl) { st ->
-                if (!st.running) {
-                    st
-                } else if (ctrl.discardPartial) {
-                    st.copy(
-                        status = "已取消（已下 " + SizeFormat.text(st.doneBytes) + "，半截文件已删除）",
-                        running = false,
-                        cancelled = true,
-                        paused = false,
-                        speedBps = 0L,
-                    )
-                } else {
-                    st.copy(
-                        status = "已暂停（已下 " + SizeFormat.text(st.doneBytes) + "，可继续）",
-                        running = false,
-                        paused = true,
-                        cancelled = false,
-                        speedBps = 0L,
-                    )
-                }
-            }
             return null
         }
         // 最后一次失败：保留 .part 供「重试」续传（若根本没开始写，目录里本来也没有它）
