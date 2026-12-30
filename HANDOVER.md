@@ -808,3 +808,11 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 - **文档**：`docs/USER-GUIDE.md` 同步 Qwen3 可选包、模型选择/热词、术语表与文风、编辑译文、设为人工台本、删除 AI 字幕、云端预设与测试连接；`docs/P0-ai-subtitle-baseline.md` 回填 Qwen3 六文件哈希已采集。
 - **真机**：本轮连接设备为 `38475b8d`（型号 `2510DRK44C`，Android 17 / API 37，SoC `sun`，arm64-v8a，已装 release 签名包）；`assembleRelease -PrequireReleaseSigning=true` 生成 `com.kiite.player-2.6.5.apk`（62,337,849 B，证书 SHA-256 `0261c2ee…5500` 核对一致），`adb install -r` 成功并启动无崩溃（首页数据保留）。未改版本号与 `version.json`。
 - **仍未做**：左右耳分声道识别（P2-WP4）、备份/换机后按曲目重新匹配 AI 稿（P2-WP5 联调）、ASMR 专项测试集（缺授权音频素材）、Qwen3-ASR 真机推理验收（模型未安装到真机，需用户下载/导入后验证）、Android 15+ dataSync 6 小时窗口实测（本轮设备 API 37 可补验）。
+
+## 2026-12-30 深夜：跨页跳转弹动 / 设置子页主题与留白修复（2.6.6-beta5）
+
+- **一级页 Pager 的 bringIntoView 边界**：`AppRoot` 给每个一级页内容包 `PageBringIntoViewBoundary`（`BringIntoViewResponder`，向父级返回 `Rect.Zero` 且自身不滚动），页面内滚动容器仍先按自身方向处理；修掉「云端点 DLsite 已购 → 切曲库并自动打开搜索页 → 输入框自动聚焦的 bringIntoView 把正在横滑的 Pager 拽向邻页再弹回」（真机轨迹：`animateScrollToPage` 被 `MutationInterruptedException` 打断后偏移 `-0.44 ↔ +0.44` 往返）。`LaunchedEffect(tab)` 另加兜底：动画被非取消异常打断时 `scrollToPage(target)` 直接落位（不吞 `CancellationException`）。
+- **设置覆盖层主题与留白**：`AppRoot` 中 `settingsAiRequest || downloadFocus` 覆盖层补 `AsmrMiuixTheme`、背景 `colorScheme.background`，并覆盖 `LocalBottomBarInset = navBarsInset + Spacing.sm`、`LocalTopBarMetrics.bar = Spacing.sm`；修掉深色下从作品页/云端打开的设置子页「白卡片 + 浅色字」，以及下载管理为被盖住的主界面导航栏预留高度导致「解压并入库」下方大片空白。
+- **高级设置就地展开**：`AiSubtitleSettingsPage` 把「识别热词 / 术语表与文风 / 网络连接模式」三张卡移到「高级设置」开关卡片正下方，由 `if (advanced)` 统一控制，不再散落在「本地识别 / 云端 API」之后两三屏的位置。
+- 真机 `38475b8d`（Android 17 / API 37）验证：云端页点「DLsite 已购作品」正确落到搜索页且键盘按预期弹出、连续截帧无往返；点「云端发现」稳定进入；从云端下载图标进入下载管理覆盖层为深色卡片、主按钮贴近手势条、无大片留白；设置 → 通用 → 字幕与 AI 点开「高级设置」后当前屏立即出现「高级设置 · 识别热词 / 术语表与文风」。UI 令牌、无障碍、`check_version.py`、`extract_changelog.py`/`sync_changelog.py --check` 通过。
+- 术语表说明（答复用户）：翻译时只把本批命中的「原文=译法」作为强制译法注入本地 Hy-MT3 与云端提示词（`Glossary.kt` / `TranslationPrompts.kt`），同时作为 Qwen3-ASR 识别热词的留空默认值；改术语表或文风后需重新翻译才生效，手动编辑过的译文默认受保护；可 JSON/CSV 导入导出。
