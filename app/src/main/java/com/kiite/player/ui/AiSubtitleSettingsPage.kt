@@ -118,6 +118,116 @@ internal fun AiSubtitleSettingsPage(vm: MainViewModel, settings: AppSettings) {
         FieldHint("$backend 翻译 · " + if (vm.aiTranslationConfigured()) "已配置" else "待配置或安装")
         TextAction(text = if (advanced) "收起高级设置" else "高级设置 · 参数、术语表和网络", onClick = { advanced = !advanced })
     }
+    // 展开的高级项紧跟开关卡片：以前散落在「本地识别 / 云端 API」附近，
+    // 点开按钮后当前屏看不到任何变化、新增内容还在两三屏之下，读起来就像「点了没用」。
+    if (advanced) {
+        SectionCard("高级设置 · 识别热词") {
+            FieldLabel("识别热词（Qwen3-ASR 生效，逗号分隔；留空时自动使用术语表原文）")
+            var hotwordsText by remember(settings.aiAsrHotwords) { mutableStateOf(settings.aiAsrHotwords) }
+            OutlinedTextField(
+                value = hotwordsText,
+                onValueChange = { hotwordsText = it },
+                label = { Text("如：先輩,メイド,ご主人様") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                TextAction(text = "保存热词", onClick = {
+                    vm.setAiAsrHotwords(hotwordsText.trim())
+                    vm.say("热词已保存")
+                })
+            }
+        }
+        SectionCard("高级设置 · 术语表与文风") {
+            FieldLabel("文风预设")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                for ((id, label) in MtStyles.ALL) {
+                    AsmrFilterChip(
+                        selected = settings.aiMtStyle == id,
+                        onClick = { vm.setAiMtStyle(id) },
+                        label = { Text(label) },
+                    )
+                }
+            }
+            FieldHint("文风要求会注入本地 Hy-MT3 与云端翻译的提示词：自然口语 / 亲昵称呼 / 忠实直译。")
+            FieldLabel("术语表（每行一条：原文=译法；只注入本批命中的术语）")
+            var glossaryText by remember(settings.aiGlossary) { mutableStateOf(settings.aiGlossary) }
+            OutlinedTextField(
+                value = glossaryText,
+                onValueChange = { glossaryText = it },
+                label = { Text("原文=译法") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = AiGlossaryFieldMinHeight),
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                TextAction(text = "保存术语表", onClick = {
+                    val normalized = Glossary.formatLines(Glossary.parse(glossaryText))
+                    glossaryText = normalized
+                    vm.setAiGlossary(normalized)
+                    vm.say("术语表已保存（" + Glossary.parse(normalized).size + " 条）")
+                })
+                TextAction(text = "导入 JSON/CSV", onClick = {
+                    pendingGlossaryImport = true
+                    glossaryImportLauncher.launch(arrayOf("application/json", "text/csv", "text/plain", "text/comma-separated-values", "*/*"))
+                })
+                TextAction(text = "导出 JSON", onClick = {
+                    val map = Glossary.parse(glossaryText)
+                    if (map.isEmpty()) {
+                        vm.say("术语表为空")
+                    } else {
+                        pendingGlossaryExport = "kiite-glossary.json" to Glossary.toJson(map)
+                        glossaryExportLauncher.launch("kiite-glossary.json")
+                    }
+                })
+                TextAction(text = "导出 CSV", onClick = {
+                    val map = Glossary.parse(glossaryText)
+                    if (map.isEmpty()) {
+                        vm.say("术语表为空")
+                    } else {
+                        pendingGlossaryExport = "kiite-glossary.csv" to Glossary.toCsv(map)
+                        glossaryExportLauncher.launch("kiite-glossary.csv")
+                    }
+                })
+            }
+            FieldHint("术语表与文风修改后，重新翻译时生效；手动编辑过的译文默认受保护，不覆盖。")
+        }
+        SectionCard("高级设置 · 网络连接模式（云端 API）") {
+            FieldLabel("模式")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                AsmrFilterChip(
+                    selected = settings.aiNetworkMode != "lan",
+                    onClick = { vm.setAiNetworkMode("secure") },
+                    label = { Text("安全模式（仅 HTTPS，默认）") },
+                )
+                AsmrFilterChip(
+                    selected = settings.aiNetworkMode == "lan",
+                    onClick = { vm.setAiNetworkMode("lan") },
+                    label = { Text("局域网兼容模式（放行私网 IP HTTP）") },
+                )
+            }
+            FieldHint(
+                "安全模式：明文 HTTP 只放行本机回环（127.0.0.1 / localhost / ::1）。\n" +
+                    "局域网兼容模式：额外放行私网字面 IP 的 HTTP（如 http://192.168.1.10:11434），" +
+                    "公网 IP 与普通域名仍强制 HTTPS。",
+            )
+            FieldLabel("自定义允许的 HTTP origin（每行一个，如 http://192.168.1.10:11434）")
+            var originsText by remember(settings.aiCleartextOrigins) { mutableStateOf(settings.aiCleartextOrigins) }
+            OutlinedTextField(
+                value = originsText,
+                onValueChange = { originsText = it },
+                label = { Text("http://host:port") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                TextAction(text = "保存白名单", onClick = { vm.setAiCleartextOrigins(originsText.trim()) })
+                TextAction(text = "一键清空", onClick = {
+                    originsText = ""
+                    vm.setAiCleartextOrigins("")
+                })
+            }
+            FieldHint("明文 HTTP 不加密，API Key 与字幕文本可能被窃听或篡改；只为你信任的地址开启。")
+        }
+    }
     SectionCard("翻译后端与语言") {
         FieldLabel("目标语言")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -290,77 +400,6 @@ internal fun AiSubtitleSettingsPage(vm: MainViewModel, settings: AppSettings) {
         }
         SwitchRow("保留事件标签（笑声、水声等显示为括号提示）", settings.aiAsrShowEventTags, vm::setAiAsrShowEventTags)
         SwitchRow("识别完成后自动接着翻译", settings.aiAsrAutoTranslate, vm::setAiAsrAutoTranslate)
-        if (advanced) {
-            FieldLabel("识别热词（Qwen3-ASR 生效，逗号分隔；留空时自动使用术语表原文）")
-            var hotwordsText by remember(settings.aiAsrHotwords) { mutableStateOf(settings.aiAsrHotwords) }
-            OutlinedTextField(
-                value = hotwordsText,
-                onValueChange = { hotwordsText = it },
-                label = { Text("如：先輩,メイド,ご主人様") },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                TextAction(text = "保存热词", onClick = {
-                    vm.setAiAsrHotwords(hotwordsText.trim())
-                    vm.say("热词已保存")
-                })
-            }
-        }
-    }
-
-    if (advanced) SectionCard("术语表与文风") {
-        FieldLabel("文风预设")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            for ((id, label) in MtStyles.ALL) {
-                AsmrFilterChip(
-                    selected = settings.aiMtStyle == id,
-                    onClick = { vm.setAiMtStyle(id) },
-                    label = { Text(label) },
-                )
-            }
-        }
-        FieldHint("文风要求会注入本地 Hy-MT3 与云端翻译的提示词：自然口语 / 亲昵称呼 / 忠实直译。")
-        FieldLabel("术语表（每行一条：原文=译法；只注入本批命中的术语）")
-        var glossaryText by remember(settings.aiGlossary) { mutableStateOf(settings.aiGlossary) }
-        OutlinedTextField(
-            value = glossaryText,
-            onValueChange = { glossaryText = it },
-            label = { Text("原文=译法") },
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = AiGlossaryFieldMinHeight),
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            TextAction(text = "保存术语表", onClick = {
-                val normalized = Glossary.formatLines(Glossary.parse(glossaryText))
-                glossaryText = normalized
-                vm.setAiGlossary(normalized)
-                vm.say("术语表已保存（" + Glossary.parse(normalized).size + " 条）")
-            })
-            TextAction(text = "导入 JSON/CSV", onClick = {
-                pendingGlossaryImport = true
-                glossaryImportLauncher.launch(arrayOf("application/json", "text/csv", "text/plain", "text/comma-separated-values", "*/*"))
-            })
-            TextAction(text = "导出 JSON", onClick = {
-                val map = Glossary.parse(glossaryText)
-                if (map.isEmpty()) {
-                    vm.say("术语表为空")
-                } else {
-                    pendingGlossaryExport = "kiite-glossary.json" to Glossary.toJson(map)
-                    glossaryExportLauncher.launch("kiite-glossary.json")
-                }
-            })
-            TextAction(text = "导出 CSV", onClick = {
-                val map = Glossary.parse(glossaryText)
-                if (map.isEmpty()) {
-                    vm.say("术语表为空")
-                } else {
-                    pendingGlossaryExport = "kiite-glossary.csv" to Glossary.toCsv(map)
-                    glossaryExportLauncher.launch("kiite-glossary.csv")
-                }
-            })
-        }
-        FieldHint("术语表与文风修改后，重新翻译时生效；手动编辑过的译文默认受保护，不覆盖。")
     }
 
     SectionCard("云端 API（可选）") {
@@ -501,43 +540,6 @@ internal fun AiSubtitleSettingsPage(vm: MainViewModel, settings: AppSettings) {
             )
         }
         FieldHint("「测试连接」用上方表单里的 Base URL / 模型 / Key 发 1 句固定日译中（消耗极小），显示延迟与示例译文或错误原因；测试使用当前网络连接模式。")
-    }
-
-    if (advanced) SectionCard("网络连接模式（云端 API）") {
-        FieldLabel("模式")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            AsmrFilterChip(
-                selected = settings.aiNetworkMode != "lan",
-                onClick = { vm.setAiNetworkMode("secure") },
-                label = { Text("安全模式（仅 HTTPS，默认）") },
-            )
-            AsmrFilterChip(
-                selected = settings.aiNetworkMode == "lan",
-                onClick = { vm.setAiNetworkMode("lan") },
-                label = { Text("局域网兼容模式（放行私网 IP HTTP）") },
-            )
-        }
-        FieldHint(
-            "安全模式：明文 HTTP 只放行本机回环（127.0.0.1 / localhost / ::1）。\n" +
-                "局域网兼容模式：额外放行私网字面 IP 的 HTTP（如 http://192.168.1.10:11434），" +
-                "公网 IP 与普通域名仍强制 HTTPS。",
-        )
-        FieldLabel("自定义允许的 HTTP origin（每行一个，如 http://192.168.1.10:11434）")
-        var originsText by remember(settings.aiCleartextOrigins) { mutableStateOf(settings.aiCleartextOrigins) }
-        OutlinedTextField(
-            value = originsText,
-            onValueChange = { originsText = it },
-            label = { Text("http://host:port") },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            TextAction(text = "保存白名单", onClick = { vm.setAiCleartextOrigins(originsText.trim()) })
-            TextAction(text = "一键清空", onClick = {
-                originsText = ""
-                vm.setAiCleartextOrigins("")
-            })
-        }
-        FieldHint("明文 HTTP 不加密，API Key 与字幕文本可能被窃听或篡改；只为你信任的地址开启。")
     }
 
     SectionCard("当前 AI 任务") {

@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.bringIntoViewResponder
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Folder
@@ -335,6 +336,24 @@ private fun PermissionScreen(
             )
         }
     }
+}
+
+/**
+ * 一级页 Pager 的 bringIntoView 边界：页面内部滚动容器处理完的「把某块内容滚进视口」请求，
+ * 到这里只收下、不再向上传播给 Pager。
+ *
+ * 向父级返回空矩形（Rect.Zero）会让 Pager 的滚动节点判定「目标已经可见」而不再滚动；
+ * 页面内部的 LazyColumn / verticalScroll 位于本节点更深处，仍会先按自己的方向正常滚动。
+ * 解决的是「切到曲库并自动打开搜索页 → 输入框自动聚焦 → 把正在横滑的 Pager 拽偏」的来回弹。
+ */
+private val PageBringIntoViewBoundary = object :
+    androidx.compose.foundation.relocation.BringIntoViewResponder {
+    override fun calculateRectForParent(rect: androidx.compose.ui.geometry.Rect): androidx.compose.ui.geometry.Rect =
+        androidx.compose.ui.geometry.Rect.Zero
+
+    override suspend fun bringChildIntoView(
+        localRect: () -> androidx.compose.ui.geometry.Rect?,
+    ) = Unit
 }
 
 @OptIn(
@@ -851,6 +870,14 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
                     programmaticTarget = target
                     try {
                         tabPager.animateScrollToPage(target)
+                    } catch (c: kotlinx.coroutines.CancellationException) {
+                        // 期间又切了别的 tab：交给新的 effect 接管，这里只收尾标记
+                        throw c
+                    } catch (_: Throwable) {
+                        // 子页的 bringIntoView / 焦点请求抢占了 Pager 的滚动会话时会抛
+                        // MutationInterruptedException。页面已在 Pager 侧拦掉这类请求，
+                        // 这里再兜底直接落位，绝不停在半页（否则用户看到「左右弹几下」）。
+                        tabPager.scrollToPage(target)
                     } finally {
                         if (programmaticTarget == target) programmaticTarget = null
                     }
@@ -880,7 +907,10 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
                     key = { index -> tabPages[index] },
                 ) { pageIndex ->
                     val page = tabPages[pageIndex]
-                    Box(Modifier.fillMaxSize()) {
+                    // 页面内容里的 bringIntoView（搜索框自动聚焦、当前任务定位等）只允许页面
+                    // 内部的滚动容器处理；请求到这里截断，不能再传给外层 Pager 把整页横向拖走。
+                    // 否则跨 tab 跳转时搜索页一自动聚焦，Pager 会被拽向邻页再弹回，形成「左右弹」。
+                    Box(Modifier.fillMaxSize().bringIntoViewResponder(PageBringIntoViewBoundary)) {
                         CompositionLocalProvider(
                             // 共享封面的 key 带 trackId：换歌后两端 key 不相等，自动降级成普通进出场
                             LocalNowPlayingTrack provides (current?.path ?: currentRemote?.stableKey),
@@ -1496,9 +1526,26 @@ private fun MainScaffold(vm: MainViewModel, restricted: Boolean = false) {
         val downloads = downloadFocus != null
         val close: () -> Unit = { if (downloads) vm.downloadFocus.value = null else settingsAiRequest = false }
         androidx.activity.compose.BackHandler { close() }
-        Surface(Modifier.fillMaxSize().zIndex(10f)) {
-            androidx.compose.runtime.key(downloads) {
-                SettingsSubPage(vm, settings, if (downloads) SettingsPage.DOWNLOADS else SettingsPage.AI, {}, close)
+        // 这层覆盖盖住了主界面（含顶栏与底部悬浮导航）：子页只按系统手势条留白，
+        // 不再为被盖住的导航胶囊/迷你条预留高度，否则下载管理的吸底主按钮下面会空一大截。
+        // 主题也必须在这里重新包一层 Miuix：覆盖层在 Pager 各页之外，拿不到它们内部的 AsmrMiuixTheme，
+        // 缺了它深色模式下设置子页的分区卡片会退回默认浅色底（白卡片 + 浅色字）。
+        CompositionLocalProvider(
+            LocalBottomBarInset provides navBarsInset + Spacing.sm,
+            LocalTopBarMetrics provides TopBarMetrics(
+                safeTop = topBarMetrics.safeTop,
+                bar = Spacing.sm,
+            ),
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize().zIndex(10f),
+                color = MaterialTheme.colorScheme.background,
+            ) {
+                AsmrMiuixTheme {
+                    androidx.compose.runtime.key(downloads) {
+                        SettingsSubPage(vm, settings, if (downloads) SettingsPage.DOWNLOADS else SettingsPage.AI, {}, close)
+                    }
+                }
             }
         }
     }
