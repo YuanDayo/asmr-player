@@ -7,8 +7,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val appVersionName = "2.6.6-beta1"
-val appVersionCode = 118
+val appVersionName = "2.6.6-beta2"
+val appVersionCode = 119
 
 // ── AI 原生依赖（P0 起）────────────────────────────────────────────────────────
 // AAR 与 llama.cpp 源码都不进 Git，放在 .tmp/ai-deps/；缺失时由 prepareAiDeps 任务
