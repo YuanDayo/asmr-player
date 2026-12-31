@@ -276,6 +276,7 @@ Tag 推送后自动创建 Release：`prerelease` 由 Tag 是否含 `-` 决定；
 - [ ] Release Notes 从 CHANGELOG 自动提取
 - [ ] 正式版日志里没有「测试版 / beta / 预发布」字样，也没转载 beta 段落
 - [ ] 更新日志一条一行、每条 ≤ 60 字、一段 ≤ 10 条（`extract_changelog.py --check` 通过）
+- [ ] 正式版发版已更新仓库海报 `docs/promo/banner-<正式版本>.{html,png}` 与 README 首屏介绍；海报只做正式版（测试版不做），且内容体现本正式版相对上一个正式版的更新内容
 - [ ] `AGENTS.md` 已创建并生效
 - [ ] 版本号、CHANGELOG、README、CI 变更分开提交
 - [ ] release 包签名指纹为 `0261c2ee…5500`（`scripts/apk_cert.py --expect` 验过）
