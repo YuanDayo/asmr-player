@@ -1,0 +1,117 @@
+name: Kiite Windows Desktop CI
+
+# 成本控制（计划书 6.5 / 7.1）：仅 PR 与 main 分支运行，私有仓库 Windows 分钟按 2 倍计费。
+# 本工作流只构建未签名的 CI 内部测试产物，绝不发布 GitHub Release、绝不修改 Android version.json。
+on:
+  pull_request:
+    paths:
+      - 'desktopApp/**'
+      - 'shared/**'
+      - 'scripts/prepare_libvlc.py'
+      - 'scripts/fetch_libvlc.py'
+      - 'scripts/prepare_test_media.py'
+      - 'scripts/desktop_package.py'
+      - 'scripts/check_desktop.py'
+      - 'scripts/verify_msi_install.py'
+      - 'app/build.gradle.kts'
+      - 'gradle/libs.versions.toml'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
+      - '.github/workflows/desktop-ci.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'desktopApp/**'
+      - 'shared/**'
+      - 'scripts/desktop_package.py'
+      - 'scripts/fetch_libvlc.py'
+      - 'scripts/prepare_libvlc.py'
+      - 'scripts/check_desktop.py'
+      - 'scripts/verify_msi_install.py'
+      - 'app/build.gradle.kts'
+      - 'gradle/libs.versions.toml'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
+      - '.github/workflows/desktop-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shared-and-android:
+    name: Shared core / contract / Android 回归
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+      - name: 桌面静态边界门禁
+        run: python scripts/check_desktop.py
+      - name: 共享核心、契约与 Android 存量单测（含 b63c24e 旧 JSON 回放）
+        run: ./gradlew :shared:core:test :shared:contract:test :app:testDebugUnitTest --stacktrace
+
+  windows-desktop:
+    name: Windows 桌面单测 / 打包 / per-user MSI 冒烟
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'microsoft'
+          java-version: '17'
+          cache: 'gradle'
+      - name: 缓存上游 libvlc 原始包（固定 SHA-256）
+        uses: actions/cache@v4
+        with:
+          path: |
+            .tmp/win-tools/vlc-3.0.21-win64.zip
+            .tmp/win-tools/vlc-3.0.21.tar.xz
+          key: libvlc-3.0.21-win64-src-v1
+      - name: 桌面静态边界门禁
+        run: python scripts/check_desktop.py
+      - name: 下载并裁剪 LGPL libvlc（逐插件许可审计）
+        run: python scripts/fetch_libvlc.py
+      - name: 确保 WiX 3.14 可用（windows-latest 预装优先，缺失才补装）
+        shell: pwsh
+        run: |
+          $wix = "C:/Program Files (x86)/WiX Toolset v3.14/bin"
+          if (-not (Test-Path "$wix/candle.exe")) {
+            choco install wixtoolset --version=3.14.0.5722 -y --no-progress
+          }
+      - name: 准备固定哈希格式矩阵测试样本
+        run: python scripts/prepare_test_media.py --vlc-dir ".tmp/win-tools/vlc-root/vlc-3.0.21"
+      - name: 桌面与共享模块单测（真实 libvlc 格式矩阵 + Skiko SOFTWARE 渲染 + Compose UI 壳冒烟）
+        env:
+          JAVA_TOOL_OPTIONS: "-Dkiite.libvlc.dir=${{ github.workspace }}/desktopApp/build/bundled-libvlc -Dkiite.test.media.dir=${{ github.workspace }}/.tmp/test-media -Dskiko.renderApi=SOFTWARE"
+        run: ./gradlew :shared:core:test :shared:contract:test :desktopApp:test --stacktrace
+      - name: 打包 app-image.zip 与 per-user MSI（WiX 3.14）
+        run: python scripts/desktop_package.py
+      - name: per-user MSI 非交互安装布局与卸载冒烟（含哈希）
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem "desktopApp/build/releases/Kiite-*-per-user-x64.msi" | Select-Object -First 1 -ExpandProperty FullName
+          python scripts/verify_msi_install.py --msi "$msi" --skip-launch --report-md "desktopApp/build/releases/msi-ci-smoke.md"
+      - name: 上传未签名 CI 测试产物与 SHA-256
+        uses: actions/upload-artifact@v4
+        with:
+          name: kiite-windows-ci-test-packages
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            desktopApp/build/releases/*.msi
+            desktopApp/build/releases/*.zip
+            desktopApp/build/releases/*.sha256
+            desktopApp/build/releases/msi-ci-smoke.md
