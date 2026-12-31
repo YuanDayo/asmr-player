@@ -22,7 +22,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,13 +30,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.awt.SwingPanel
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.kiite.desktop.app.AppState
 import com.kiite.desktop.app.formatMs
 import com.kiite.desktop.playback.QueuePlayMode
 import com.kiite.desktop.ui.ScriptPanel
+import com.kiite.desktop.ui.VideoPanePlaceholder
 import com.kiite.desktop.ui.theme.DarkKiiteColors
 import com.kiite.desktop.ui.theme.KCard
 import com.kiite.desktop.ui.theme.KEmptyState
@@ -48,8 +47,6 @@ import com.kiite.desktop.ui.theme.KiiteType
 import com.kiite.desktop.ui.theme.Radius
 import com.kiite.desktop.ui.theme.Spacing
 import com.kiite.desktop.ui.theme.kiiteColors
-import java.awt.Canvas
-import java.awt.Color
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -66,7 +63,6 @@ fun PlayerPage(
     val isVideo = currentTrack?.isVideoTrack() == true
     var showScript by remember { mutableStateOf(true) }
     var showQueue by remember { mutableStateOf(false) }
-    var videoHwndReady by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         player.refreshAudioOutputs()
@@ -108,13 +104,7 @@ fun PlayerPage(
             // 主播放区：视频或音频信息 + 控制条
             Column(modifier = Modifier.weight(1f).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 if (isVideo && !showQueue) {
-                    VideoSurface(
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                        onHwndChanged = { hwnd ->
-                            app.services.setVideoHwnd(hwnd)
-                            videoHwndReady = hwnd != null
-                        },
-                    )
+                    VideoPanePlaceholder(app, modifier = Modifier.fillMaxWidth().weight(1f))
                 }
 
                 if (showQueue) {
@@ -250,60 +240,6 @@ fun PlayerPage(
             }
         }
     }
-}
-
-@Composable
-private fun VideoSurface(modifier: Modifier = Modifier, onHwndChanged: (Long?) -> Unit) {
-    var canvasRef by remember { mutableStateOf<Canvas?>(null) }
-    DisposableEffect(Unit) {
-        onDispose {
-            onHwndChanged(null)
-            canvasRef = null
-        }
-    }
-    LaunchedEffect(canvasRef) {
-        val canvas = canvasRef ?: return@LaunchedEffect
-        var tries = 0
-        while (tries < 30 && canvas.isDisplayable.not()) {
-            kotlinx.coroutines.delay(100)
-            tries++
-        }
-        val hwnd = findHwnd(canvas)
-        onHwndChanged(hwnd)
-    }
-
-    Box(modifier = modifier.background(DarkKiiteColors.background), contentAlignment = Alignment.Center) {
-        SwingPanel(
-            modifier = Modifier.fillMaxSize(),
-            factory = {
-                Canvas().apply {
-                    background = Color.BLACK
-                    isFocusable = false
-                    canvasRef = this
-                }
-            },
-        )
-    }
-}
-
-/** 获取 AWT Canvas 对应的原生 Win32 HWND（用于 libvlc 视频输出）。 */
-private fun findHwnd(component: java.awt.Component): Long? {
-    return runCatching {
-        val getPeerMethod = java.awt.Component::class.java.getDeclaredMethod("getPeer").apply { trySetAccessible() }
-        val peer: Any = getPeerMethod.invoke(component) ?: return@runCatching null
-        var cls: Class<*>? = peer.javaClass
-        while (cls != null) {
-            val m = cls.declaredMethods.firstOrNull { it.name == "getHWnd" && it.parameterCount == 0 }
-            if (m != null) {
-                m.trySetAccessible()
-                val v = m.invoke(peer)
-                if (v is Long && v != 0L) return@runCatching v
-                if (v is Int && v != 0) return@runCatching v.toLong() and 0xFFFFFFFFL
-            }
-            cls = cls.superclass
-        }
-        null
-    }.getOrNull()
 }
 
 @Composable

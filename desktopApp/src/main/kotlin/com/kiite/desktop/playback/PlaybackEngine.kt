@@ -64,6 +64,12 @@ class LibVlcPlaybackEngine(
     private var requestedVolume: Int = 80
     private var currentHwnd: Long? = null
     private var stateAfterSeekStartMs: Long = 0L
+    private var currentMediaIsVideo: Boolean = false
+    private var pendingVideoPlay: Boolean = false
+
+    /** 测试/无窗口场景显式指定 dummy 视频输出时不需要原生画布句柄，视频可直接起播。 */
+    private val headlessVideoOutput: Boolean =
+        offlineArgs.contains("--no-video") || offlineArgs.any { it.startsWith("--vout=") && it.contains("dummy") }
 
     init {
         // libvlc_new 期望 C 风格的 char**（每个元素以 NUL 结尾的内存块）；保持 Java 强引用直至调用返回
@@ -104,6 +110,7 @@ class LibVlcPlaybackEngine(
         if (!f.isFile) return@synchronized Result.failure(java.io.FileNotFoundException("媒体文件不存在"))
 
         api.libvlc_media_player_stop(p)
+        pendingVideoPlay = false
         currentMedia?.let { api.libvlc_media_release(it) }
         currentMedia = null
 
@@ -113,6 +120,7 @@ class LibVlcPlaybackEngine(
             ?: return@synchronized Result.failure(IllegalStateException("libvlc 无法打开该文件（${libvlcErr()}）"))
         currentMedia = media
         api.libvlc_media_player_set_media(p, media)
+        currentMediaIsVideo = com.kiite.player.core.isVideoPath(absMediaPath)
         if (currentHwnd != null) api.libvlc_media_player_set_hwnd(p, currentHwnd?.let(::Pointer))
         currentRate = rate.coerceIn(0.25f, 4.0f)
         api.libvlc_media_player_set_rate(p, currentRate)
@@ -122,9 +130,19 @@ class LibVlcPlaybackEngine(
 
     override fun play(): Result<Unit> = synchronized(lock) {
         val p = player ?: return@synchronized Result.failure(IllegalStateException("播放器已释放"))
+        // 视频曲目在尚未拿到原生画布句柄前先挂起：libvlc 一旦起播就会自建独立 VLC 顶层窗口，之后再 set_hwnd 无法收回。
+        // 句柄由常驻视频宿主在窗口创建后立即下发（见 VideoHostOverlay），届时 setHwnd 触发真正起播。
+        if (currentMediaIsVideo && !headlessVideoOutput && currentHwnd == null) {
+            pendingVideoPlay = true
+            return@synchronized Result.success(Unit)
+        }
+        startPlaybackLocked(p)
+    }
+
+    private fun startPlaybackLocked(p: Pointer): Result<Unit> {
         val rc = api.libvlc_media_player_play(p)
         if (rc != 0) {
-            return@synchronized Result.failure(IllegalStateException("播放启动失败：${libvlcErr()}"))
+            return Result.failure(IllegalStateException("播放启动失败：${libvlcErr()}"))
         }
         api.libvlc_media_player_set_rate(p, currentRate)
         api.libvlc_audio_set_volume(p, requestedVolume)
@@ -143,15 +161,17 @@ class LibVlcPlaybackEngine(
             }
             stateAfterSeekStartMs = 0L
         }
-        Result.success(Unit)
+        return Result.success(Unit)
     }
 
     override fun pause(): Unit = synchronized(lock) {
+        pendingVideoPlay = false
         player?.let { api.libvlc_media_player_set_pause(it, 1) }
         Unit
     }
 
     override fun stop(): Unit = synchronized(lock) {
+        pendingVideoPlay = false
         player?.let { api.libvlc_media_player_stop(it) }
         Unit
     }
@@ -182,6 +202,10 @@ class LibVlcPlaybackEngine(
         val p = player
         if (p != null) {
             if (hwnd != null) api.libvlc_media_player_set_hwnd(p, Pointer(hwnd)) else api.libvlc_media_player_set_hwnd(p, null)
+        }
+        if (hwnd != null && pendingVideoPlay && p != null) {
+            pendingVideoPlay = false
+            startPlaybackLocked(p)
         }
         Unit
     }

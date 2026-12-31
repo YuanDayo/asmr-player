@@ -78,6 +78,9 @@ class AppState(val services: AppServices, private val scope: CoroutineScope) {
     var smartDialogOpen by mutableStateOf(false)
     var metadataEditWork by mutableStateOf<WorkSummary?>(null)
     var restorePreview by mutableStateOf<com.kiite.desktop.data.BackupPreview?>(null)
+
+    /** 播放页视频窗格在窗口根坐标系中的像素矩形（由 VideoPanePlaceholder 上报，VideoHostOverlay 常驻画布据此定位）。 */
+    var videoPaneBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var restoreFile by mutableStateOf<File?>(null)
     var backupBusy by mutableStateOf(false)
     var restoreNotice by mutableStateOf<String?>(null)

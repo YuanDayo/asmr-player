@@ -220,7 +220,11 @@ fun main() {
                     }
                 },
             ) {
-                KiiteAppRoot(app = appState, isFullScreen = isFullScreen, onFullScreenChange = { isFullScreen = it })
+                // 常驻视频宿主与主界面同处窗口根 Box：AWT 视频画布按播放页窗格矩形覆盖定位，HWND 全生命周期稳定
+                androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) {
+                    KiiteAppRoot(app = appState, isFullScreen = isFullScreen, onFullScreenChange = { isFullScreen = it })
+                    com.kiite.desktop.ui.VideoHostOverlay(appState)
+                }
             }
         }
     }
