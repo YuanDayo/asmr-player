@@ -69,8 +69,79 @@ interface CoreScanner {
 
 class DefaultCoreScanner : CoreScanner {
     private val delegate = LibraryScanner()
-    override fun scan(root: File, isCancelled: () -> Boolean, onProgress: ((ScanProgress) -> Unit)?, previous: ScanResult?): ScanResult =
-        delegate.scan(root, isCancelled, onProgress, previous)
+
+    /**
+     * `core.LibraryScanner` 面向多平台保持纯 JVM，目录枚举使用 `File.listFiles()`，在 Windows 上会跟随 junction/符号链接。
+     * 桌面适配边界在此剔除任何路径链含重解析点或真实路径逃逸出根目录的曲目/台本/封面/快照，
+     * 防止根内 junction 指向根外目录导致越界索引。未发生剔除时原样返回，保留增量复用的 tracks 引用相等快路径。
+     */
+    override fun scan(
+        root: File,
+        isCancelled: () -> Boolean,
+        onProgress: ((ScanProgress) -> Unit)?,
+        previous: ScanResult?,
+    ): ScanResult {
+        val raw = delegate.scan(root, isCancelled, onProgress, previous)
+        val rootAbs = WinPath.normalizeWin32(root.absolutePath)
+        val dirSafeCache = HashMap<String, Boolean>()
+
+        fun safePath(absPath: String): Boolean {
+            val rel = runCatching { WinPath.relativeTo(rootAbs, WinPath.normalizeWin32(absPath)) }.getOrNull() ?: return false
+            if (rel.isEmpty()) return true
+            val segs = rel.split('/')
+            val sb = StringBuilder(rootAbs.length + rel.length + 2).append(rootAbs)
+            for (i in 0 until segs.size - 1) {
+                sb.append('\\').append(segs[i])
+                val dirAbs = sb.toString()
+                val dirOk = dirSafeCache[dirAbs] ?: WinPath.isSafelyInsideRoot(rootAbs, dirAbs).also { dirSafeCache[dirAbs] = it }
+                if (!dirOk) return false
+            }
+            return runCatching { !WinPath.hasReparseInChain(rootAbs, rel) }.getOrDefault(false)
+        }
+
+        val safeTracks = ArrayList<TrackEntry>(raw.tracks.size)
+        for (t in raw.tracks) {
+            if (!safePath(t.path)) continue
+            val safeAlts = t.altPaths.filter { safePath(it) }
+            val safeScripts = t.scripts.filter { safePath(it.scriptPath) }
+            safeTracks.add(
+                if (safeAlts.size == t.altPaths.size && safeScripts.size == t.scripts.size) t
+                else t.copy(altPaths = safeAlts, scripts = safeScripts)
+            )
+        }
+        val safeArchives = raw.archives.filter { safePath(it.path) }
+        val safeOrphans = raw.orphanScripts.filter { safePath(it.path) }
+        val safeSnapshot = raw.snapshot.filter { safePath(it.path) }
+        val keptFolders = safeTracks.map { WinPath.caseFoldKey(it.folderPath) }.toSet()
+        val safeFolders = raw.folders.filter { WinPath.caseFoldKey(it.path) in keptFolders && safePath(it.path) }
+        val keptProjects = safeTracks.map { WinPath.caseFoldKey(ProjectGrouper.projectRootOf(rootAbs, it.folderPath)) }.toSet()
+        val safeProjects = raw.projects.mapNotNull { p ->
+            val cover = p.coverPath
+            when {
+                WinPath.caseFoldKey(p.path) !in keptProjects || !safePath(p.path) -> null
+                cover != null && !safePath(cover) -> p.copy(coverPath = null)
+                else -> p
+            }
+        }
+
+        val unchanged = safeTracks.indices.all { i -> safeTracks[i] === raw.tracks[i] } &&
+            safeTracks.size == raw.tracks.size &&
+            safeArchives.size == raw.archives.size &&
+            safeOrphans.size == raw.orphanScripts.size &&
+            safeSnapshot.size == raw.snapshot.size &&
+            safeFolders.size == raw.folders.size &&
+            safeProjects.size == raw.projects.size
+        if (unchanged) return raw
+
+        return raw.copy(
+            folders = safeFolders,
+            tracks = safeTracks,
+            projects = safeProjects,
+            orphanScripts = safeOrphans,
+            archives = safeArchives,
+            snapshot = safeSnapshot,
+        )
+    }
 }
 
 /**

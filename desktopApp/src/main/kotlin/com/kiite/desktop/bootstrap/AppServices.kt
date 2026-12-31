@@ -127,26 +127,37 @@ class AppServices private constructor(val dataDir: File) {
     }
 
     internal fun coverFile(workRootId: String, coverRel: String?): File? =
-        coverRel?.let { runCatching { File(mappings.internalAbsPath(workRootId, it)) }.getOrNull() }
+        coverRel?.let { safeImageFile(workRootId, it) }
 
     internal fun listWorkImageFiles(workRootId: String, instanceId: String): List<Pair<String, File>> {
         val dirAbs = mappings.internalAbsInstanceDir(instanceId) ?: return emptyList()
         val rootAbs = mappings.internalAbsRoot(workRootId) ?: return emptyList()
+        if (runCatching { WinPath.hasReparseInChain(rootAbs, WinPath.relativeTo(rootAbs, dirAbs) ?: "") }.getOrDefault(true)) return emptyList()
         val exts = setOf("jpg", "jpeg", "png", "gif", "bmp", "webp")
         return runCatching {
-            File(dirAbs).walkTopDown().maxDepth(3)
-                .filter { it.isFile && it.extension.lowercase() in exts }
+            File(dirAbs).walkTopDown()
+                .onEnter { d -> !WinPath.isReparsePoint(d.toPath()) }
+                .maxDepth(3)
+                .filter { it.isFile && !WinPath.isReparsePoint(it.toPath()) && it.extension.lowercase() in exts }
                 .take(120)
                 .sortedBy { it.name.lowercase() }
                 .mapNotNull { f ->
-                    WinPath.relativeTo(rootAbs, WinPath.normalizeWin32(f.absolutePath))?.let { it to f }
+                    val rel = WinPath.relativeTo(rootAbs, WinPath.normalizeWin32(f.absolutePath)) ?: return@mapNotNull null
+                    if (WinPath.hasReparseInChain(rootAbs, rel)) null else rel to f
                 }
                 .toList()
         }.getOrDefault(emptyList())
     }
 
-    internal fun imageFileForRel(workRootId: String, rel: String): File? =
-        runCatching { File(mappings.internalAbsPath(workRootId, rel)) }.getOrNull()
+    internal fun imageFileForRel(workRootId: String, rel: String): File? = safeImageFile(workRootId, rel)
+
+    private fun safeImageFile(workRootId: String, rel: String): File? = runCatching {
+        val rootAbs = mappings.internalAbsRoot(workRootId) ?: return null
+        val cleanRel = WinPath.validateRelPath(rel)
+        if (WinPath.hasReparseInChain(rootAbs, cleanRel)) return null
+        val f = File(mappings.internalAbsPath(workRootId, cleanRel))
+        if (f.isFile && !WinPath.isReparsePoint(f.toPath())) f else null
+    }.getOrNull()
 
     private val closedFlag = java.util.concurrent.atomic.AtomicBoolean(false)
 
