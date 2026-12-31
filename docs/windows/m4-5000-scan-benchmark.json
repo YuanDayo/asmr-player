@@ -1,0 +1,19 @@
+{
+  "cpu": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+  "cores": 16,
+  "javaVersion": "17.0.20.1",
+  "generate5000FilesMs": 5445,
+  "fullScanWithMetadataAndAnchorsMs": 4014,
+  "incrementalCleanMs": 2993,
+  "incrementalAfterRestartMs": 2750,
+  "incrementalDirty100Ms": 2927,
+  "worksPersisted": 100,
+  "tracksPersisted": 5000,
+  "anchoredTracks": 5000,
+  "fullScanFilesPerSec": 1245,
+  "anchorSampleCount": 500,
+  "anchorSampleBytes": 2030000,
+  "anchorSampleSeconds": 0.0386123,
+  "anchorFilesPerSec": 12949,
+  "passBudget60s": true
+}

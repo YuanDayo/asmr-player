@@ -1,0 +1,199 @@
+{
+  "ok": true,
+  "os": {
+    "productName": "Windows 11（注册表原始 ProductName=Windows 10 Home China）",
+    "displayVersion": "26H2",
+    "build": "26300.10251"
+  },
+  "passedCount": 15,
+  "totalCount": 15,
+  "msis": {
+    "beta": {
+      "file": "D:\\lipal\\workbuddy\\spaces\\2026_12_12_00-34-51\\kiite\\asmr-player\\desktopApp\\build\\releases\\Kiite-0.9.0-per-user-x64.msi",
+      "sha256": "541fb1c645dd79414ee074b71c4d8ebead2b20e33fb42aae3302a9e6b76c390b"
+    },
+    "rc": {
+      "file": "D:\\lipal\\workbuddy\\spaces\\2026_12_12_00-34-51\\kiite\\asmr-player\\.tmp\\pkg-rc\\Kiite-0.9.10-per-user-x64.msi",
+      "sha256": "94ac009565d0b15d21d0cfa7bde0f5d09fefcab48bbc460e1ce77219d0f7729b"
+    },
+    "ga": {
+      "file": "D:\\lipal\\workbuddy\\spaces\\2026_12_12_00-34-51\\kiite\\asmr-player\\.tmp\\pkg-ga\\Kiite-1.0.0-per-user-x64.msi",
+      "sha256": "4ae8a63a35797ec82472cbd4adde7406b27d79b2419a3d26ffdcf25f69161626"
+    }
+  },
+  "steps": [
+    {
+      "step": "Beta 0.9.0 per-user MSI 安装成功",
+      "ok": true,
+      "detail": {
+        "rc": 0,
+        "entries": [
+          [
+            "HKLM",
+            "0.9.0"
+          ]
+        ]
+      }
+    },
+    {
+      "step": "生产装配预置业务数据种子成功（书签/标签/评分/集合/校准/进度/手动台本/路径映射）",
+      "ok": true,
+      "detail": {
+        "rc": 0
+      }
+    },
+    {
+      "step": "Beta 应用首次打开预置数据库并正常退出（exit 0），业务表逐表内容不变",
+      "ok": true,
+      "detail": {
+        "exitCode": 0,
+        "exitedCleanly": true,
+        "windowFound": true,
+        "windowHwnd": 68500,
+        "windowAppearedMs": 1509
+      }
+    },
+    {
+      "step": "覆盖升级到 RC（MSI 0.9.10）免提权成功、DisplayVersion=0.9.10、程序 jar 已替换",
+      "ok": true,
+      "detail": {
+        "rc": 0,
+        "displayVersions": [
+          "0.9.10"
+        ],
+        "jarChanged": true
+      }
+    },
+    {
+      "step": "Beta→RC MSI 替换后（启动前）全业务表逐行逐列与 Beta 完全一致",
+      "ok": true,
+      "detail": {
+        "tableCounts": {
+          "roots": 1,
+          "path_map": 1,
+          "works": 2,
+          "tracks": 3,
+          "track_scripts": 3,
+          "track_manual_script": 1,
+          "reading_positions": 1,
+          "calibration": 1,
+          "bookmarks": 1,
+          "progress": 2,
+          "history": 1,
+          "listening_daily": 1,
+          "entity_aliases": 0,
+          "smart_collections": 1,
+          "scan_meta": 1,
+          "path_conflicts": 0
+        }
+      }
+    },
+    {
+      "step": "RC（1.0.0-rc.1）启动后 21 项业务与设置保留断言全通过",
+      "ok": true,
+      "detail": {
+        "launch": {
+          "exitCode": 0,
+          "exitedCleanly": true,
+          "windowFound": true,
+          "windowHwnd": 852916,
+          "windowAppearedMs": 1939
+        },
+        "failures": []
+      }
+    },
+    {
+      "step": "覆盖升级到 1.0.0 GA（MSI 1.0.0）免提权成功、DisplayVersion=1.0.0、单条产品登记",
+      "ok": true,
+      "detail": {
+        "rc": 0,
+        "displayVersions": [
+          "1.0.0"
+        ],
+        "jarChanged": true
+      }
+    },
+    {
+      "step": "RC→1.0.0 MSI 替换后（启动前）全业务表逐行逐列与 Beta 基线完全一致",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "step": "1.0.0 GA 启动后全部业务与设置保留断言通过",
+      "ok": true,
+      "detail": {
+        "launch": {
+          "exitCode": 0,
+          "exitedCleanly": true,
+          "windowFound": true,
+          "windowHwnd": 265208,
+          "windowAppearedMs": 1506
+        },
+        "failures": []
+      }
+    },
+    {
+      "step": "运行中 taskkill /F 强杀进程后重启恢复（窗口正常、WAL 完整、书签/进度/标签/校准全保留）",
+      "ok": true,
+      "detail": {
+        "killedPid": 15848,
+        "taskkillRc": 0,
+        "relaunch": {
+          "exitCode": 0,
+          "exitedCleanly": true,
+          "windowFound": true,
+          "windowHwnd": 396284,
+          "windowAppearedMs": 1507
+        },
+        "verifyFailures": []
+      }
+    },
+    {
+      "step": "卸载 GA 后程序清理、用户数据目录与数据库字节级保留",
+      "ok": true,
+      "detail": {
+        "uninstallRc": 0,
+        "dbShaUnchanged": true
+      }
+    },
+    {
+      "step": "卸载后重新安装 GA 能直接识别保留的数据库且全部记录完整",
+      "ok": true,
+      "detail": {
+        "reinstallRc": 0,
+        "verifyFailures": []
+      }
+    },
+    {
+      "step": "最终卸载完成，注册表与安装目录零残留、源媒体库 SHA-256 全程未变",
+      "ok": true,
+      "detail": {
+        "entriesLeft": [],
+        "mediaUnchanged": true
+      }
+    },
+    {
+      "step": "用户默认数据目录保护（全程隔离 KIITE_DATA_DIR 与 kiite.data.dir）",
+      "ok": true,
+      "detail": {
+        "guardedFiles": [
+          "kiite.db",
+          "settings.json"
+        ],
+        "unchanged": true
+      }
+    },
+    {
+      "step": "恢复原 0.9.0 per-user 安装",
+      "ok": true,
+      "detail": {
+        "entries": [
+          [
+            "HKLM",
+            "0.9.0"
+          ]
+        ]
+      }
+    }
+  ]
+}
