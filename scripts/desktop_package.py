@@ -62,12 +62,16 @@ def run(cmd: list[str], **kw) -> None:
     subprocess.run(str_cmd, check=True, **kw)
 
 
-def build_app_image(skip_gradle: bool, msi_version: str, upgrade_uuid: str, out_parent: Path) -> Path:
+def build_app_image(skip_gradle: bool, msi_version: str, upgrade_uuid: str, out_parent: Path, version_name: str = "0.9.0-beta") -> Path:
     runtime_dir = ROOT / "desktopApp/build/compose/tmp/main/runtime"
     flat_dir = ROOT / "desktopApp/build/compose/tmp/main/flattenJars"
     if not skip_gradle or not (runtime_dir / "lib/modules").is_file():
         gradlew = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
-        run([str(gradlew), ":desktopApp:createRuntimeImage", ":desktopApp:flattenJars", ":desktopApp:jar", "-Dorg.gradle.jvmargs=-Xmx3g"], cwd=str(ROOT))
+        run([
+            str(gradlew), ":desktopApp:flattenJars", ":desktopApp:createRuntimeImage", ":desktopApp:jar",
+            f"-PkiiteDesktopVersion={version_name}", f"-PkiiteDesktopMsiVersion={msi_version}",
+            "-Dorg.gradle.jvmargs=-Xmx3g",
+        ], cwd=str(ROOT))
 
     fat_jar = next(flat_dir.glob("*.jar"), None)
     if fat_jar is None or not (runtime_dir / "lib/modules").is_file():
@@ -437,7 +441,7 @@ def main() -> int:
 
     gradle_text = (ROOT / "desktopApp/build.gradle.kts").read_text(encoding="utf-8")
     import re
-    default_ver = re.search(r'val desktopVersionName\s*=\s*"([^"]+)"', gradle_text).group(1)
+    default_ver = re.search(r'val desktopVersionName\s*=.*\?:\s*"([^"]+)"', gradle_text).group(1)
     version_name = args.version_name or default_ver
     msi_version = args.msi_version or version_name.split("-")[0]
 
@@ -447,7 +451,10 @@ def main() -> int:
 
     out_dir = Path(args.out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    built_dir = build_app_image(skip_gradle=args.skip_gradle, msi_version=msi_version, upgrade_uuid=args.upgrade_uuid, out_parent=out_dir / "_work")
+    built_dir = build_app_image(
+        skip_gradle=args.skip_gradle, msi_version=msi_version, upgrade_uuid=args.upgrade_uuid,
+        out_parent=out_dir / "_work", version_name=version_name,
+    )
     stage_root = out_dir / ("stage-" + version_name)
     if stage_root.exists():
         shutil.rmtree(stage_root)

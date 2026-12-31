@@ -11,8 +11,9 @@ kotlin {
     jvmToolchain(17)
 }
 
-val desktopVersionName = "0.9.0-beta"
-val desktopMsiVersion = desktopVersionName.substringBefore('-')
+// 默认基线对齐 M3 Beta；打包测试 RC/GA 升级矩阵时可通过 -PkiiteDesktopVersion / -PkiiteDesktopMsiVersion 覆盖，不改仓库默认版本线。
+val desktopVersionName = (project.findProperty("kiiteDesktopVersion") as String?) ?: "0.9.0-beta"
+val desktopMsiVersion = (project.findProperty("kiiteDesktopMsiVersion") as String?) ?: desktopVersionName.substringBefore('-')
 // MSI UpgradeCode：一经发布永久固定，禁止随版本变动（per-user 覆盖升级识别同一产品）
 val kiiteMsiUpgradeUuid = "5fabda9c-f464-436a-8e2d-e9bdff7cab65"
 
