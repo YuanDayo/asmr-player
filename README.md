@@ -1,8 +1,8 @@
 # Kiite Player
 
-**本地优先的 ASMR 作品库与播放器**：Android 现已可用，**Windows 版即将上线**
+**本地优先的 ASMR 作品库与播放器**：Android 正式版已发布，**Windows 版即将上线**
 
-自动识别作品与台本 · 台本逐句跟读 · 本地 AI 字幕与翻译 · 在线资源直达下载 · 备份恢复与换机
+作品页 AI 台本按轨识别 / 翻译 / 多选批量 · 本地 AI 字幕与翻译 · 在线资源直达下载 · 备份恢复与换机
 
 [![最新正式版](https://img.shields.io/github/v/release/YuanDayo/asmr-player?label=最新正式版&color=2ea44f)](https://github.com/YuanDayo/asmr-player/releases/latest) [![最新测试版](https://img.shields.io/github/v/release/YuanDayo/asmr-player?include_prereleases&label=最新测试版&color=fb8c00)](https://github.com/YuanDayo/asmr-player/releases)
 [![累计下载](https://img.shields.io/github/downloads/YuanDayo/asmr-player/total?label=累计下载&color=blue)](https://github.com/YuanDayo/asmr-player/releases)
@@ -22,7 +22,7 @@
 ## 为什么选 Kiite Player
 
 - **不用整理文件**：散落在各子文件夹里的音频、视频、图片、台本自动归成一部作品，不改文件名、不挪位置。
-- **台本真的能用**：六档自动匹配 + 逐句高亮跟读，还能本地识别字幕、本地/云端 AI 翻译，支持双语对照与导出。
+- **台本真的能用**：六档自动匹配 + 逐句高亮跟读；作品页可按音轨识别、翻译或续译，也能多选音轨批量处理，支持双语对照与导出。
 - **本地优先、无套路**：曲库与记录都在本机，无需注册、没有广告与付费功能；备份恢复、一键换机、失效路径重定位都考虑到了。
 - **一处曲库，双端体验**：Android 现在就能用；Windows 桌面版正在上线前最后验收，源码已在同一仓库持续开发。
 
@@ -131,7 +131,7 @@ asmr/
 
 ### 界面与易用性
 
-- HyperOS 风格组件、大标题随滚动收进磨砂条、悬浮胶囊底栏；浅色 / 深色 / 跟随系统，多套配色皮肤、背景预设与自定义背景图。
+- 看板娘全新图标、默认冰青主题：HyperOS 风格组件、大标题随滚动收进磨砂条、悬浮胶囊底栏；浅色 / 深色 / 跟随系统，多套配色皮肤、背景预设与自定义背景图。
 - 无障碍：图标按钮与可点击图片带读屏描述；浅色 / 深色 / 大字体（1.3x+）均有界面预览与静态门禁检查。
 - **更新引导**：首次启动引导带要点说明；更新后只自动弹出一次更新日志，新功能教程可从更新日志或「设置 → 其他 → 关于 → 功能介绍与教程」手动进入。
 
