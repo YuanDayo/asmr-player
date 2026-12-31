@@ -67,6 +67,8 @@ fun AsmrFilterChip(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     leadingIcon: (@Composable () -> Unit)? = null,
+    /** true 为胶囊形（默认），false 为列表行同档圆角 Radius.md。 */
+    rounded: Boolean = true,
 ) {
     androidx.compose.material3.FilterChip(
         selected = selected,
@@ -75,7 +77,7 @@ fun AsmrFilterChip(
         modifier = modifier,
         enabled = enabled,
         leadingIcon = leadingIcon,
-        shape = com.kiite.player.ui.asmrShape(Radius.pill),
+        shape = com.kiite.player.ui.asmrShape(if (rounded) Radius.pill else Radius.md),
         border = null,
         colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant,

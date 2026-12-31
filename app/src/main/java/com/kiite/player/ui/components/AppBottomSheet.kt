@@ -75,6 +75,8 @@ fun AppBottomSheet(
     maxContentHeight: Dp? = null,
     /** 内容区是否由弹层统一包一层纵向滚动（内部自带 LazyColumn 的调用方传 false）。 */
     scrollable: Boolean = true,
+    /** 表单类弹层传 true：底板用不透明 surface，避免玻璃透明透出底层文字。默认 false 保持原玻璃材质。 */
+    solidSurface: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // 直接停在完整展开态：长表单不再先以半屏态出现，避免按钮藏在折叠下方
@@ -94,7 +96,7 @@ fun AppBottomSheet(
         // 手势条那一条就成了透明的（用户截图里「更多页面底部透明」）。
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     ) {
-        SheetGlass {
+        SheetGlass(solidSurface = solidSurface) {
             SheetArrive {
                 SheetContentFrame(
                     title = title,
@@ -114,12 +116,15 @@ fun AppBottomSheet(
  * 「当前页面的内容」而不是壁纸 —— 播放页弹「更多」时，糊的是封面，不是桌面。
  */
 @Composable
-private fun SheetGlass(content: @Composable () -> Unit) {
+private fun SheetGlass(
+    solidSurface: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     val glass = LocalLiquidGlass.current.enabled
     LiquidGlassPanel(
         modifier = Modifier.fillMaxWidth(),
         shape = asmrTopShape(Radius.xxl),
-        base = if (glass) {
+        base = if (glass && !solidSurface) {
             // 0.72：再高就糊成一块白板，再低则在没能取到模糊的机型上读不清字
             MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
         } else {

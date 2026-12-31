@@ -53,6 +53,7 @@ import com.kiite.player.ui.theme.Stroke
  * 触控目标）留给单独一批，因为会改变布局。
  */
 private object StateDim {
+    val compactIcon = 40.dp
     val box32 = 32.dp
     val box420 = 420.dp
     val height9 = 9.dp
@@ -80,19 +81,25 @@ fun StatePanel(
     description: String? = null,
     iconTint: Color = MaterialTheme.colorScheme.primary,
     action: (@Composable () -> Unit)? = null,
+    /** true：嵌在 LazyColumn item 里的紧凑态（fillMaxWidth、中性尺寸），不撑满整屏。默认 false 保持原整屏三态。 */
+    compact: Boolean = false,
 ) {
     Column(
         modifier
-            .fillMaxSize()
-            .padding(horizontal = Spacing.xxl, vertical = Spacing.xl),
-        verticalArrangement = Arrangement.Center,
+            .then(if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
+            .padding(
+                horizontal = if (compact) Spacing.lg else Spacing.xxl,
+                vertical = Spacing.xl,
+            ),
+        verticalArrangement = if (compact) Arrangement.Top else Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, null, Modifier.size(IconSize.hero), tint = iconTint)
-        Spacer(Modifier.height(Spacing.lg))
+        Icon(icon, null, Modifier.size(if (compact) StateDim.compactIcon else IconSize.hero), tint = iconTint)
+        Spacer(Modifier.height(if (compact) Spacing.md else Spacing.lg))
         Text(
             title,
-            style = MaterialTheme.typography.titleLarge,
+            style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )
         if (description != null) {
@@ -120,8 +127,18 @@ fun EmptyState(
     description: String? = null,
     icon: ImageVector = Icons.Outlined.Inbox,
     action: (@Composable () -> Unit)? = null,
+    compact: Boolean = false,
+    iconTint: Color? = null,
 ) {
-    StatePanel(icon = icon, title = title, modifier = modifier, description = description, action = action)
+    StatePanel(
+        icon = icon,
+        title = title,
+        modifier = modifier,
+        description = description,
+        iconTint = iconTint ?: MaterialTheme.colorScheme.primary,
+        action = action,
+        compact = compact,
+    )
 }
 
 /** 错误态：说明发生了什么 + 一个重试入口。红色图标表示「需要处理」。 */
@@ -132,14 +149,17 @@ fun ErrorState(
     description: String? = null,
     icon: ImageVector = Icons.Outlined.WifiOff,
     action: (@Composable () -> Unit)? = null,
+    compact: Boolean = false,
+    iconTint: Color? = null,
 ) {
     StatePanel(
         icon = icon,
         title = title,
         modifier = modifier,
         description = description,
-        iconTint = MaterialTheme.colorScheme.error,
+        iconTint = iconTint ?: MaterialTheme.colorScheme.error,
         action = action,
+        compact = compact,
     )
 }
 

@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.kiite.player.ui.IndexTag
 import com.kiite.player.ui.theme.AsmrTheme
 import com.kiite.player.ui.theme.LocalEditorial
+import com.kiite.player.ui.theme.SemanticColors
 import com.kiite.player.ui.theme.Spacing
 import com.kiite.player.ui.theme.Stroke
 
@@ -51,7 +52,32 @@ fun SectionHeader(
     count: Int? = null,
     unit: String = "首",
     trailing: (@Composable () -> Unit)? = null,
+    /** true：纯文字小标题（不画竖条和序号装饰），默认 false 保持皮肤原样式。 */
+    plain: Boolean = false,
 ) {
+    if (plain) {
+        Row(
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                buildString {
+                    append(title)
+                    if (count != null) append(" · ").append(count).append(" ").append(unit)
+                },
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                color = SemanticColors.mutedText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            trailing?.invoke()
+        }
+        return
+    }
     if (LocalEditorial.current) {
         Row(
             modifier

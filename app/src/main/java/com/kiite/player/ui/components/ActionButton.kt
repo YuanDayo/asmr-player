@@ -28,6 +28,7 @@ import com.kiite.player.ui.theme.AsmrTheme
 import com.kiite.player.ui.theme.ControlSize
 import com.kiite.player.ui.theme.IconSize
 import com.kiite.player.ui.theme.Radius
+import com.kiite.player.ui.theme.SemanticColors
 import com.kiite.player.ui.theme.Spacing
 import com.kiite.player.ui.theme.TouchTarget
 import com.kiite.player.ui.theme.liquidPress
@@ -54,6 +55,10 @@ fun PrimaryAction(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     enabled: Boolean = true,
+    /** true：12dp 圆角、内容居中、禁用态用不透明底+可读文字（样板页新规范）；默认 false 保持旧外观。 */
+    cleanStyle: Boolean = false,
+    containerColor: Color? = null,
+    contentColor: Color? = null,
 ) {
     ActionSurface(
         text = text,
@@ -62,6 +67,9 @@ fun PrimaryAction(
         icon = icon,
         enabled = enabled,
         primary = true,
+        cleanStyle = cleanStyle,
+        containerColor = containerColor,
+        contentColor = contentColor,
     )
 }
 
@@ -73,6 +81,9 @@ fun SecondaryAction(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     enabled: Boolean = true,
+    cleanStyle: Boolean = false,
+    containerColor: Color? = null,
+    contentColor: Color? = null,
 ) {
     ActionSurface(
         text = text,
@@ -81,6 +92,9 @@ fun SecondaryAction(
         icon = icon,
         enabled = enabled,
         primary = false,
+        cleanStyle = cleanStyle,
+        containerColor = containerColor,
+        contentColor = contentColor,
     )
 }
 
@@ -93,8 +107,16 @@ fun TextAction(
     enabled: Boolean = true,
     color: Color = MaterialTheme.colorScheme.primary,
 ) {
-    TextButton(onClick = onClick, modifier = modifier, enabled = enabled) {
-        Text(text, style = MaterialTheme.typography.labelLarge, color = color)
+    TextButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = TouchTarget.min),
+        enabled = enabled,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (enabled) color else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -106,12 +128,16 @@ private fun ActionSurface(
     icon: ImageVector?,
     enabled: Boolean,
     primary: Boolean,
+    cleanStyle: Boolean,
+    containerColor: Color?,
+    contentColor: Color?,
 ) {
-    val shape = asmrShape(Radius.pill)
-    val bg = if (primary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-    val fg = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val shape = asmrShape(if (cleanStyle) Radius.md else Radius.pill)
+    val bg = containerColor ?: if (primary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+    val fg = contentColor ?: if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val tint = if (cleanStyle && !enabled) MaterialTheme.colorScheme.onSurfaceVariant else fg
     // 副操作补一道发丝描边：淡色底在浅色页面上没有边界，看起来像一段文字
-    val edge = if (primary) Modifier else asmrBorder(shape)
+    val edge = if (primary || (cleanStyle && containerColor == null)) Modifier else asmrBorder(shape)
     // 液态玻璃下按下会「陷一下」：同一个 InteractionSource 交给 Surface 的 clickable，
     // 才收得到 PressInteraction。非玻璃皮肤里 liquidPress 原样返回，涟漪不受影响。
     val interaction = remember { MutableInteractionSource() }
@@ -124,18 +150,24 @@ private fun ActionSurface(
             .liquidPress(interaction),
         interactionSource = interaction,
         shape = shape,
-        color = if (enabled) bg else bg.copy(alpha = 0.5f),
-        contentColor = fg,
+        color = when {
+            enabled -> bg
+            cleanStyle -> MaterialTheme.colorScheme.surfaceVariant
+            else -> bg.copy(alpha = 0.5f)
+        },
+        contentColor = tint,
     ) {
         Row(
-            Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            Modifier
+                .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            horizontalArrangement = if (cleanStyle) Arrangement.Center else Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {
-                Icon(icon, null, Modifier.size(IconSize.xs), tint = fg)
+                Icon(icon, null, Modifier.size(IconSize.xs), tint = tint)
                 Spacer(Modifier.width(Spacing.xs))
             }
-            Text(text, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
+            Text(text, style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1)
         }
     }
 }
@@ -155,6 +187,23 @@ private fun ActionButtonsPreviewContent() {
             TextAction(text = "取消", onClick = {}, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextAction(text = "删除", onClick = {}, color = MaterialTheme.colorScheme.error)
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            TextAction(text = "取消", onClick = {}, color = SemanticColors.mutedText)
+            PrimaryAction(
+                text = "退出登录",
+                onClick = {},
+                cleanStyle = true,
+                containerColor = SemanticColors.dangerSolid,
+                contentColor = SemanticColors.onDangerSolid,
+            )
+        }
+        PrimaryAction(
+            text = "禁用态示例",
+            onClick = {},
+            enabled = false,
+            cleanStyle = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
         Text(
             "触控下限 " + TouchTarget.min.value.toInt() + "dp",
             style = MaterialTheme.typography.labelSmall,

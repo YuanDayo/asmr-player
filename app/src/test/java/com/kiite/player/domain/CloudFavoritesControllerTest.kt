@@ -140,4 +140,25 @@ class CloudFavoritesControllerTest {
         )
         assertEquals(listOf("缓存喜欢"), controller.state.value.asmrFavoriteWorks.map { it.title })
     }
+
+    @Test
+    fun `blank login input keeps logged out and notifies hint without saving credentials`() = runBlocking {
+        val notes = mutableListOf<String>()
+        val tmpCreds = File(tmp.root, "creds.enc")
+        val controller = CloudFavoritesController(
+            api = AsmrOneApi(bases = listOf("http://127.0.0.1:1")),
+            accountStore = AsmrOneAccountStore(tmpCreds, FakeCipher()),
+            cacheStore = CloudFavoritesCacheStore(File(tmp.root, "fav-cache.json")),
+            dlsiteWishlist = DlsiteWishlistClient(cookieProvider = { null }),
+            scope = CoroutineScope(coroutineContext),
+            hideR18 = { true },
+            notify = { notes.add(it) },
+        )
+        controller.loginAsmr("   ", "secret")
+        controller.loginAsmr("alice", "")
+        assertEquals(listOf("请输入 asmr.one 账号和密码", "请输入 asmr.one 账号和密码"), notes)
+        assertFalse(controller.state.value.asmrLoggedIn)
+        assertNull(controller.state.value.asmrError)
+        assertFalse(tmpCreds.exists())
+    }
 }

@@ -1,5 +1,6 @@
 package com.kiite.player.ui.components
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Arrangement
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -25,7 +25,12 @@ import com.kiite.player.ui.asmrShape
 import com.kiite.player.ui.theme.AsmrTheme
 import com.kiite.player.ui.theme.Containers
 import com.kiite.player.ui.theme.Radius
+import com.kiite.player.ui.theme.SemanticColors
 import com.kiite.player.ui.theme.Spacing
+
+private object DialogDim {
+    val confirmMinWidth = 88.dp
+}
 
 /**
  * 统一弹窗容器（WP-6）：保留 AppDialog 调用签名，视觉统一为从底部弹出的 AppBottomSheet。
@@ -38,6 +43,8 @@ fun AppDialog(
     title: String? = null,
     /** 内容自己带滚动容器（如 verticalScroll / LazyColumn）时传 false，避免嵌套滚动。 */
     scrollable: Boolean = true,
+    /** true：强制实色底，不叠毛玻璃半透明，表单文字与输入框更清晰。 */
+    solidSurface: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     AppBottomSheet(
@@ -45,6 +52,7 @@ fun AppDialog(
         modifier = modifier,
         title = title,
         scrollable = scrollable,
+        solidSurface = solidSurface,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl)) {
             content()
@@ -87,6 +95,9 @@ private fun DialogContentFrame(
  *
  * 规则：删除播放列表、清空历史这类**不可撤销**的操作必须过它；
  * 移出队列这种能撤销的，走 Snackbar 的「撤销」，不再弹框打断。
+ *
+ * [centered] = true 时使用居中对话框 + 实色确认按钮（危险操作走语义危险色），
+ * 适合「退出登录」这类需要明确阻断注意力的确认；默认 false 保持原底部弹层样式。
  */
 @Composable
 fun ConfirmDialog(
@@ -97,7 +108,47 @@ fun ConfirmDialog(
     confirmLabel: String = "确定",
     dismissLabel: String = "取消",
     destructive: Boolean = false,
+    centered: Boolean = false,
 ) {
+    if (centered) {
+        Dialog(onDismissRequest = onDismiss) {
+            Box(
+                Modifier.fillMaxWidth().padding(Spacing.lg),
+                contentAlignment = Alignment.Center,
+            ) {
+                DialogContentFrame(title = title) {
+                    if (text != null) {
+                        Text(
+                            text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SemanticColors.mutedText,
+                        )
+                        Spacer(Modifier.height(Spacing.lg))
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextAction(
+                            text = dismissLabel,
+                            onClick = onDismiss,
+                            color = SemanticColors.mutedText,
+                        )
+                        PrimaryAction(
+                            text = confirmLabel,
+                            onClick = onConfirm,
+                            cleanStyle = true,
+                            containerColor = if (destructive) SemanticColors.dangerSolid else MaterialTheme.colorScheme.primary,
+                            contentColor = if (destructive) SemanticColors.onDangerSolid else MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.widthIn(min = DialogDim.confirmMinWidth),
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
     AppBottomSheet(onDismissRequest = onDismiss, title = title) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl)) {
             if (text != null) {
@@ -129,16 +180,45 @@ fun ConfirmDialog(
 
 @Composable
 private fun DialogFramePreviewContent() {
-    DialogContentFrame(title = "删除这个播放列表？") {
-        Text(
-            "「睡前常用」里的 24 首不会被删除，只是不再归到这个列表。此操作不可撤销。",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    Column {
+        DialogContentFrame(title = "删除这个播放列表？") {
+            Text(
+                "「睡前常用」里的 24 首不会被删除，只是不再归到这个列表。此操作不可撤销。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = SemanticColors.mutedText,
+            )
+            Spacer(Modifier.height(Spacing.lg))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.End)) {
+                TextAction(text = "取消", onClick = {}, color = SemanticColors.mutedText)
+                PrimaryAction(
+                    text = "删除",
+                    onClick = {},
+                    cleanStyle = true,
+                    containerColor = SemanticColors.dangerSolid,
+                    contentColor = SemanticColors.onDangerSolid,
+                    modifier = Modifier.widthIn(min = DialogDim.confirmMinWidth),
+                )
+            }
+        }
         Spacer(Modifier.height(Spacing.lg))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextAction(text = "取消", onClick = {}, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextAction(text = "删除", onClick = {}, color = MaterialTheme.colorScheme.error)
+        DialogContentFrame(title = "退出 asmr.one 登录？") {
+            Text(
+                "退出后需要重新登录才能同步云端收藏，本机收藏不受影响。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = SemanticColors.mutedText,
+            )
+            Spacer(Modifier.height(Spacing.lg))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.End)) {
+                TextAction(text = "取消", onClick = {}, color = SemanticColors.mutedText)
+                PrimaryAction(
+                    text = "退出登录",
+                    onClick = {},
+                    cleanStyle = true,
+                    containerColor = SemanticColors.dangerSolid,
+                    contentColor = SemanticColors.onDangerSolid,
+                    modifier = Modifier.widthIn(min = DialogDim.confirmMinWidth),
+                )
+            }
         }
     }
 }
@@ -153,4 +233,10 @@ private fun AppDialogPreviewLight() {
 @Composable
 private fun AppDialogPreviewDark() {
     AsmrTheme(themeMode = com.kiite.player.ui.theme.ThemeMode.DARK) { DialogFramePreviewContent() }
+}
+
+@Preview(name = "确认框 · 大字体", showBackground = true, backgroundColor = 0xFFFDFBF7, widthDp = 360, fontScale = 1.3f)
+@Composable
+private fun AppDialogPreviewLargeFont() {
+    AsmrTheme(themeMode = com.kiite.player.ui.theme.ThemeMode.LIGHT) { DialogFramePreviewContent() }
 }
