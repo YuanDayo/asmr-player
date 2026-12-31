@@ -16,6 +16,13 @@ import re
 import sys
 from pathlib import Path
 
+# Windows 默认 cp1252 控制台打印中文会抛 UnicodeEncodeError（CI 已设 PYTHONUTF8，这里再兜底）。
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 ROOT = Path(__file__).resolve().parents[1]
 DESKTOP_MAIN = ROOT / "desktopApp/src/main/kotlin"
 UI_DIR = DESKTOP_MAIN / "com/kiite/desktop/ui"

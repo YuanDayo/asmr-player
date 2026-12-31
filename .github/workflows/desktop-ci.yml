@@ -39,6 +39,10 @@ on:
 permissions:
   contents: read
 
+# Windows 运行器默认控制台编码是 cp1252，中文输出会触发 UnicodeEncodeError；统一 UTF-8。
+env:
+  PYTHONUTF8: "1"
+
 jobs:
   shared-and-android:
     name: Shared core / contract / Android 回归
@@ -57,7 +61,9 @@ jobs:
       - name: 桌面静态边界门禁
         run: python scripts/check_desktop.py
       - name: 共享核心、契约与 Android 存量单测（含 b63c24e 旧 JSON 回放）
-        run: ./gradlew :shared:core:test :shared:contract:test :app:testDebugUnitTest --stacktrace
+        run: |
+          chmod +x gradlew
+          ./gradlew :shared:core:test :shared:contract:test :app:testDebugUnitTest --stacktrace
 
   windows-desktop:
     name: Windows 桌面单测 / 打包 / per-user MSI 冒烟
@@ -96,7 +102,7 @@ jobs:
       - name: 桌面与共享模块单测（真实 libvlc 格式矩阵 + Skiko SOFTWARE 渲染 + Compose UI 壳冒烟）
         env:
           JAVA_TOOL_OPTIONS: "-Dkiite.libvlc.dir=${{ github.workspace }}/desktopApp/build/bundled-libvlc -Dkiite.test.media.dir=${{ github.workspace }}/.tmp/test-media -Dskiko.renderApi=SOFTWARE"
-        run: ./gradlew :shared:core:test :shared:contract:test :desktopApp:test --stacktrace
+        run: ./gradlew.bat :shared:core:test :shared:contract:test :desktopApp:test --stacktrace
       - name: 打包 app-image.zip 与 per-user MSI（WiX 3.14）
         run: python scripts/desktop_package.py
       - name: per-user MSI 非交互安装布局与卸载冒烟（含哈希）
