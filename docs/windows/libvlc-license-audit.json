@@ -1,0 +1,4559 @@
+{
+  "vlcVersion": "3.0.21",
+  "upstreamZipSha256": "a0b7ec02b50adf6417eed014fb8df50af39690505a4225b85b3dc2ed17d14843",
+  "totalPluginsInUpstream": 365,
+  "includedPluginCount": 236,
+  "excludedPluginCount": 129,
+  "ffmpegContribFlagsNote": "VideoLAN contrib/src/ffmpeg/rules.mak 默认未启用 --enable-gpl，未开启 BUILD_ENCODERS 时 --disable-encoders，未启用 BUILD_NETWORK 时 --disable-network",
+  "requiredPluginsPresent": {
+    "liba52_plugin.dll": true,
+    "libadpcm_plugin.dll": true,
+    "libaiff_plugin.dll": true,
+    "libaraw_plugin.dll": true,
+    "libasf_plugin.dll": true,
+    "libattachment_plugin.dll": true,
+    "libau_plugin.dll": true,
+    "libaudio_format_plugin.dll": true,
+    "libavcodec_plugin.dll": true,
+    "libavi_plugin.dll": true,
+    "libblend_plugin.dll": true,
+    "libcache_block_plugin.dll": true,
+    "libcache_read_plugin.dll": true,
+    "libchain_plugin.dll": true,
+    "libdeinterlace_plugin.dll": true,
+    "libdirect3d11_plugin.dll": true,
+    "libdirect3d9_plugin.dll": true,
+    "libdirectsound_plugin.dll": true,
+    "libes_plugin.dll": true,
+    "libfaad_plugin.dll": true,
+    "libfilesystem_plugin.dll": true,
+    "libflac_plugin.dll": true,
+    "libflacsys_plugin.dll": true,
+    "libfloat_mixer_plugin.dll": true,
+    "libg711_plugin.dll": true,
+    "libgl_plugin.dll": true,
+    "libinflate_plugin.dll": true,
+    "libinteger_mixer_plugin.dll": true,
+    "liblpcm_plugin.dll": true,
+    "libmad_plugin.dll": true,
+    "libmkv_plugin.dll": true,
+    "libmmdevice_plugin.dll": true,
+    "libmp4_plugin.dll": true,
+    "libmpg123_plugin.dll": true,
+    "libogg_plugin.dll": true,
+    "libopus_plugin.dll": true,
+    "libps_plugin.dll": true,
+    "librawaud_plugin.dll": true,
+    "libsamplerate_plugin.dll": true,
+    "libscale_plugin.dll": true,
+    "libscaletempo_plugin.dll": true,
+    "libspeex_plugin.dll": true,
+    "libspeex_resampler_plugin.dll": true,
+    "libswscale_plugin.dll": true,
+    "libts_plugin.dll": true,
+    "libtta_plugin.dll": true,
+    "libvorbis_plugin.dll": true,
+    "libwasapi_plugin.dll": true,
+    "libwav_plugin.dll": true,
+    "libwaveout_plugin.dll": true,
+    "libwgl_plugin.dll": true
+  },
+  "allRequiredPluginsPresent": true,
+  "files": [
+    {
+      "dll": "access/libaccess_concat_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/concat.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "access/libaccess_imem_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/imem.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "access/libaccess_mms_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/mms/asf.c",
+        "access/mms/buffer.c",
+        "access/mms/mms.c",
+        "access/mms/mmsh.c",
+        "access/mms/mmstu.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/libaccess_realrtsp_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "access/rtsp/access.c",
+        "access/rtsp/real.c",
+        "access/rtsp/real_asmrp.c",
+        "access/rtsp/real_rmff.c",
+        "access/rtsp/real_sdpplin.c",
+        "access/rtsp/rtsp.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "access/libaccess_srt_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL",
+        "UNKNOWN"
+      ],
+      "sourceFiles": [
+        "access/srt.c",
+        "access/srt_common.c",
+        "dummy.cpp"
+      ],
+      "reasons": [
+        "存在未识别许可证文件：['LGPL', 'UNKNOWN']"
+      ]
+    },
+    {
+      "dll": "access/libaccess_wasapi_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/wasapi.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "access/libattachment_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/attachment.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "access/libcdda_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "BSD_OR_MIT",
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/cdda.c",
+        "access/vcd/cdrom.c",
+        "misc/webservices/json.c",
+        "misc/webservices/musicbrainz.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/libdcp_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/dcp/dcp.cpp",
+        "access/dcp/dcpdecrypt.cpp",
+        "access/dcp/dcpparser.cpp"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/libdshow_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL",
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/dshow/crossbar.cpp",
+        "access/dshow/dshow.cpp",
+        "access/dshow/filter.cpp"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）",
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "access/libdtv_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/dtv/access.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/libdvdnav_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/dvdnav.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/libdvdread_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/dvdread.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/libfilesystem_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/directory.c",
+        "access/file.c",
+        "access/fs.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "access/libftp_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/ftp.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/libhttp_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/http.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/libhttps_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/http/access.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/libidummy_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/idummy.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "access/libimem_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/imem-access.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "access/liblibbluray_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/bluray.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/liblive555_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "BSD_OR_MIT",
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/live555.cpp",
+        "access/mms/asf.c",
+        "access/mms/buffer.c",
+        "codec/opus_header.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/libnfs_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/nfs.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/librist_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/rist.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/librtp_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/rtp/input.c",
+        "access/rtp/rtp.c",
+        "access/rtp/session.c",
+        "access/rtp/xiph.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/libsatip_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/satip.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/libscreen_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/screen/screen.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/libsdp_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/sdp.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/libsftp_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/sftp.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/libshm_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/shm.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "access/libsmb_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/smb.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/libtcp_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/tcp.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/libtimecode_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/timecode.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "access/libudp_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/udp.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/libvcd_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/vcd/cdrom.c",
+        "access/vcd/vcd.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/libvdr_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/vdr.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access/libvnc_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access/vnc.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access_output/libaccess_output_dummy_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access_output/dummy.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access_output/libaccess_output_file_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access_output/file.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access_output/libaccess_output_http_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access_output/http.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access_output/libaccess_output_livehttp_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access_output/livehttp.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access_output/libaccess_output_rist_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access_output/rist.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access_output/libaccess_output_shout_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access_output/shout.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "access_output/libaccess_output_srt_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL",
+        "UNKNOWN"
+      ],
+      "sourceFiles": [
+        "access/srt_common.c",
+        "access_output/srt.c",
+        "dummy.cpp"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）",
+        "存在未识别许可证文件：['LGPL', 'UNKNOWN']"
+      ]
+    },
+    {
+      "dll": "access_output/libaccess_output_udp_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "access_output/udp.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "audio_filter/libaudio_format_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/converter/format.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_filter/libaudiobargraph_a_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/audiobargraph_a.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_filter/libchorus_flanger_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/chorus_flanger.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_filter/libcompressor_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/compressor.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_filter/libdolby_surround_decoder_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/channel_mixer/dolby.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "audio_filter/libequalizer_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/equalizer.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_filter/libgain_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/gain.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_filter/libheadphone_channel_mixer_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/channel_mixer/headphone.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "audio_filter/libkaraoke_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/karaoke.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_filter/libmad_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/mad.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_filter/libmono_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/channel_mixer/mono.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "audio_filter/libnormvol_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/normvol.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_filter/libparam_eq_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/param_eq.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_filter/libremap_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/channel_mixer/remap.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_filter/libsamplerate_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/resampler/src.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_filter/libscaletempo_pitch_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [],
+      "sourceFiles": [],
+      "reasons": [
+        "未能从 Makefile.am 或同名源文件唯一确认源码许可"
+      ]
+    },
+    {
+      "dll": "audio_filter/libscaletempo_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/scaletempo.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_filter/libsimple_channel_mixer_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/channel_mixer/simple.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_filter/libspatialaudio_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/channel_mixer/spatialaudio.cpp"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_filter/libspatializer_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL",
+        "UNKNOWN"
+      ],
+      "sourceFiles": [
+        "audio_filter/spatializer/allpass.cpp",
+        "audio_filter/spatializer/comb.cpp",
+        "audio_filter/spatializer/denormals.c",
+        "audio_filter/spatializer/revmodel.cpp",
+        "audio_filter/spatializer/spatializer.cpp"
+      ],
+      "reasons": [
+        "存在未识别许可证文件：['LGPL', 'UNKNOWN']"
+      ]
+    },
+    {
+      "dll": "audio_filter/libspeex_resampler_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/resampler/speex.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_filter/libstereo_widen_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/stereo_widen.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_filter/libtospdif_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/converter/tospdif.c",
+        "packetizer/dts_header.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_filter/libtrivial_channel_mixer_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/channel_mixer/trivial.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_filter/libugly_resampler_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_filter/resampler/ugly.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_mixer/libfloat_mixer_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_mixer/float.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_mixer/libinteger_mixer_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_mixer/integer.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_output/libadummy_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_output/adummy.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_output/libafile_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_output/file.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "audio_output/libamem_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_output/amem.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_output/libdirectsound_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_output/directsound.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_output/libmmdevice_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_output/mmdevice.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_output/libwasapi_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_output/wasapi.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "audio_output/libwaveout_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "audio_output/waveout.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/liba52_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/a52.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libadpcm_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/adpcm.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libaes3_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/aes3.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libaom_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/aom.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libaraw_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/araw.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libaribsub_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/arib/aribsub.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libavcodec_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/avcodec/audio.c",
+        "codec/avcodec/avcodec.c",
+        "codec/avcodec/subtitle.c",
+        "codec/avcodec/va.c",
+        "codec/avcodec/video.c",
+        "packetizer/av1_obu.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libcc_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/cc.c",
+        "codec/cea708.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libcdg_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/cdg.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libcrystalhd_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/crystalhd.c",
+        "packetizer/h264_nal.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libcvdsub_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/cvdsub.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libd3d11va_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/avcodec/d3d11va.c",
+        "codec/avcodec/directx_va.c",
+        "codec/avcodec/dxva_blacklist.c",
+        "codec/avcodec/va_surface.c",
+        "packetizer/h264_nal.c",
+        "packetizer/hevc_nal.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "codec/libdav1d_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/dav1d.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libdca_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/dca.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libddummy_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/ddummy.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libdmo_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/dmo/buffer.c",
+        "codec/dmo/dmo.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libdvbsub_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/dvbsub.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "codec/libdxva2_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/avcodec/directx_va.c",
+        "codec/avcodec/dxva2.c",
+        "codec/avcodec/dxva_blacklist.c",
+        "codec/avcodec/va_surface.c",
+        "packetizer/h264_nal.c",
+        "packetizer/hevc_nal.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "codec/libedummy_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/edummy.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libfaad_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/faad.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libflac_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/flac.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libfluidsynth_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/fluidsynth.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libg711_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/g711.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libjpeg_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/jpeg.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libkate_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/kate.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/liblibass_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/libass.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/liblibmpeg2_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/libmpeg2.c",
+        "codec/synchro.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/liblpcm_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/lpcm.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libmft_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/mft.c",
+        "packetizer/h264_nal.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "codec/libmpg123_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/mpg123.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/liboggspots_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/oggspots.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libopus_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "BSD_OR_MIT",
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/opus.c",
+        "codec/opus_header.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libpng_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/png.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libqsv_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/qsv.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/librawvideo_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/rawvideo.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/librtpvideo_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/rtpvideo.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libschroedinger_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/schroedinger.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libscte18_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/atsc_a65.c",
+        "codec/scte18.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libscte27_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/scte27.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libsdl_image_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/sdl_image.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libspdif_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/spdif.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libspeex_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/speex.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libspudec_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/spudec/parse.c",
+        "codec/spudec/spudec.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "codec/libstl_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/stl.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libsubsdec_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/subsdec.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "codec/libsubstx3g_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/substx3g.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "codec/libsubsusf_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/subsusf.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libsvcdsub_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/svcdsub.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libt140_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "codec/t140.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "codec/libtextst_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/textst.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "codec/libtheora_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/theora.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libttml_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/ttml/substtml.c",
+        "codec/ttml/ttml.c",
+        "demux/ttml.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "codec/libtwolame_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/twolame.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libuleaddvaudio_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/uleaddvaudio.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libvorbis_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/vorbis.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libvpx_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/vpx.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "codec/libwebvtt_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/webvtt/subsvtt.c",
+        "codec/webvtt/webvtt.c",
+        "demux/webvtt.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "codec/libx26410b_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "codec/x264.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "codec/libx264_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "codec/x264.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "codec/libx265_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "codec/x265.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "codec/libzvbi_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/zvbi.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "control/libdummy_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "control/dummy.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "control/libgestures_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "control/gestures.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "control/libhotkeys_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "control/hotkeys.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "control/libnetsync_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "control/netsync.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）",
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "control/libntservice_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "control/ntservice.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "control/liboldrc_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "control/oldrc.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "control/libwin_hotkeys_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "control/globalhotkeys/win32.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "control/libwin_msg_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "control/win_msg.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "d3d11/libdirect3d11_filters_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "hw/d3d11/d3d11_deinterlace.c",
+        "hw/d3d11/d3d11_filters.c",
+        "hw/d3d11/d3d11_instance.c",
+        "hw/d3d11/d3d11_surface.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "d3d9/libdirect3d9_filters_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "hw/d3d9/d3d9_filters.c",
+        "hw/d3d9/d3d9_instance.c",
+        "hw/d3d9/dxa9.c",
+        "hw/d3d9/dxva2_deinterlace.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libadaptive_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/adaptive/adaptive.cpp"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "demux/libaiff_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/aiff.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libasf_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/asf/asf.c",
+        "demux/asf/asfpacket.c",
+        "demux/asf/libasf.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libau_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/au.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libavi_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/avi/avi.c",
+        "demux/avi/libavi.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libcaf_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/caf.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libdemux_cdg_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/cdg.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libdemux_chromecast_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_out/chromecast/chromecast_demux.cpp"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "demux/libdemux_stl_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/stl.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libdemuxdump_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/demuxdump.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "demux/libdiracsys_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/dirac.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libdirectory_demux_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/directory.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libes_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/mpeg/es.c",
+        "packetizer/dts_header.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libflacsys_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/flac.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libgme_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/gme.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libh26x_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/mpeg/h26x.c",
+        "packetizer/h264_nal.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libimage_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/image.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libmjpeg_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/mjpeg.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libmkv_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/mkv/Ebml_parser.cpp",
+        "demux/mkv/chapter_command.cpp",
+        "demux/mkv/chapters.cpp",
+        "demux/mkv/demux.cpp",
+        "demux/mkv/matroska_segment.cpp",
+        "demux/mkv/matroska_segment_parse.cpp",
+        "demux/mkv/matroska_segment_seeker.cpp",
+        "demux/mkv/mkv.cpp"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libmod_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/mod.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libmp4_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/asf/asfpacket.c",
+        "demux/mp4/essetup.c",
+        "demux/mp4/fragments.c",
+        "demux/mp4/libmp4.c",
+        "demux/mp4/meta.c",
+        "demux/mp4/mp4.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libmpc_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "demux/mpc.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "demux/libmpgv_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/mpeg/mpgv.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libnoseek_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/filter/noseek.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libnsc_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/nsc.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libnsv_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/nsv.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libnuv_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/nuv.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libogg_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/ogg.c",
+        "demux/oggseek.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libplaylist_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/playlist/asx.c",
+        "demux/playlist/b4s.c",
+        "demux/playlist/dvb.c",
+        "demux/playlist/ifo.c",
+        "demux/playlist/itml.c",
+        "demux/playlist/m3u.c",
+        "demux/playlist/playlist.c",
+        "demux/playlist/pls.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "demux/libps_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/mpeg/ps.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libpva_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/pva.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/librawaud_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/rawaud.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/librawdv_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/rawdv.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/librawvid_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/rawvid.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libreal_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "demux/real.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "demux/libsid_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/sid.cpp"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libsmf_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/smf.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libsubtitle_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/subtitle.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libts_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "BSD_OR_MIT",
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/atsc_a65.c",
+        "codec/opus_header.c",
+        "demux/mpeg/mpeg4_iod.c",
+        "demux/mpeg/sections.c",
+        "demux/mpeg/ts.c",
+        "demux/mpeg/ts_arib.c",
+        "demux/mpeg/ts_decoders.c",
+        "demux/mpeg/ts_hotfixes.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libtta_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/tta.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libty_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/ty.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libvc1_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/vc1.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libvobsub_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/vobsub.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libvoc_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/voc.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libwav_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/wav.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "demux/libxa_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/xa.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "gui/libqt_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL",
+        "LGPL",
+        "UNKNOWN"
+      ],
+      "sourceFiles": [
+        "gui/qt/actions_manager.cpp",
+        "gui/qt/actions_manager.moc.cpp",
+        "gui/qt/adapters/chromaprint.cpp",
+        "gui/qt/adapters/chromaprint.moc.cpp",
+        "gui/qt/adapters/seekpoints.cpp",
+        "gui/qt/adapters/seekpoints.moc.cpp",
+        "gui/qt/adapters/variables.cpp",
+        "gui/qt/adapters/variables.moc.cpp"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件",
+        "存在未识别许可证文件：['GPL', 'LGPL', 'UNKNOWN']"
+      ]
+    },
+    {
+      "dll": "gui/libskins2_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "gui/skins2/commands/async_queue.cpp",
+        "gui/skins2/commands/cmd_add_item.cpp",
+        "gui/skins2/commands/cmd_audio.cpp",
+        "gui/skins2/commands/cmd_change_skin.cpp",
+        "gui/skins2/commands/cmd_dvd.cpp",
+        "gui/skins2/commands/cmd_fullscreen.cpp",
+        "gui/skins2/commands/cmd_input.cpp",
+        "gui/skins2/commands/cmd_layout.cpp"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "keystore/libfile_keystore_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "keystore/file.c",
+        "keystore/list_util.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "keystore/libmemory_keystore_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "keystore/list_util.c",
+        "keystore/memory.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "logger/libconsole_logger_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "logger/console.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "logger/libfile_logger_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "logger/file.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "lua/liblua_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "lua/demux.c",
+        "lua/extension.c",
+        "lua/extension_thread.c",
+        "lua/intf.c",
+        "lua/libs/configuration.c",
+        "lua/libs/dialog.c",
+        "lua/libs/equalizer.c",
+        "lua/libs/errno.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）",
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "meta_engine/libfolder_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "meta_engine/folder.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "meta_engine/libtaglib_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "demux/xiph_metadata.c",
+        "meta_engine/taglib.cpp"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "misc/libaddonsfsstorage_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "misc/addons/fsstorage.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "misc/libaddonsvorepository_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "misc/addons/vorepository.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "misc/libaudioscrobbler_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "misc/audioscrobbler.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "misc/libexport_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "misc/playlist/export.c",
+        "misc/playlist/html.c",
+        "misc/playlist/m3u.c",
+        "misc/playlist/xspf.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "misc/libfingerprinter_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "BSD_OR_MIT",
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "misc/fingerprinter.c",
+        "misc/webservices/acoustid.c",
+        "misc/webservices/json.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "misc/libgnutls_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "misc/gnutls.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "misc/liblogger_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "misc/logger.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "misc/libstats_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "misc/stats.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "misc/libvod_rtsp_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "misc/rtsp.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "misc/libxml_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "misc/xml/libxml.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "mux/libmux_asf_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "mux/asf.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "mux/libmux_avi_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "mux/avi.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "mux/libmux_dummy_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "mux/dummy.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "mux/libmux_mp4_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "mux/mp4/libmp4mux.c",
+        "mux/mp4/mp4.c",
+        "packetizer/h264_nal.c",
+        "packetizer/hevc_nal.c",
+        "packetizer/hxxx_nal.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "mux/libmux_mpjpeg_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "mux/mpjpeg.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "mux/libmux_ogg_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "mux/ogg.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "mux/libmux_ps_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "mux/mpeg/pes.c",
+        "mux/mpeg/ps.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "mux/libmux_ts_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "mux/mpeg/csa.c",
+        "mux/mpeg/pes.c",
+        "mux/mpeg/tables.c",
+        "mux/mpeg/ts.c",
+        "mux/mpeg/tsutil.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "mux/libmux_wav_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "mux/wav.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "packetizer/libpacketizer_a52_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "packetizer/a52.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "packetizer/libpacketizer_av1_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "packetizer/av1.c",
+        "packetizer/av1_obu.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "packetizer/libpacketizer_copy_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "packetizer/copy.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "packetizer/libpacketizer_dirac_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "packetizer/dirac.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "packetizer/libpacketizer_dts_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "packetizer/dts.c",
+        "packetizer/dts_header.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "packetizer/libpacketizer_flac_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "packetizer/flac.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "packetizer/libpacketizer_h264_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "packetizer/h264.c",
+        "packetizer/h264_nal.c",
+        "packetizer/h264_slice.c",
+        "packetizer/hxxx_common.c",
+        "packetizer/hxxx_sei.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "packetizer/libpacketizer_hevc_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "packetizer/hevc.c",
+        "packetizer/hevc_nal.c",
+        "packetizer/hxxx_common.c",
+        "packetizer/hxxx_sei.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "packetizer/libpacketizer_mlp_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "packetizer/mlp.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "packetizer/libpacketizer_mpeg4audio_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "packetizer/mpeg4audio.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "packetizer/libpacketizer_mpeg4video_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "packetizer/mpeg4video.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "packetizer/libpacketizer_mpegaudio_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "packetizer/mpegaudio.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "packetizer/libpacketizer_mpegvideo_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "packetizer/mpegvideo.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "packetizer/libpacketizer_vc1_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "packetizer/vc1.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "services_discovery/libmediadirs_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "services_discovery/mediadirs.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "services_discovery/libmicrodns_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "services_discovery/microdns.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "services_discovery/libpodcast_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "services_discovery/podcast.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "services_discovery/libsap_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "services_discovery/sap.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）",
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "services_discovery/libupnp_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "services_discovery/upnp.cpp"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "services_discovery/libwindrive_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "services_discovery/windrive.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "spu/libaudiobargraph_v_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "spu/audiobargraph_v.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "spu/liblogo_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "spu/logo.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "spu/libmarq_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "spu/marq.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "spu/libmosaic_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "spu/mosaic.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "spu/libremoteosd_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "spu/remoteosd.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "spu/librss_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "spu/rss.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "spu/libsubsdelay_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "spu/subsdelay.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_extractor/libarchive_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_extractor/archive.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_filter/libadf_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_filter/adf.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "stream_filter/libaribcam_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_filter/aribcam.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "stream_filter/libcache_block_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_filter/cache_block.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "stream_filter/libcache_read_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_filter/cache_read.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "stream_filter/libhds_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_filter/hds/hds.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_filter/libinflate_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_filter/inflate.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "stream_filter/libprefetch_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_filter/prefetch.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "stream_filter/librecord_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_filter/record.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_filter/libskiptags_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_filter/skiptags.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_out/libstream_out_autodel_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_out/autodel.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_out/libstream_out_bridge_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_out/bridge.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_out/libstream_out_chromaprint_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL",
+        "UNKNOWN"
+      ],
+      "sourceFiles": [
+        "dummy.cpp",
+        "stream_out/chromaprint.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）",
+        "存在未识别许可证文件：['LGPL', 'UNKNOWN']"
+      ]
+    },
+    {
+      "dll": "stream_out/libstream_out_chromecast_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "BSD_OR_MIT",
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "misc/webservices/json.c",
+        "stream_out/chromecast/cast.cpp",
+        "stream_out/chromecast/chromecast_communication.cpp",
+        "stream_out/chromecast/chromecast_ctrl.cpp"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_out/libstream_out_cycle_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_out/cycle.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_out/libstream_out_delay_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_out/delay.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_out/libstream_out_description_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_out/description.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_out/libstream_out_display_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_out/display.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_out/libstream_out_dummy_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_out/dummy.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_out/libstream_out_duplicate_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_out/duplicate.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_out/libstream_out_es_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_out/es.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_out/libstream_out_gather_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_out/gather.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_out/libstream_out_mosaic_bridge_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_out/mosaic_bridge.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_out/libstream_out_record_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_out/record.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_out/libstream_out_rtp_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL",
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_out/rtcp.c",
+        "stream_out/rtp.c",
+        "stream_out/rtpfmt.c",
+        "stream_out/rtsp.c",
+        "stream_out/vod.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）",
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "stream_out/libstream_out_setid_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_out/setid.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_out/libstream_out_smem_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_out/smem.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_out/libstream_out_standard_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_out/standard.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_out/libstream_out_stats_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_out/stats.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "stream_out/libstream_out_transcode_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "stream_out/transcode/audio.c",
+        "stream_out/transcode/spu.c",
+        "stream_out/transcode/transcode.c",
+        "stream_out/transcode/video.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "text_renderer/libfreetype_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "text_renderer/freetype/freetype.c",
+        "text_renderer/freetype/platform_fonts.c",
+        "text_renderer/freetype/text_layout.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "text_renderer/libsapi_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "BSD_OR_MIT"
+      ],
+      "sourceFiles": [
+        "text_renderer/sapi.cpp"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "text_renderer/libtdummy_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "text_renderer/tdummy.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_chroma/libchain_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_chroma/chain.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_chroma/libgrey_yuv_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_chroma/grey_yuv.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_chroma/libi420_10_p010_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_chroma/i420_10_p010.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_chroma/libi420_nv12_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_chroma/i420_nv12.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_chroma/libi420_rgb_mmx_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_chroma/i420_rgb.c",
+        "video_chroma/i420_rgb16_x86.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_chroma/libi420_rgb_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_chroma/i420_rgb.c",
+        "video_chroma/i420_rgb16.c",
+        "video_chroma/i420_rgb8.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_chroma/libi420_rgb_sse2_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_chroma/i420_rgb.c",
+        "video_chroma/i420_rgb16_x86.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_chroma/libi420_yuy2_mmx_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_chroma/i420_yuy2.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_chroma/libi420_yuy2_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_chroma/i420_yuy2.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_chroma/libi420_yuy2_sse2_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_chroma/i420_yuy2.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_chroma/libi422_i420_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_chroma/i422_i420.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_chroma/libi422_yuy2_mmx_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_chroma/i422_yuy2.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_chroma/libi422_yuy2_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_chroma/i422_yuy2.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_chroma/libi422_yuy2_sse2_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_chroma/i422_yuy2.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_chroma/librv32_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_chroma/rv32.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_chroma/libswscale_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "codec/avcodec/chroma.c",
+        "video_chroma/swscale.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_chroma/libyuvp_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_chroma/yuvp.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_chroma/libyuy2_i420_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_chroma/yuy2_i420.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_chroma/libyuy2_i422_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_chroma/yuy2_i422.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libadjust_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/adjust.c",
+        "video_filter/adjust_sat_hue.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libalphamask_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/alphamask.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libanaglyph_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/anaglyph.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libantiflicker_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/antiflicker.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libball_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/ball.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libblend_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/blend.cpp"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libblendbench_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/blendbench.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libbluescreen_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/bluescreen.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libcanvas_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/canvas.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libcolorthres_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/colorthres.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libcroppadd_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/croppadd.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libdeinterlace_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/deinterlace/algo_basic.c",
+        "video_filter/deinterlace/algo_ivtc.c",
+        "video_filter/deinterlace/algo_phosphor.c",
+        "video_filter/deinterlace/algo_x.c",
+        "video_filter/deinterlace/algo_yadif.c",
+        "video_filter/deinterlace/deinterlace.c",
+        "video_filter/deinterlace/helpers.c",
+        "video_filter/deinterlace/merge.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libedgedetection_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/edgedetection.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/liberase_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/erase.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libextract_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/extract.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libfps_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/fps.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libfreeze_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/freeze.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libgaussianblur_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/gaussianblur.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libgradfun_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/gradfun.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libgradient_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/gradient.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libgrain_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/grain.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libhqdn3d_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/hqdn3d.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libinvert_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/invert.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libmagnify_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/magnify.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libmirror_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/mirror.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libmotionblur_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/motionblur.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libmotiondetect_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/motiondetect.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/liboldmovie_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/oldmovie.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libposterize_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/posterize.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libpostproc_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/postproc.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libpsychedelic_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/psychedelic.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libpuzzle_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/puzzle.c",
+        "video_filter/puzzle_bezier.c",
+        "video_filter/puzzle_lib.c",
+        "video_filter/puzzle_mgt.c",
+        "video_filter/puzzle_pce.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libripple_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/ripple.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/librotate_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL"
+      ],
+      "sourceFiles": [
+        "video_filter/rotate.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "video_filter/libscale_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/scale.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libscene_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/scene.c"
+      ],
+      "reasons": [
+        "策略裁剪（在线/网络/字幕轨渲染/采集/压缩包或Lua）"
+      ]
+    },
+    {
+      "dll": "video_filter/libsepia_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/sepia.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libsharpen_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/sharpen.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libtransform_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/transform.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libvhs_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/vhs.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_filter/libwave_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_filter/wave.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_output/libcaca_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_output/caca.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_output/libdirect3d11_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_output/win32/common.c",
+        "video_output/win32/d3d11_quad.c",
+        "video_output/win32/d3d11_scaler.cpp",
+        "video_output/win32/d3d11_shaders.c",
+        "video_output/win32/d3d11_tonemap.cpp",
+        "video_output/win32/direct3d11.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_output/libdirect3d9_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_output/win32/common.c",
+        "video_output/win32/direct3d9.c",
+        "video_output/win32/events.c",
+        "video_output/win32/sensors.cpp",
+        "video_output/win32/win32touch.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_output/libdirectdraw_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_output/win32/common.c",
+        "video_output/win32/directdraw.c",
+        "video_output/win32/events.c",
+        "video_output/win32/sensors.cpp",
+        "video_output/win32/win32touch.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_output/libdrawable_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_output/drawable.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_output/libflaschen_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_output/flaschen.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_output/libgl_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_output/opengl/display.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_output/libglinterop_dxva2_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_output/opengl/interop_dxva2.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_output/libglwin32_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_output/win32/common.c",
+        "video_output/win32/events.c",
+        "video_output/win32/glwin32.c",
+        "video_output/win32/sensors.cpp",
+        "video_output/win32/win32touch.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_output/libvdummy_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_output/vdummy.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_output/libvmem_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_output/vmem.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_output/libwgl_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_output/win32/wgl.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_output/libwingdi_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_output/win32/common.c",
+        "video_output/win32/events.c",
+        "video_output/win32/sensors.cpp",
+        "video_output/win32/win32touch.c",
+        "video_output/win32/wingdi.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_output/libwinhibit_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_output/win32/inhibit.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_output/libyuv_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_output/yuv.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_splitter/libclone_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_splitter/clone.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_splitter/libpanoramix_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_splitter/panoramix.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "video_splitter/libwall_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "video_splitter/wall.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "visualization/libglspectrum_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL",
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "visualization/glspectrum.c",
+        "visualization/visual/fft.c",
+        "visualization/visual/window.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    },
+    {
+      "dll": "visualization/libgoom_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "visualization/goom.c"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "visualization/libprojectm_plugin.dll",
+      "status": "LGPL_INCLUDED",
+      "licenses": [
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "visualization/projectm.cpp"
+      ],
+      "reasons": []
+    },
+    {
+      "dll": "visualization/libvisual_plugin.dll",
+      "status": "EXCLUDED",
+      "licenses": [
+        "GPL",
+        "LGPL"
+      ],
+      "sourceFiles": [
+        "visualization/visual/effects.c",
+        "visualization/visual/fft.c",
+        "visualization/visual/visual.c",
+        "visualization/visual/window.c"
+      ],
+      "reasons": [
+        "源码包含 GPL 许可文件"
+      ]
+    }
+  ]
+}
