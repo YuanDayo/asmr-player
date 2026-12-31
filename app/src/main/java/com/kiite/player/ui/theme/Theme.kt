@@ -170,8 +170,8 @@ enum class AccentColor(
     val onDark: Color,
 ) {
     DEFAULT("default", "跟随皮肤", Color.Unspecified, Color.Unspecified, Color.Unspecified, Color.Unspecified),
-    // 看板娘采样色（灰紫 #9C9CB4 / #849CB4 / #6C849C）；压深到 #565C9E 才够对比度
-    KIITE("kiite", "看板娘", Color(0xFF705A8F), Color(0xFFB9A7DA), Color.White, Color(0xFF251B37)),
+    // 新看板娘采样色：雾蓝灰发色（#8C98B8）+ 耳机冰青（#7FE3EF）；浅色压深到 #3A7A92 保证白字对比度 ≥ 4.5
+    KIITE("kiite", "看板娘", Color(0xFF3A7A92), Color(0xFF8AD6E8), Color.White, Color(0xFF042C38)),
     AMBER("amber", "琥珀黄", Color(0xFFF5D90A), Color(0xFFF5D90A), Color(0xFF111111), Color(0xFF111111)),
     OCEAN("ocean", "海蓝", Color(0xFF2F6F8F), Color(0xFF7FC8E8), Color.White, Color(0xFF00323F)),
     MINT("mint", "薄荷绿", Color(0xFF1F7A6B), Color(0xFF7FD8C4), Color.White, Color(0xFF00312A)),
@@ -186,16 +186,16 @@ enum class AccentColor(
 }
 
 private fun lightScheme(style: SkinStyle): ColorScheme = when (style) {
-    // 默认皮肤：iOS 玻璃浅色 —— 极浅紫灰底 + 纯白卡片 + 低饱和梅子紫（不再用系统蓝）
+    // 默认皮肤：iOS 玻璃浅色 —— 极浅雾青底 + 纯白卡片 + 看板娘耳机冰青（由旧梅子紫按新图标换色）
     SkinStyle.EDITORIAL -> lightColorScheme(
-        primary = Color(0xFF6D5A8C), onPrimary = Color(0xFFFFFFFF),
-        secondary = Color(0xFF8A7BA6), onSecondary = Color(0xFFFFFFFF),
-        secondaryContainer = Color(0xFFEAE4F2), onSecondaryContainer = Color(0xFF34294B),
-        tertiary = Color(0xFFA28BAE), onTertiary = Color(0xFFFFFFFF),
-        background = Color(0xFFF2F0F6), onBackground = Color(0xFF1D1A24),
-        surface = Color(0xFFFFFFFF), onSurface = Color(0xFF1D1A24),
-        surfaceVariant = Color(0xFFE7E3EE), onSurfaceVariant = Color(0xFF7C7688),
-        outline = Color(0x4A4A3F5C), outlineVariant = Color(0x244A3F5C),
+        primary = Color(0xFF3A7A92), onPrimary = Color(0xFFFFFFFF),
+        secondary = Color(0xFF3F7890), onSecondary = Color(0xFFFFFFFF),
+        secondaryContainer = Color(0xFFD6ECF2), onSecondaryContainer = Color(0xFF0E3440),
+        tertiary = Color(0xFF566E99), onTertiary = Color(0xFFFFFFFF),
+        background = Color(0xFFF0F5F8), onBackground = Color(0xFF14202A),
+        surface = Color(0xFFFFFFFF), onSurface = Color(0xFF14202A),
+        surfaceVariant = Color(0xFFE0EAF0), onSurfaceVariant = Color(0xFF5A6B79),
+        outline = Color(0x4A2C4753), outlineVariant = Color(0x242C4753),
         error = Color(0xFFFF3B30), onError = Color(0xFFFFFFFF),
     )
     // 经典（旧版 iOS 风格）：看板娘冷灰 + 耳机青
@@ -237,16 +237,16 @@ private fun lightScheme(style: SkinStyle): ColorScheme = when (style) {
 }
 
 private fun darkScheme(style: SkinStyle): ColorScheme = when (style) {
-    // 默认皮肤：iOS 玻璃深色 —— 墨紫黑底 + 深紫灰卡片 + 柔梅子紫
+    // 默认皮肤：iOS 玻璃深色 —— 深海墨蓝黑底 + 蓝灰卡片 + 冰青高亮（与看板娘耳机一致）
     SkinStyle.EDITORIAL -> darkColorScheme(
-        primary = Color(0xFFB6A5D8), onPrimary = Color(0xFF251B37),
-        secondary = Color(0xFF9C8FBA), onSecondary = Color(0xFF1B1428),
-        secondaryContainer = Color(0xFF322A47), onSecondaryContainer = Color(0xFFD9CEEB),
-        tertiary = Color(0xFFC2A8CC), onTertiary = Color(0xFF2E1B33),
-        background = Color(0xFF0A0810), onBackground = Color(0xFFF1EEF6),
-        surface = Color(0xFF121019), onSurface = Color(0xFFF1EEF6),
-        surfaceVariant = Color(0xFF1D1A28), onSurfaceVariant = Color(0xFFA29CB0),
-        outline = Color(0x99D9CEEB), outlineVariant = Color(0x2ED9CEEB),
+        primary = Color(0xFF8AD6E8), onPrimary = Color(0xFF042C38),
+        secondary = Color(0xFF9CC6D4), onSecondary = Color(0xFF10303B),
+        secondaryContainer = Color(0xFF1D3A46), onSecondaryContainer = Color(0xFFCDECF3),
+        tertiary = Color(0xFFAEBFDD), onTertiary = Color(0xFF1B2A44),
+        background = Color(0xFF070E14), onBackground = Color(0xFFEDF4F8),
+        surface = Color(0xFF0E161E), onSurface = Color(0xFFEEF5F9),
+        surfaceVariant = Color(0xFF18232D), onSurfaceVariant = Color(0xFFA6B7C6),
+        outline = Color(0x99D2E8F2), outlineVariant = Color(0x2ED2E8F2),
         error = Color(0xFFFF6B6B), onError = Color(0xFF3A0A0A),
     )
     // 经典（旧版）深色
@@ -476,6 +476,7 @@ fun AsmrTheme(
         LocalLiveBlur provides effectiveBlur,
         LocalLiquidGlass provides liquidGlass,
         LocalScrollActivityHolder provides scrollActivity,
+        LocalSemanticColors provides semanticColors(dark = dark),
         // 关键：没有 Surface 时 LocalContentColor 默认是黑色，深色模式下纯文本台本会看不见
         LocalContentColor provides schemeAnim.onBackground,
     ) {
@@ -501,7 +502,7 @@ fun AsmrTheme(
                         Box(
                             Modifier.fillMaxSize().background(
                                 Brush.verticalGradient(
-                                    listOf(Color(0xFFECE8F3), Color(0xFFF6F4FA)),
+                                    listOf(Color(0xFFE5EFF4), Color(0xFFF4F9FB)),
                                 ),
                             ),
                         )
