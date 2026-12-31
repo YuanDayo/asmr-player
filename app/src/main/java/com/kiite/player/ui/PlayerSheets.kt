@@ -338,8 +338,9 @@ internal fun WorkInfoSheet(
             )
             Spacer(Modifier.height(Spacing.xs))
             InfoLine("编号", dlsite?.originalCode ?: dlsite?.code ?: project?.code ?: "—")
-            if (dlsite?.translationCode != null && dlsite.translationCode != dlsite.originalCode) {
-                InfoLine("译文版本", dlsite.translationCode)
+            val translationCode = dlsite?.translationCode
+            if (translationCode != null && translationCode != dlsite.originalCode) {
+                InfoLine("译文版本", translationCode)
             }
             InfoLine("社团", dlsite?.circle ?: "—")
             InfoLine("发售", dlsite?.releaseDate ?: "—")
@@ -360,11 +361,12 @@ internal fun WorkInfoSheet(
                     else -> "作品页未标记已购"
                 },
             )
-            if (!dlsite?.synopsis.isNullOrBlank()) {
+            val synopsis = dlsite?.synopsis
+            if (!synopsis.isNullOrBlank()) {
                 Spacer(Modifier.height(Spacing.xs))
                 Text("简介", style = MaterialTheme.typography.labelMedium)
                 Text(
-                    dlsite.synopsis,
+                    synopsis,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -396,8 +398,9 @@ internal fun WorkInfoSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (dlsite?.productUrl != null) {
-                TextButton(onClick = { uriHandler.openUri(dlsite.productUrl) }) { Text("在浏览器打开作品页") }
+            val productUrl = dlsite?.productUrl
+            if (productUrl != null) {
+                TextButton(onClick = { uriHandler.openUri(productUrl) }) { Text("在浏览器打开作品页") }
             }
             Spacer(Modifier.height(Spacing.lg))
         }

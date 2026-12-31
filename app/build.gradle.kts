@@ -150,6 +150,7 @@ tasks.matching { it.name in setOf("assembleRelease", "bundleRelease", "packageRe
 }
 
 dependencies {
+    implementation(project(":shared:core"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)

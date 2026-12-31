@@ -345,8 +345,9 @@ class AsmrOneController(
                         .joinToString(java.io.File.separator)
                         .ifEmpty { file.displayName.ifEmpty { "track" } }
                     var out = java.io.File(baseDir, relative)
+                    val expectedSize = file.size
                     if (out.isFile && out.length() > 0) {
-                        check(file.size == null || file.size <= 0 || file.size == out.length()) { "本地同名文件大小不符，请先检查：${out.name}" }
+                        check(expectedSize == null || expectedSize <= 0 || expectedSize == out.length()) { "本地同名文件大小不符，请先检查：${out.name}" }
                         saved += out.absolutePath
                         skip++
                         bytes += out.length()
@@ -422,7 +423,8 @@ class AsmrOneController(
                         throw lastError ?: java.io.IOException("媒体不存在（404）：" + candidates.first())
                     }
                     val written = part.length()
-                    check(written > 0 && (file.size == null || file.size <= 0 || file.size == written)) { "下载文件损坏：${out.name}" }
+                    val expectedPartSize = file.size
+                    check(written > 0 && (expectedPartSize == null || expectedPartSize <= 0 || expectedPartSize == written)) { "下载文件损坏：${out.name}" }
                     if (out.exists()) {
                         throw java.io.IOException("目标文件已存在，拒绝覆盖：" + out.name)
                     }

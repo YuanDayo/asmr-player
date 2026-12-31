@@ -570,10 +570,12 @@ internal fun remoteCloudTarget(
     val parsed = com.kiite.player.core.CloudKeys.parseWork(remote.workKey)
     if (parsed != null) {
         if (parsed.asmrId != null) return "asmrone" to parsed.asmrId.toString()
-        if (!parsed.dlsiteCode.isNullOrBlank()) return "dlsite" to parsed.dlsiteCode
+        val dlsiteCode = parsed.dlsiteCode
+        if (!dlsiteCode.isNullOrBlank()) return "dlsite" to dlsiteCode
     }
-    if (remote.source == com.kiite.player.core.CloudSource.DLSITE && !remote.workCode.isNullOrBlank()) {
-        return "dlsite" to remote.workCode
+    val workCode = remote.workCode
+    if (remote.source == com.kiite.player.core.CloudSource.DLSITE && !workCode.isNullOrBlank()) {
+        return "dlsite" to workCode
     }
     return null
 }

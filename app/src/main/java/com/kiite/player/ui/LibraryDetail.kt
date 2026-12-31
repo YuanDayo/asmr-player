@@ -1068,10 +1068,11 @@ TextButton(onClick = { vm.dismissDlsiteTitleMatches() }) { Text("关闭") }
                     it.status.cover != com.kiite.player.core.DlsitePartState.NOT_FETCHED
             }?.let { w ->
                 add("抓取状态" to w.status.summary())
+                val coverErr = w.status.coverError
                 if (w.status.cover != com.kiite.player.core.DlsitePartState.OK &&
-                    !w.status.coverError.isNullOrBlank()
+                    !coverErr.isNullOrBlank()
                 ) {
-                    add("封面错误" to w.status.coverError.take(60))
+                    add("封面错误" to coverErr.take(60))
                 }
             }
             if (work?.owned == true) add("购买" to "已购买")

@@ -81,8 +81,9 @@ class RemoteStreamResolver(
     /** 播放中途 403 / 签名失效：作废签名后重新解析（调用方自行恢复播放位置）。 */
     suspend fun resolveAfterForbidden(stableKey: String): ResolvedStream {
         val parsed = CloudKeys.parseTrack(stableKey) ?: throw IOException("无效的远端曲目 key")
-        if (parsed.source == CloudSource.DLSITE && parsed.dlsiteCode != null) {
-            dlsitePlay?.invalidate(parsed.dlsiteCode)
+        val code = parsed.dlsiteCode
+        if (parsed.source == CloudSource.DLSITE && code != null) {
+            dlsitePlay?.invalidate(code)
         }
         return resolve(stableKey)
     }

@@ -14,3 +14,6 @@ dependencyResolutionManagement {
 }
 rootProject.name = "KiitePlayer"
 include(":app")
+include(":shared:core")
+include(":shared:contract")
+include(":desktopApp")

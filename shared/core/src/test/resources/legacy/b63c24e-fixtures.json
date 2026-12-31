@@ -1,0 +1,96 @@
+{
+  "readingPositions": {
+    "D:\\曲库\\RJ0123456 测试作品\\01 第一话.mp3\u0000D:\\曲库\\RJ0123456 测试作品\\01 第一话.lrc": {
+        "key": "D:\\曲库\\RJ0123456 测试作品\\01 第一话.mp3\u0000D:\\曲库\\RJ0123456 测试作品\\01 第一话.lrc",
+        "fingerprint": "4|0123456789abcdef",
+        "lineCount": 120,
+        "lineIndex": 17,
+        "lineOffset": -32,
+        "ratio": 0.2,
+        "manual": false,
+        "updatedAt": 1735000000000
+    },
+    "D:\\曲库\\RJ0123456 测试作品\\02 第二话.wav\u0000__embedded__": {
+        "key": "D:\\曲库\\RJ0123456 测试作品\\02 第二话.wav\u0000__embedded__",
+        "fingerprint": "882|fedcba9876543210",
+        "lineCount": 0,
+        "lineIndex": 0,
+        "lineOffset": 0,
+        "ratio": 0.625,
+        "manual": true,
+        "updatedAt": 1735000123456
+    }
+},
+  "bookmarks": [
+    {
+        "id": "bm-001",
+        "trackPath": "D:\\曲库\\RJ0123456 测试作品\\01 第一话.mp3",
+        "trackName": "01 第一话.mp3",
+        "projectPath": "D:\\曲库\\RJ0123456 测试作品",
+        "projectName": "RJ0123456 测试作品",
+        "positionMs": 45678,
+        "note": "重听这句",
+        "createdAtMs": 1735001000000,
+        "lineIndex": 12,
+        "lineText": "こんばんは、お元気ですか？",
+        "scriptFingerprint": "120|abcdef0123456789",
+        "prevLineText": "前一句",
+        "nextLineText": "次の句",
+        "tag": "耳语"
+    },
+    {
+        "id": "bm-002",
+        "trackPath": "D:\\曲库\\RJ0123456 测试作品\\02 第二话.wav",
+        "trackName": "02 第二话.wav",
+        "projectPath": "D:\\曲库\\RJ0123456 测试作品",
+        "projectName": "RJ0123456 测试作品",
+        "positionMs": 91000,
+        "note": "",
+        "createdAtMs": 1735002000000,
+        "lineIndex": -1,
+        "lineText": "",
+        "scriptFingerprint": "",
+        "prevLineText": "",
+        "nextLineText": "",
+        "tag": ""
+    }
+],
+  "calibration": {
+    "offsetMs": -150,
+    "lineCount": 120,
+    "lines": {
+        "3": {
+            "startDelta": -50,
+            "endDelta": 20
+        },
+        "9": {
+            "startDelta": 0,
+            "endDelta": 75
+        }
+    }
+},
+  "history": [
+    {
+        "trackPath": "D:\\曲库\\RJ0123456 测试作品\\01 第一话.mp3",
+        "trackName": "01 第一话.mp3",
+        "projectPath": "D:\\曲库\\RJ0123456 测试作品",
+        "projectName": "RJ0123456 测试作品",
+        "positionMs": 45678,
+        "durationMs": 180000,
+        "lastPlayedAtMs": 1735001100000,
+        "playedCount": 3,
+        "finishedAtMs": 0
+    },
+    {
+        "trackPath": "D:\\曲库\\RJ0123456 测试作品\\02 第二话.wav",
+        "trackName": "02 第二话.wav",
+        "projectPath": "D:\\曲库\\RJ0123456 测试作品",
+        "projectName": "RJ0123456 测试作品",
+        "positionMs": 180000,
+        "durationMs": 180000,
+        "lastPlayedAtMs": 1735001200000,
+        "playedCount": 1,
+        "finishedAtMs": 1735001200500
+    }
+]
+}
