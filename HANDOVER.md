@@ -816,3 +816,11 @@ UI 收口与定时自由调时），用户明确要求发正式版，于是 `2.6
 - **高级设置就地展开**：`AiSubtitleSettingsPage` 把「识别热词 / 术语表与文风 / 网络连接模式」三张卡移到「高级设置」开关卡片正下方，由 `if (advanced)` 统一控制，不再散落在「本地识别 / 云端 API」之后两三屏的位置。
 - 真机 `38475b8d`（Android 17 / API 37）验证：云端页点「DLsite 已购作品」正确落到搜索页且键盘按预期弹出、连续截帧无往返；点「云端发现」稳定进入；从云端下载图标进入下载管理覆盖层为深色卡片、主按钮贴近手势条、无大片留白；设置 → 通用 → 字幕与 AI 点开「高级设置」后当前屏立即出现「高级设置 · 识别热词 / 术语表与文风」。UI 令牌、无障碍、`check_version.py`、`extract_changelog.py`/`sync_changelog.py --check` 通过。
 - 术语表说明（答复用户）：翻译时只把本批命中的「原文=译法」作为强制译法注入本地 Hy-MT3 与云端提示词（`Glossary.kt` / `TranslationPrompts.kt`），同时作为 Qwen3-ASR 识别热词的留空默认值；改术语表或文风后需重新翻译才生效，手动编辑过的译文默认受保护；可 JSON/CSV 导入导出。
+
+## 2026-12-31：2.6.6-beta6（作品页 AI 翻译多选 / 新图标与冰青主题 / 仓库介绍与 Windows 预告）
+
+- **作品页 AI 多选**：`WorkScriptActions.kt` 的「选择音轨处理」弹层改为多选（`WorkScriptBatch.kt` 纯逻辑：仅未完成、无报错、非忙碌的音轨可勾选；支持全选可处理 / 清空），确认后按翻译 / 识别 / 混合给出文案并调用 `MainViewModel.processScripts` 逐首入串行队列；缺模型或未配置云端时先进入依赖确认并一次下载 / 处理所选。新增 `WorkScriptBatchTest`。
+- **图标与主题**：以新看板娘头像重生成 mdpi–xxxhdpi 的 `ic_launcher` / `ic_launcher_round` / `ic_launcher_foreground`、应用内 `kiite_logo.png` 与 `docs/promo/icon-2.6.6.png`；`colors.xml` 图标底色改白。`Theme.kt` 默认 EDITORIAL 皮肤改冰青配色（浅色 primary `#3A7A92`、深色 `#8AD6E8`，浅色背景 `#F0F5F8`、深色 `#070E14`），看板娘强调色同步，背景渐变换冷色。
+- **仓库介绍 / 海报**：README 首屏重写并新增「为什么选 Kiite Player」「Windows 版即将上线」（明确 V1 边界与暂未开放下载）；海报 `docs/promo/banner-2.6.6.png`（html 源同目录）；GitHub 仓库 description / topics 已同步（新增 windows / desktop / compose-desktop / ai-translation / subtitles）。
+- **发布验收**：`check_version.py v2.6.6-beta6 --release`、`extract_changelog.py --check`、`sync_changelog.py --check`、UI 令牌、无障碍检查通过；`:app:testReleaseUnitTest :app:assembleRelease -PrequireReleaseSigning=true` 通过，产物 `com.kiite.player-2.6.6-beta6.apk`（证书 `0261c2ee…5500`）。`version.json` 未动（beta 通道）。
+- **合并**：将本地未合并的 Windows 分支（feat/windows-v1，M0–M4）与工作区既有 UI 调整一并合入 main 后推送测试版标签。

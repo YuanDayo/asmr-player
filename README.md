@@ -1,20 +1,30 @@
 # Kiite Player
 
-**Android ASMR 曲库播放器**：自动识别作品与台本 · 台本逐句跟读 · 在线资源直达下载 · 备份恢复与换机更稳
+**本地优先的 ASMR 作品库与播放器**：Android 现已可用，**Windows 版即将上线**
+
+自动识别作品与台本 · 台本逐句跟读 · 本地 AI 字幕与翻译 · 在线资源直达下载 · 备份恢复与换机
 
 [![最新正式版](https://img.shields.io/github/v/release/YuanDayo/asmr-player?label=最新正式版&color=2ea44f)](https://github.com/YuanDayo/asmr-player/releases/latest) [![最新测试版](https://img.shields.io/github/v/release/YuanDayo/asmr-player?include_prereleases&label=最新测试版&color=fb8c00)](https://github.com/YuanDayo/asmr-player/releases)
 [![累计下载](https://img.shields.io/github/downloads/YuanDayo/asmr-player/total?label=累计下载&color=blue)](https://github.com/YuanDayo/asmr-player/releases)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84?logo=android&logoColor=white)](https://developer.android.com)
-[![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7f52ff?logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011%20%E5%8D%B3%E5%B0%86%E4%B8%8A%E7%BA%BF-4f74b8?logo=windows&logoColor=white)](#windows-版即将上线)
+[![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose%20%26%20Desktop-7f52ff?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![License](https://img.shields.io/github/license/YuanDayo/asmr-player?label=License&color=lightgrey)](LICENSE)
 
-[**⬇ 下载正式版（稳定）**](https://github.com/YuanDayo/asmr-player/releases/latest) ｜ [下载测试版（Pre-release）](https://github.com/YuanDayo/asmr-player/releases) ｜ [更新日志](CHANGELOG.md) ｜ [**使用说明**](docs/USER-GUIDE.md) ｜ [常见问题](#常见问题)
+[**⬇ 下载 Android 正式版（稳定）**](https://github.com/YuanDayo/asmr-player/releases/latest) ｜ [下载测试版（Pre-release）](https://github.com/YuanDayo/asmr-player/releases) ｜ [Windows 版预告](#windows-版即将上线) ｜ [更新日志](CHANGELOG.md) ｜ [**使用说明**](docs/USER-GUIDE.md) ｜ [常见问题](#常见问题)
 
-![Kiite Player](docs/promo/banner-2.6.1.png)
+![Kiite Player](docs/promo/banner-2.6.6.png)
 
-> 作者 **@Lipal_Desu** ｜ B 站主页：<https://space.bilibili.com/636898526> ｜ 开源地址：<https://github.com/YuanDayo/asmr-player>
+> 作者 **@Lipal_Desu** ｜ B 站主页：<https://space.bilibili.com/636898526> ｜ 开源地址：<https://github.com/YuanDayo/asmr-player> ｜ 反馈与建议：[Issues](https://github.com/YuanDayo/asmr-player/issues)
 
 ---
+
+## 为什么选 Kiite Player
+
+- **不用整理文件**：散落在各子文件夹里的音频、视频、图片、台本自动归成一部作品，不改文件名、不挪位置。
+- **台本真的能用**：六档自动匹配 + 逐句高亮跟读，还能本地识别字幕、本地/云端 AI 翻译，支持双语对照与导出。
+- **本地优先、无套路**：曲库与记录都在本机，无需注册、没有广告与付费功能；备份恢复、一键换机、失效路径重定位都考虑到了。
+- **一处曲库，双端体验**：Android 现在就能用；Windows 桌面版正在上线前最后验收，源码已在同一仓库持续开发。
 
 ## 下载与安装（新用户看这里）
 
@@ -24,11 +34,14 @@
 
 | 通道 | 适合谁 | 说明 | 去哪下 |
 | --- | --- | --- | --- |
-| **正式版（稳定）** | 只想稳定使用、不想折腾的用户 | 不带 `beta` 后缀；应用内「检查更新」对正式版用户只推正式版 | [**下载最新正式版**](https://github.com/YuanDayo/asmr-player/releases/latest)（自动跳到最新正式 Release） |
-| 测试版（Pre-release） | 想提前体验新功能的用户 | 带 `beta` 后缀，在 [Releases 页面](https://github.com/YuanDayo/asmr-player/releases) 置顶显示；新功能先发测试版，稳定后进入正式通道 | [查看测试版](https://github.com/YuanDayo/asmr-player/releases)（点开最上面一条带 `Pre-release` 的版本） |
+| **Android 正式版（稳定）** | 只想稳定使用、不想折腾的用户 | 不带 `beta` 后缀；应用内「检查更新」对正式版用户只推正式版 | [**下载最新正式版**](https://github.com/YuanDayo/asmr-player/releases/latest)（自动跳到最新正式 Release） |
+| Android 测试版（Pre-release） | 想提前体验新功能的用户 | 带 `beta` 后缀，在 [Releases 页面](https://github.com/YuanDayo/asmr-player/releases) 置顶显示；新功能先发测试版，稳定后进入正式通道 | [查看测试版](https://github.com/YuanDayo/asmr-player/releases)（点开最上面一条带 `Pre-release` 的版本） |
 | 历史版本 | 需要回退或对比 | 全部旧版本都留在 Releases 里 | [全部 Releases](https://github.com/YuanDayo/asmr-player/releases) |
+| **Windows 版（即将上线）** | 想在电脑上用的用户 | Windows 10 22H2 / 11 x64 · 桌面端安装包；正在做上线前最后验收与签名流程 | **暂未开放**，上线后在本页与 Releases 同步公布 |
 
-- 每个 Release 下都有 `com.kiite.player-<版本号>.apk` 安装包，以及 `v<版本号>-sha256.txt` 校验文件（可选核对）。
+> **Windows 版预告**：桌面端已完成主要功能与发布候选构建，目前处于上线前最后验收阶段，**下载入口尚未开放**。届时会与 Android 版共用本仓库的 Releases，源码也已放在同一仓库的 `shared/` 与 `desktopApp/` 模块，详见 [Windows 版即将上线](#windows-版即将上线)。
+
+- 每个 Android Release 下都有 `com.kiite.player-<版本号>.apk` 安装包，以及 `v<版本号>-sha256.txt` 校验文件（可选核对）。
 - 文件名带 `beta` / `alpha` / `rc` 的是测试版（GitHub 上标为 *Pre-release*）；不带的是正式版。**测试版可以直接装正式版，正式版不会收到测试版推送。** 两个入口：只想稳定用就点「下载正式版」，想尝鲜就点「测试版」。
 
 **2. 安装**
@@ -99,7 +112,7 @@ asmr/
 - **阅读体验**：重新打开自动回到**上次读到的位置**；台本与插图可**同屏分栏**并拖动比例；时间轴支持单句微调、整体偏移、批量复制到其他集。
 - **手动指定**：任意曲目可手动选择台本覆盖自动匹配，随时清除回落。
 - **可选写入标签**：默认绝不改原文件；主动操作时才把歌词写进 MP3 `USLT` / FLAC `LYRICS` / M4A `©lyr`。
-- **AI 字幕与自动翻译**：本地 Silero VAD + SenseVoiceSmall 识别生成带时间轴字幕（默认本地 Hy-MT3 翻译，也可用自配的 OpenAI 兼容云端 API），模型应用内按需下载或导入，支持原文/译文/双语与导出 SRT/VTT；详见 [使用说明 · AI 字幕与自动翻译](docs/USER-GUIDE.md#4-ai-字幕与自动翻译重点)。
+- **AI 字幕与自动翻译**：本地 Silero VAD + SenseVoiceSmall 识别生成带时间轴字幕（默认本地 Hy-MT3 翻译，也可用自配的 OpenAI 兼容云端 API），模型应用内按需下载或导入，支持原文/译文/双语与导出 SRT/VTT；作品页可**多选音轨批量翻译 / 识别**，按顺序串行处理；详见 [使用说明 · AI 字幕与自动翻译](docs/USER-GUIDE.md#4-ai-字幕与自动翻译重点)。
 
 ### 在线资源与下载
 
@@ -122,7 +135,21 @@ asmr/
 - 无障碍：图标按钮与可点击图片带读屏描述；浅色 / 深色 / 大字体（1.3x+）均有界面预览与静态门禁检查。
 - **更新引导**：首次启动引导带要点说明；更新后只自动弹出一次更新日志，新功能教程可从更新日志或「设置 → 其他 → 关于 → 功能介绍与教程」手动进入。
 
+## Windows 版即将上线
+
+Windows 桌面端定位为**本地优先的桌面曲库与播放器**，与 Android 共用 `shared:core` 的扫描、台本与数据模型，界面使用 Compose Desktop：
+
+- **本地曲库与播放**：大曲库快速扫描与增量更新、音频播放、视频嵌入播放页、台本逐句跟读、书签与播放进度。
+- **整理与安全**：作品信息与标签整理、校准与备份恢复；SQLite 本地存储、源文件只读保护、路径重解析点防护。
+- **首发边界**：Windows V1 不包含在线下载、AI 字幕/翻译与跨设备联动；联动仅保留契约文档与代码级边界，不监听任何端口、不添加防火墙规则。
+- **当前状态**：功能、性能与发布候选门禁已完成，正在做 Windows 10 22H2 干净环境、正式代码签名与长时间稳定性验收。**下载入口尚未开放**，正式安装包与发布说明会在上线时于本页和 Releases 公布。
+
+开发计划、架构决策与验收记录见 [docs/windows/](docs/windows/) 与 [docs/adr/](docs/adr/)。
+
 ## 常见问题
+
+**Q：Windows 版什么时候可以下载？**
+Windows 版已完成主要功能与发布候选构建，正在做上线前最后验收与签名流程，**暂未开放下载**；上线后会第一时间在本页与 [Releases](https://github.com/YuanDayo/asmr-player/releases) 公布，详见 [Windows 版即将上线](#windows-版即将上线)。
 
 **Q：为什么一定要「所有文件访问」权限？**
 台本与封面可能是 txt / pdf / docx / 任意图片类型，只申请音频读取权限无法读取它们；权限只在首次使用曲库时引导。
@@ -157,6 +184,13 @@ asmr/
 ./gradlew :app:assembleDebug --offline
 ```
 
+Windows 桌面端与共享核心（打包需额外的 WiX / jpackage 工具链，见 [docs/windows/install-and-uninstall.md](docs/windows/install-and-uninstall.md)）：
+
+```bash
+# 共享核心与桌面端测试
+./gradlew :shared:core:test :shared:contract:test :desktopApp:test --offline
+```
+
 - Release 签名包需要本地的 `keystore.properties`（见 `docs/SECURITY.md` 与 `docs/RELEASE-SPEC.md`）：
   `./gradlew :app:assembleRelease --offline -PrequireReleaseSigning=true`
 - 版本号唯一权威源是 `app/build.gradle.kts` 顶部的 `appVersionName` / `appVersionCode`，发布流程见 [docs/RELEASE-SPEC.md](docs/RELEASE-SPEC.md)。
@@ -166,20 +200,26 @@ asmr/
 
 ```text
 asmr-player/
-├── app/src/main/java/com/kiite/player/
-│   ├── core/       纯 Kotlin 逻辑：扫描、台本解析/匹配、标签读写、路径重定位、教程数据、格式化
-│   ├── data/       持久化与网络：设置、各类 JSON 存储、原子写、备份/恢复、DLsite / asmr.one 客户端、更新检查
-│   ├── domain/     Controller：把 data 能力包成 StateFlow + 挂起函数
-│   ├── ui/         Compose 界面 + MainViewModel（唯一 ViewModel）与组件、主题令牌
-│   ├── playback/   Media3 ExoPlayer、MediaSessionService、A-B 循环、音效、睡眠定时、桌面歌词
-│   ├── download/   下载前台服务与通知
-│   ├── update/     应用内更新：下载（断点续传）、SHA-256 校验、拉起安装器
-│   ├── transfer/   一键换机：发现、协议与传输引擎
-│   ├── pdf/        PDFBox 抽取台本文字
-│   └── util/       SAF 路径还原、权限、相册保存
-├── app/src/test/   纯 JVM 单元测试（80+ 测试类）
-├── docs/           架构、测试、UI 规范、发布流程、性能报告与回归清单
-└── scripts/        版本/日志/UI 令牌/无障碍等检查与设备验收脚本
+├── app/                     Android 应用（Jetpack Compose）
+│   └── src/main/java/com/kiite/player/
+│       ├── core/            纯 Kotlin 逻辑：扫描、台本解析/匹配、标签读写、路径重定位、教程数据、格式化
+│       ├── data/            持久化与网络：设置、各类 JSON 存储、原子写、备份/恢复、DLsite / asmr.one 客户端、更新检查
+│       ├── domain/          Controller：把 data 能力包成 StateFlow + 挂起函数
+│       ├── ai/              本地语音识别（Sherpa-ONNX）与翻译（Hy-MT3 / OpenAI 兼容云端）
+│       ├── ui/              Compose 界面 + MainViewModel（唯一 ViewModel）与组件、主题令牌
+│       ├── playback/        Media3 ExoPlayer、MediaSessionService、A-B 循环、音效、睡眠定时、桌面歌词
+│       ├── download/        下载前台服务与通知
+│       ├── update/          应用内更新：下载（断点续传）、SHA-256 校验、拉起安装器
+│       ├── transfer/        一键换机：发现、协议与传输引擎
+│       ├── pdf/             PDFBox 抽取台本文字
+│       └── util/            SAF 路径还原、权限、相册保存
+├── shared/                  Android 与 Windows 共用的纯 Kotlin 核心与联动契约
+│   ├── core/                扫描、台本、路径键、数据模型与业务纯逻辑（零 Android 依赖）
+│   └── contract/            设备联动预留契约（V1 不实现网络功能）
+├── desktopApp/              Windows 桌面端（Compose Desktop + libvlc 播放 + SQLite）
+├── app/src/test/            Android 纯 JVM 单元测试
+├── docs/                    架构、测试、UI 规范、发布流程、Windows 计划与验收报告
+└── scripts/                 版本/日志/UI 令牌/无障碍/桌面打包检查与设备验收脚本
 ```
 
 ### 更多文档
@@ -189,6 +229,7 @@ asmr-player/
 - [docs/UI-SPEC.md](docs/UI-SPEC.md)：界面令牌与交互规范
 - [docs/RELEASE-SPEC.md](docs/RELEASE-SPEC.md)：版本与发布规则
 - [docs/SECURITY.md](docs/SECURITY.md)：签名证书与数据说明
+- [docs/windows/m4-rc-gate-report.md](docs/windows/m4-rc-gate-report.md)：Windows 端发布候选门禁验收报告
 - [docs/regression-checklist.md](docs/regression-checklist.md)：真机回归清单与已验记录
 - [docs/performance-report.md](docs/performance-report.md)：JVM 基线与真机性能采样
 - [CHANGELOG.md](CHANGELOG.md)：完整更新日志

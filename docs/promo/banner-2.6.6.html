@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1600px; height: 900px; }
+  body {
+    font-family: "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, sans-serif;
+    background: #F3F8FB; color: #13212B; overflow: hidden; position: relative;
+    -webkit-font-smoothing: antialiased;
+  }
+  .bg {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(900px 560px at 90% -10%, #CDEBF5 0%, rgba(205,235,245,0) 64%),
+      radial-gradient(760px 480px at -8% 112%, #D9E6F5 0%, rgba(217,230,245,0) 60%);
+  }
+  .grid {
+    position: absolute; inset: 0;
+    background-image: linear-gradient(rgba(19,33,43,.028) 1px, transparent 1px),
+                      linear-gradient(90deg, rgba(19,33,43,.028) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(1200px 700px at 50% 18%, #000 0%, transparent 78%);
+  }
+  .wrap { position: relative; height: 100%; padding: 54px 68px 42px; display: flex; flex-direction: column; }
+
+  header { display: flex; align-items: center; gap: 16px; }
+  .mark {
+    width: 66px; height: 66px; border-radius: 19px; overflow: hidden; flex: none;
+    background: #fff; border: 1px solid rgba(58,122,146,.18);
+    box-shadow: 0 10px 24px rgba(58,122,146,.22);
+  }
+  .mark img { width: 100%; height: 100%; display: block; object-fit: cover; }
+  .brand .name { font-size: 28px; font-weight: 700; letter-spacing: -.4px; }
+  .brand .sub { font-size: 14px; color: #5E707E; margin-top: 4px; letter-spacing: .3px; }
+  .pill {
+    margin-left: auto; font-size: 15px; font-weight: 600; color: #17505F;
+    background: #DCF1F7; border-radius: 999px; padding: 11px 20px; letter-spacing: .2px;
+  }
+  .pill + .pill { margin-left: 10px; }
+  .pill.win { color: #1C3E66; background: #E2EDFA; }
+
+  h1 { margin-top: 26px; font-size: 56px; line-height: 1.24; letter-spacing: -1.6px; font-weight: 700; }
+  h1 .hl {
+    background: linear-gradient(96deg, #2E7F9B 0%, #3A9EC0 46%, #5D7FB8 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .lead { margin-top: 14px; font-size: 19px; line-height: 1.55; color: #4F6373; letter-spacing: .2px; }
+
+  .cards { margin-top: 24px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; flex: 1; }
+  .card {
+    background: #fff; border-radius: 22px; padding: 18px 21px 16px;
+    box-shadow: 0 2px 6px rgba(19,33,43,.04), 0 14px 34px rgba(19,33,43,.06);
+    display: flex; flex-direction: column; gap: 10px; position: relative; overflow: hidden;
+  }
+  .card:after {
+    content: ""; position: absolute; inset: 0 0 auto 0; height: 3px;
+    background: linear-gradient(90deg, #4FA8C4, #8AD6E8);
+    opacity: .95;
+  }
+  .card.win:after { background: linear-gradient(90deg, #4F74B8, #8FB4E8); }
+  .ico {
+    width: 40px; height: 40px; border-radius: 13px; background: #E3F3F8; color: #2E7F9B;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .ico.g { background: #E4F4EF; color: #1D7F65; }
+  .ico.p { background: #E5EDF9; color: #3B5E9E; }
+  .ico.k { background: #EEF0F6; color: #58627E; }
+  .card h3 { font-size: 19px; font-weight: 700; letter-spacing: -.2px; }
+  .card p { font-size: 14px; line-height: 1.6; color: #5F7282; }
+  .tag {
+    margin-top: auto; align-self: flex-start; font-size: 12.5px; font-weight: 700;
+    letter-spacing: .2px; color: #1F5E74; background: #E7F4F9;
+    border-radius: 999px; padding: 6px 12px;
+  }
+  .tag.g { color: #146854; background: #E6F6F1; }
+  .tag.p { color: #2F4F8E; background: #EAF0FB; }
+
+  footer { margin-top: 14px; display: flex; align-items: center; gap: 14px; font-size: 14.5px; color: #687B8B; }
+  footer .repo { font-weight: 700; color: #1B2C38; letter-spacing: .1px; }
+  footer .dot { width: 5px; height: 5px; border-radius: 50%; background: #BFCBD6; }
+  footer .right { margin-left: auto; }
+  .free { font-size: 14px; font-weight: 700; color: #146854; background: #E6F6F1; border-radius: 999px; padding: 8px 16px; }
+</style>
+</head>
+<body>
+<div class="bg"></div>
+<div class="grid"></div>
+<div class="wrap">
+
+  <header>
+    <div class="mark"><img src="icon-2.6.6.png" alt="Kiite Player"></div>
+    <div class="brand">
+      <div class="name">Kiite Player</div>
+      <div class="sub">ASMR 作品库与播放器 · Android / Windows 即将上线 · 开源免费</div>
+    </div>
+    <div class="pill">v2.6.6 测试版　2026-12-31</div>
+    <div class="pill win">Windows 版即将上线</div>
+  </header>
+
+  <h1>作品页 AI 翻译可以多选了，<br><span class="hl">新图标与冰青主题一起到场</span></h1>
+  <p class="lead">多选音轨批量翻译 / 识别 · 全新看板娘图标 · 默认主题色同步焕新 · Windows 版进入上线前最后准备</p>
+
+  <div class="cards">
+    <div class="card">
+      <div class="ico">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 10l2 2-2 2"/><path d="M13 14h3"/><path d="M4 8h0"/>
+        </svg>
+      </div>
+      <h3>AI 翻译支持多选</h3>
+      <p>作品页「台本与 AI」里点开音轨列表即可勾选多首，一键加入串行翻译队列；还没有台本的音轨也能一起识别，缺什么模型先提示再下载。</p>
+      <span class="tag">勾选多首 · 逐首串行处理</span>
+    </div>
+
+    <div class="card">
+      <div class="ico k">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="12" cy="11" r="3"/><path d="M8 17c1-1.6 2.3-2.3 4-2.3s3 .7 4 2.3"/>
+        </svg>
+      </div>
+      <h3>全新软件图标</h3>
+      <p>看板娘换上新的头像图标：自适应图标、圆形图标与各密度启动图全部同步，应用内首页、侧栏与关于页 Logo 也一起换新。</p>
+      <span class="tag">自适应图标 · 全密度覆盖</span>
+    </div>
+
+    <div class="card">
+      <div class="ico g">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 9 9h-9z"/><path d="M12 12l-6 4"/>
+        </svg>
+      </div>
+      <h3>冰青主题色</h3>
+      <p>默认主题由梅子紫改为看板娘耳机的冰青色：浅色更清爽、深色更沉静，正文与按钮对比度保持 WCAG AA 以上。</p>
+      <span class="tag">浅色 / 深色同步适配</span>
+    </div>
+
+    <div class="card win">
+      <div class="ico p">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 6l7-1v7H4z"/><path d="M13 4.6L20 3.5V12h-7z"/><path d="M4 14h7v7l-7-1z"/><path d="M13 14h7v6.5L13 19.5z"/>
+        </svg>
+      </div>
+      <h3>Windows 版即将上线</h3>
+      <p>面向 Windows 10 22H2 / 11 x64 的桌面版已进入发布前最后准备：本地曲库、播放、台本与备份体验一脉相承，安装包与下载入口将在上线后公布。</p>
+      <span class="tag p">上线后同步登录 Releases</span>
+    </div>
+
+    <div class="card">
+      <div class="ico">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 5h16v11H8l-4 3z"/><path d="M8 9h8"/><path d="M8 12h5"/>
+        </svg>
+      </div>
+      <h3>台本与 AI 字幕</h3>
+      <p>本地 Silero VAD + SenseVoiceSmall 生成带时间轴字幕，默认本地 Hy-MT3 翻译，也能接自配的 OpenAI 兼容云端接口；支持双语对照与 SRT / VTT 导出。</p>
+      <span class="tag">本地优先 · 模型按需下载</span>
+    </div>
+
+    <div class="card">
+      <div class="ico g">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3l8 3v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>
+        </svg>
+      </div>
+      <h3>本地优先，开源免费</h3>
+      <p>曲库与记录都在本机，无需注册、没有广告与付费功能；支持备份恢复与一键换机，设置项与数据文件全部透明可查。</p>
+      <span class="tag g">MIT 开源 · 无广告</span>
+    </div>
+  </div>
+
+  <footer>
+    <span class="repo">github.com/YuanDayo/asmr-player</span>
+    <span class="dot"></span>
+    <span>作者 @Lipal_Desu</span>
+    <span class="dot"></span>
+    <span>本地优先 · 后台播放 · 不修改原始文件</span>
+    <span class="right free">开源免费 · 无需注册</span>
+  </footer>
+
+</div>
+</body>
+</html>
