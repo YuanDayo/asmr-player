@@ -4195,6 +4195,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         job.start()
     }
 
+    /**
+     * 作品页多选后的批量处理：逐首复用 [processScript] 的校验、模型等待与入队逻辑。
+     * 识别与翻译都通过 AiTaskController 的串行队列执行，这里只负责一次提交多首。
+     */
+    fun processScripts(items: List<Pair<TrackEntry, ScriptCoverage>>, modelIds: List<String> = emptyList()) {
+        if (items.isEmpty()) return
+        var accepted = 0
+        for ((track, state) in items) {
+            val before = pendingAiJobs.size + aiQueue.value.count { it.isActive }
+            processScript(track, state, modelIds)
+            val after = pendingAiJobs.size + aiQueue.value.count { it.isActive }
+            if (after > before) accepted++
+        }
+        if (items.size > 1 && accepted > 0) say("已加入 AI 队列：$accepted 首（串行处理）")
+    }
+
     fun aiGenerateForCurrent() {
         val track = playback.currentTrack.value ?: run { say("当前没有正在播放的本地曲目"); return }
         aiGenerateForTrack(track)
